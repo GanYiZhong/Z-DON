@@ -141,7 +141,7 @@ std::optional<Screens> ZdonLoginScreen::done() {
 
 void ZdonLoginScreen::start_forge_sync(std::optional<std::pair<long, std::string>> list) {
     forge_job = std::async(std::launch::async, [token = global_data.config->network.forge_token,
-                                                progress = forge_progress, list = std::move(list)]() mutable {
+                                                progress = forge_progress, list = std::move(list)] mutable {
         return zdon_forge_songs::sync(token, *progress, std::move(list));
     });
 }

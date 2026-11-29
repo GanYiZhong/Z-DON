@@ -306,7 +306,7 @@ namespace vblank_pacing {
             std::vector<double> w = S.work;
             S.work.clear();
             const double cap = S.period_ms * 0.8;
-            const auto slow = std::partition(w.begin(), w.end(), [cap](double x) { return x + 0.75 <= cap; });
+            const auto slow = std::ranges::partition(w, [cap](double x) { return x + 0.75 <= cap; }).begin();
             const auto fit = static_cast<size_t>(slow - w.begin());
             double want = cap;
             S.work_est = cap - 0.75;
