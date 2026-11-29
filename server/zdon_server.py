@@ -306,6 +306,7 @@ class Api:
         self.credit = Credit(store)
         self.matches = Matches(self._profile, self.credit)
         self.game_login: GameLogin | None = None  # add_game_login (needs the website's Site)
+        self._genres: tuple = (None, {})  # (song_manifest.json's mtime and size, chart hash -> genre folder)
         self.routes = {
             ("GET", "/health"): self.health,
             ("GET", "/user"): self.user,
@@ -318,6 +319,7 @@ class Api:
             ("POST", "/submit_score"): self.submit_score,
             ("POST", "/submit_dan"): self.submit_dan,
             ("GET", "/song_ranking"): self.song_ranking,
+            ("GET", "/most_played_songs"): self.most_played_songs,
             ("GET", "/replay"): self.replay,
             ("GET", "/poll_jump"): self.poll_jump,
             ("GET", "/challenges"): self.challenges,
@@ -588,6 +590,43 @@ class Api:
         if difficulty is None:
             return 404, {"detail": "no scores for this song"}
         return 200, {"difficulty": difficulty, "ranking": rows}
+
+    POPULAR_DAYS = 90
+
+    def most_played_songs(self, p):
+        """The title screen's popular songs and the song boxes' rank badges: the ten songs the game sent the most
+        plays of lately. Imported scores (no input log) are one per chart and player, not plays: left out."""
+        rows = self.s.q("""SELECT s.hash, g.title, g.subtitle, COUNT(*) AS plays, MAX(s.received_at) AS last
+                           FROM scores s JOIN songs g ON g.hash = s.hash
+                           WHERE s.input_log NOT IN ('', '[]') AND s.received_at > ? AND g.title != ''
+                           GROUP BY s.hash""", (int(time.time()) - self.POPULAR_DAYS * 86400,))
+        genres = self._hash_genres()
+        songs: dict[tuple, dict] = {}  # a song's difficulties and versions have their own hashes
+        for r in rows:
+            e = songs.setdefault((r["title"], r["subtitle"] or ""),
+                                 {"title": r["title"], "genre": "", "hashes": [], "plays": 0, "last": 0})
+            e["hashes"].append(r["hash"])
+            e["plays"] += r["plays"]
+            e["last"] = max(e["last"], r["last"])
+            e["genre"] = e["genre"] or genres.get(r["hash"], "")
+        top = sorted(songs.values(), key=lambda e: (-e["plays"], -e["last"], e["title"]))[:10]
+        return 200, {"songs": [{"title": e["title"], "genre": e["genre"], "hashes": e["hashes"]} for e in top]}
+
+    def _hash_genres(self) -> dict:
+        """chart hash -> genre (the song's top folder without its number), from the published song manifest."""
+        f = Path(self.cfg["data_dir"]) / "songs" / "song_manifest.json"
+        try:
+            st = f.stat()
+        except OSError:
+            return {}
+        key = (st.st_mtime_ns, st.st_size)
+        if self._genres[0] != key:
+            out = {}
+            for path, hashes in (json.loads(f.read_text(encoding="utf-8")).get("hashes") or {}).items():
+                genre = re.sub(r"^\d+\s*", "", path.split("/")[0])
+                out.update({h: genre for h in hashes if h})
+            self._genres = (key, out)
+        return self._genres[1]
 
     def replay(self, p):
         r = self.s.one("""SELECT s.*, u.username, u.title, u.title_bg, u.chara_color_1, u.chara_color_2,
