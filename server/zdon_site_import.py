@@ -29,7 +29,9 @@ import urllib.parse
 from pathlib import Path
 
 import zdon_hiroba as hiroba
+import zdon_i18n as I18N
 import zdon_site as S
+from zdon_i18n import N_, T
 
 UPLOAD_MAX = 64 * 1024 * 1024
 HIROBA_MAX = 16 * 1024 * 1024  # a Hiroba file (JSON or payload)
@@ -97,7 +99,7 @@ def open_scores_db(path: Path) -> GameDb:
     """The uploaded file, read-only; BadFile when it isn't a game's scores.db."""
     with path.open("rb") as f:
         if f.read(16) != SQLITE_MAGIC:
-            raise BadFile("這不是 SQLite 資料庫檔。")
+            raise BadFile(N_("這不是 SQLite 資料庫檔。"))
     uri = "file:" + urllib.parse.quote(path.resolve().as_posix(), safe="/:") + "?mode=ro&immutable=1"
     con = sqlite3.connect(uri, uri=True, check_same_thread=False, factory=GameDb)
     try:
@@ -112,12 +114,12 @@ def open_scores_db(path: Path) -> GameDb:
         try:
             con.kinds = {r["name"]: r["type"] for r in con.execute("SELECT name, type FROM sqlite_master")}
         except sqlite3.DatabaseError as e:
-            raise BadFile("無法讀取這個資料庫（檔案可能損壞）。") from e
+            raise BadFile(N_("無法讀取這個資料庫（檔案可能損壞）。")) from e
         if con.kinds.get("scores") != "table" or con.kinds.get("players") != "table":
-            raise BadFile("檔案裡沒有遊戲的成績表（scores、players）；請選遊戲資料夾裡的 scores.db。")
+            raise BadFile(N_("檔案裡沒有遊戲的成績表（scores、players）；請選遊戲資料夾裡的 scores.db。"))
         con.cols = {r["name"] for r in con.execute("PRAGMA table_info(scores)")}
         if not {"player_id", "hash", "difficulty", "crown", "score"} <= con.cols:
-            raise BadFile("成績表少了必要的欄位，不是遊戲的 scores.db。")
+            raise BadFile(N_("成績表少了必要的欄位，不是遊戲的 scores.db。"))
     except BaseException:
         con.close()
         raise
@@ -303,7 +305,8 @@ class ImportPages:
             return
         acct = self._import_account(req, query.get("code", ""))
         if acct is None:
-            self.page(req, "匯入成績", "<h1>匯入成績</h1><p>請先在<a href='/me'>我的頁面</a>綁定遊戲帳號。</p>",
+            self.page(req, T("匯入成績"), f"<h1>{T('匯入成績')}</h1><p>"
+                      f"{T('請先在{link}我的頁面{end}綁定遊戲帳號。', link='<a href=/me>', end='</a>')}</p>",
                       flash=flash, err=err)
             return
         code = acct["access_code"]
@@ -315,22 +318,25 @@ class ImportPages:
                 f'<a href="/me/import?code={urllib.parse.quote(r["access_code"])}">{S.esc(r["username"])}</a>'
                 for r in linked) + "</div>"
         mb = self.upload_max // (1024 * 1024)
-        body = f"""<h1>匯入成績</h1>
-<p class="small"><a href="/me?a={urllib.parse.quote(code)}">← 我的頁面</a></p>{pick}
-<div class="card"><h2 style="margin-top:0">匯入到「{S.esc(acct["username"])}」</h2>
-<p class="small">選遊戲資料夾裡的 <code>scores.db</code>（Z-DON 或 YataiDON 都可以，最大 {mb} MB）。上傳後會列出檔案裡的玩家讓你選，
-再把那位玩家每個譜面最好的成績（先比王冠、再比分數）加進這個帳號；這裡已經有更好的成績就略過，不會蓋掉。
-匯入的成績沒有重播。檔案只會被讀取，匯入完或一小時後刪除。</p>
-<p class="small muted">遊戲要先關掉再上傳，檔案才是最新的。</p>
-<p class="small"><b>Donder Hiroba（街機）的成績</b>也可以：選 donder-hiroba-plus「taiko.wiki Rating Upload」存下的資料（例如
-<code>Hiroba.txt</code>），或 <code>hiroba_scrape.js</code> 爬下的 <code>hiroba_full.json</code>／<code>scores.json</code>。
-曲目用日文曲名對到 ESE 的譜面，上傳後會先列出對得上和對不上的歌再匯入。Hiroba 沒有遊玩日期，匯入的成績以匯入時間記錄。</p>
+        hb = T("{title}也可以：選 donder-hiroba-plus「taiko.wiki Rating Upload」存下的資料（例如 {payload}），"
+               "或 {scraper} 爬下的 {full}／{scores}。曲目用日文曲名對到 ESE 的譜面，上傳後會先列出對得上和對不上的歌再匯入。"
+               "Hiroba 沒有遊玩日期，匯入的成績以匯入時間記錄。", title=f'<b>{T("Donder Hiroba（街機）的成績")}</b>',
+               payload="<code>Hiroba.txt</code>", scraper="<code>hiroba_scrape.js</code>",
+               full="<code>hiroba_full.json</code>", scores="<code>scores.json</code>")
+        body = f"""<h1>{T("匯入成績")}</h1>
+<p class="small"><a href="/me?a={urllib.parse.quote(code)}">{T("← 我的頁面")}</a></p>{pick}
+<div class="card"><h2 style="margin-top:0">{T("匯入到「{name}」", name=S.esc(acct["username"]))}</h2>
+<p class="small">{T("選遊戲資料夾裡的 {file}（Z-DON 或 YataiDON 都可以，最大 {mb} MB）。上傳後會列出檔案裡的玩家讓你選，"
+"再把那位玩家每個譜面最好的成績（先比王冠、再比分數）加進這個帳號；這裡已經有更好的成績就略過，不會蓋掉。"
+"匯入的成績沒有重播。檔案只會被讀取，匯入完或一小時後刪除。", file="<code>scores.db</code>", mb=mb)}</p>
+<p class="small muted">{T("遊戲要先關掉再上傳，檔案才是最新的。")}</p>
+<p class="small">{hb}</p>
 <form method="post" action="/me/import/upload" enctype="multipart/form-data">
 <input type="hidden" name="csrf" value="{self._csrf(req.sess)}"><input type="hidden" name="code" value="{S.esc(code)}">
 <input type="file" name="db" accept=".db,.txt,.json,application/vnd.sqlite3,application/x-sqlite3,application/json,text/plain" required>
-<button class="btn small">上傳</button></form></div>
+<button class="btn small">{T("上傳")}</button></form></div>
 {self._hiroba_card(req, code)}"""
-        self.page(req, "匯入成績", body, status=status, flash=flash, err=err)
+        self.page(req, T("匯入成績"), body, status=status, flash=flash, err=err)
 
     def import_upload(self, req) -> None:
         """POST /me/import/upload: reads the multipart body itself (the site's form() takes small forms only)."""
@@ -344,44 +350,44 @@ class ImportPages:
         body = req.rfile.read(length) if length > 0 and not too_big else b""
         parts = parse_multipart(req.headers.get("Content-Type", ""), body) or {}
         if too_big or len(parts.get("db", (None, b""))[1]) > self.upload_max:
-            self.page(req, "檔案太大", f"<h1>檔案太大</h1><p>最大 {self.upload_max // (1024 * 1024)} MB。"
-                      "<a href='/me/import'>回上一頁</a></p>", 413)
+            self.page(req, T("檔案太大"), f"<h1>{T('檔案太大')}</h1><p>{T('最大 {mb} MB。', mb=self.upload_max // (1024 * 1024))}"
+                      f"<a href='/me/import'>{T('回上一頁')}</a></p>", 413)
             return
         form = {k: v[1].decode("utf-8", "replace") for k, v in parts.items() if v[0] is None}
         if not self._post_ok(req, form):
-            self.page(req, "無效的請求", "<h1>無效的請求</h1><p>請重新整理頁面再試一次。</p>", 403)
+            self.page(req, T("無效的請求"), f"<h1>{T('無效的請求')}</h1><p>{T('請重新整理頁面再試一次。')}</p>", 403)
             return
         uid = req.sess["uid"]
         code = form.get("code", "")
         q = {"code": code}
         if not self._owns(uid, code):
-            self.import_page(req, q, "找不到這個遊戲帳號。", True)
+            self.import_page(req, q, T("找不到這個遊戲帳號。"), True)
             return
         fn, data = parts.get("db", (None, b""))
         if fn is None or not data:
-            self.import_page(req, q, "請選一個檔案。", True)
+            self.import_page(req, q, T("請選一個檔案。"), True)
             return
         kind = "db" if data.startswith(SQLITE_MAGIC) else "hiroba"
         if kind == "hiroba":
             if len(data) > HIROBA_MAX:
-                self.import_page(req, q, f"Hiroba 的檔案最大 {HIROBA_MAX // (1024 * 1024)} MB。", True)
+                self.import_page(req, q, T("Hiroba 的檔案最大 {mb} MB。", mb=HIROBA_MAX // (1024 * 1024)), True)
                 return
             try:
                 who, plays = hiroba.charts(hiroba.load(data))
             except hiroba.BadHiroba as e:
-                self.import_page(req, q, "這不是 scores.db，也不是 Hiroba 的資料（" + str(e) + "）。", True)
+                self.import_page(req, q, T("這不是 scores.db，也不是 Hiroba 的資料（{why}）。", why=T(str(e))), True)
                 return
             if not plays:
-                self.import_page(req, q, "這不是 scores.db，也找不到 Hiroba 的成績（需要有分數的譜面）。", True)
+                self.import_page(req, q, T("這不是 scores.db，也找不到 Hiroba 的成績（需要有分數的譜面）。"), True)
                 return
             if not self.hiroba_catalog.ready():
-                self.import_page(req, q, "伺服器還沒有曲目清單，暫時無法匯入 Hiroba 的成績。", True)
+                self.import_page(req, q, T("伺服器還沒有曲目清單，暫時無法匯入 Hiroba 的成績。"), True)
                 return
         now = int(time.time())
         with self.s.lock:
             n = self.s.one("SELECT COUNT(*) AS n FROM score_uploads WHERE forge_uid=? AND at>?", (uid, now - 3600))["n"]
             if n >= UPLOADS_PER_HOUR:
-                self.import_page(req, q, "上傳太多次，請一小時後再試。", True)
+                self.import_page(req, q, T("上傳太多次，請一小時後再試。"), True)
                 return
             self.s.run("INSERT INTO score_uploads VALUES (?,?)", (uid, now))
         self._sweep_uploads()
@@ -401,42 +407,43 @@ class ImportPages:
                 con.close()
         except (BadFile, sqlite3.DatabaseError) as e:
             path.unlink(missing_ok=True)
-            self.import_page(req, q, str(e) if isinstance(e, BadFile) else "無法讀取這個資料庫（檔案可能損壞）。", True)
+            self.import_page(req, q, T(str(e)) if isinstance(e, BadFile) else T("無法讀取這個資料庫（檔案可能損壞）。"), True)
             return
         if not players:
             path.unlink(missing_ok=True)
-            self.import_page(req, q, "檔案裡沒有任何成績。", True)
+            self.import_page(req, q, T("檔案裡沒有任何成績。"), True)
             return
         default = next((p for p in players if p["id"] == code), players[0])
         acct = self._import_account(req, code)
-        mine = ' <span class="small muted">（這個帳號）</span>'
+        mine = f' <span class="small muted">{T("（這個帳號）")}</span>'
         rows = "".join(
             f'<tr><td><label><input type="radio" name="player_id" value="{S.esc(p["id"])}"'
-            f'{" checked" if p is default else ""}> {S.esc(p["name"] or "（沒有名字）")}</label>'
+            f'{" checked" if p is default else ""}> {S.esc(p["name"] or T("（沒有名字）"))}</label>'
             f'{mine if p["id"] == code else ""}</td>'
             f'<td class="small muted">{S.esc(p["id"][:4] + "…" + p["id"][-4:] if len(p["id"]) > 10 else p["id"])}</td>'
             f'<td class="num">{p["charts"]:,}</td><td class="num">{p["plays"]:,}</td>'
             f'<td class="small muted">{S.when(p["last"]) if p["last"] else "—"}</td></tr>' for p in players)
-        body = f"""<h1>匯入成績：選玩家</h1>
-<p class="small"><a href="/me/import?code={urllib.parse.quote(code)}">← 重新選檔案</a></p>
-<div class="card"><p class="small">檔案 <code>{S.esc((fn or "")[:80])}</code> 裡有這些玩家。選要匯入到「{S.esc(acct["username"])}」的那位：</p>
+        body = f"""<h1>{T("匯入成績：選玩家")}</h1>
+<p class="small"><a href="/me/import?code={urllib.parse.quote(code)}">{T("← 重新選檔案")}</a></p>
+<div class="card"><p class="small">{T("檔案 {file} 裡有這些玩家。選要匯入到「{name}」的那位：",
+ file=f'<code>{S.esc((fn or "")[:80])}</code>', name=S.esc(acct["username"]))}</p>
 <form method="post" action="/me/import/run"><input type="hidden" name="csrf" value="{self._csrf(req.sess)}">
 <input type="hidden" name="code" value="{S.esc(code)}"><input type="hidden" name="token" value="{S.esc(token)}">
-<table><tr><th>玩家</th><th>ID</th><th class="num">譜面</th><th class="num">遊玩</th><th>最後遊玩</th></tr>{rows}</table>
-<p><button class="btn small">匯入</button></p></form></div>"""
-        self.page(req, "匯入成績", body)
+<table><tr><th>{T("玩家")}</th><th>ID</th><th class="num">{T("譜面")}</th><th class="num">{T("遊玩")}</th><th>{T("最後遊玩")}</th></tr>{rows}</table>
+<p><button class="btn small">{T("匯入")}</button></p></form></div>"""
+        self.page(req, T("匯入成績"), body)
 
     def import_run(self, req, form) -> None:
         uid = req.sess["uid"]
         code, token, player = form.get("code", ""), form.get("token", ""), form.get("player_id", "")
         q = {"code": code}
         if not self._owns(uid, code):
-            self.import_page(req, q, "找不到這個遊戲帳號。", True)
+            self.import_page(req, q, T("找不到這個遊戲帳號。"), True)
             return
         kind = "hiroba" if form.get("kind") == "hiroba" else "db"
         path = self._upload_path(uid, token, kind) if TOKEN.match(token) else None
         if path is None or not path.exists() or time.time() - path.stat().st_mtime > UPLOAD_KEEP:
-            self.import_page(req, q, "上傳的檔案已經過期，請重新上傳。", True)
+            self.import_page(req, q, T("上傳的檔案已經過期，請重新上傳。"), True)
             return
         if kind == "hiroba":
             self._hiroba_run(req, uid, code, path)
@@ -445,20 +452,20 @@ class ImportPages:
             con = open_scores_db(path)
             try:
                 if player not in {p["id"] for p in file_players(con)}:
-                    self.import_page(req, q, "請選檔案裡的一位玩家。", True)
+                    self.import_page(req, q, T("請選檔案裡的一位玩家。"), True)
                     return
                 res = import_player(self.s, con, player, code)
             finally:
                 con.close()
         except (BadFile, sqlite3.DatabaseError) as e:
-            self.import_page(req, q, str(e) if isinstance(e, BadFile) else "無法讀取這個資料庫（檔案可能損壞）。", True)
+            self.import_page(req, q, T(str(e)) if isinstance(e, BadFile) else T("無法讀取這個資料庫（檔案可能損壞）。"), True)
             return
         finally:
             if path.exists():
                 path.unlink(missing_ok=True)
         self._import_done(req, uid, code, player, res["added"], res["not_better"], res["invalid"],
-                          f'<div>略過（資料不完整）<b>{res["invalid"]:,}</b></div><div>檔案裡的遊玩<b>{res["plays"]:,}</b></div>',
-                          f'每個譜面只取檔案裡最好的一次（{res["charts"]:,} 個譜面）。上傳的檔案已刪除。')
+                          f'<div>{T("略過（資料不完整）")}<b>{res["invalid"]:,}</b></div><div>{T("檔案裡的遊玩")}<b>{res["plays"]:,}</b></div>',
+                          T("每個譜面只取檔案裡最好的一次（{n} 個譜面）。上傳的檔案已刪除。", n=f'{res["charts"]:,}'))
 
     def _import_done(self, req, uid: str, code: str, source: str, added: list, not_better: int, invalid: int,
                      more: str, note: str) -> None:
@@ -470,18 +477,18 @@ class ImportPages:
         trs = "".join(
             f'<tr><td><a href="/song/{S.esc(p["hash"])}">{S.esc(self.song_name(p["hash"]))}</a></td>'
             f'<td>{S.course_badge(p["difficulty"])}</td><td class="num">{p["score"]:,}</td><td>{S.crown_badge(p["crown"])}</td>'
-            f'<td class="small muted num">{format(p["before"][1], ",") if p["before"] else "（新）"}</td></tr>' for p in shown)
-        table = (f'<table><tr><th>曲目</th><th>難度</th><th class="num">分數</th><th></th><th class="num">原本最佳</th></tr>'
-                 f'{trs}</table>' + (f'<p class="small muted">只列出最近的 200 筆。</p>' if len(added) > 200 else "")
-                 ) if added else "<p class='muted'>沒有比這裡更好的成績，什麼都沒有加入。</p>"
+            f'<td class="small muted num">{format(p["before"][1], ",") if p["before"] else T("（新）")}</td></tr>' for p in shown)
+        table = (f'<table><tr><th>{T("曲目")}</th><th>{T("難度")}</th><th class="num">{T("分數")}</th><th></th><th class="num">{T("原本最佳")}</th></tr>'
+                 f'{trs}</table>' + (f'<p class="small muted">{T("只列出最近的 200 筆。")}</p>' if len(added) > 200 else "")
+                 ) if added else f"<p class='muted'>{T('沒有比這裡更好的成績，什麼都沒有加入。')}</p>"
         qc = urllib.parse.quote(code)
-        body = f"""<h1>匯入完成</h1>
-<p class="small"><a href="/me?a={qc}">← 我的頁面</a>　<a href="/me/scores?code={qc}">遊玩紀錄</a></p>
-<div class="card"><div class="kv"><div>匯入<b>{len(added):,}</b></div><div>略過（這裡已有更好或相同的）<b>{not_better:,}</b></div>
+        body = f"""<h1>{T("匯入完成")}</h1>
+<p class="small"><a href="/me?a={qc}">{T("← 我的頁面")}</a>　<a href="/me/scores?code={qc}">{T("遊玩紀錄")}</a></p>
+<div class="card"><div class="kv"><div>{T("匯入")}<b>{len(added):,}</b></div><div>{T("略過（這裡已有更好或相同的）")}<b>{not_better:,}</b></div>
 {more}</div>
 <p class="small muted">{note}</p></div>
 <div class="card">{table}</div>"""
-        self.page(req, "匯入完成", body)
+        self.page(req, T("匯入完成"), body)
 
     # ------------------------------------------------------------------------------------------------------------
     # Donder Hiroba sync (a bookmarklet run on the member's own logged-in donderhiroba.jp tab)
@@ -516,32 +523,35 @@ class ImportPages:
 
     def _hiroba_bookmarklet(self, req, code: str) -> str:
         base = self.public_url or f"http://{req.headers.get('Host', '')}"
-        cfg = json.dumps({"key": self._hiroba_key(req.sess["uid"], code), "base": base})
+        cfg = json.dumps({"key": self._hiroba_key(req.sess["uid"], code), "base": base, "lang": I18N.lang()})
         return ("javascript:(function(){window.ZDON_HB=" + cfg + ";var s=document.createElement('script');"
                 "s.src=ZDON_HB.base+'/me/import/hiroba.js?t='+Date.now();s.onerror=function(){alert("
-                "'Z-DON：無法載入同步程式，請稍後再試。')};document.head.appendChild(s)})()")
+                + json.dumps(T("Z-DON：無法載入同步程式，請稍後再試。"), ensure_ascii=False)
+                + ")};document.head.appendChild(s)})()")
 
     def _hiroba_card(self, req, code: str) -> str:
         js = S.esc(self._hiroba_bookmarklet(req, code))
-        return f"""<div class="card"><h2 style="margin-top:0">從 Donder Hiroba 同步</h2>
-<p class="small">把下面的按鈕<b>拖到瀏覽器的書籤列</b>。之後在已登入的 <a href="https://donderhiroba.jp/" rel="noopener">donderhiroba.jp</a>
-點這個書籤，它會在那個分頁讀取你的成績（只讀，不改任何東西），讀完回到這裡讓你確認再匯入。
-第一次要逐首讀取，可能要幾分鐘；之後只讀有變動的歌。你的 Hiroba 帳號密碼不會經過 Z-DON。</p>
-<p><a class="btn small" href="{js}" onclick="alert('請把這個按鈕拖到書籤列，再到 donderhiroba.jp 點它。');return false">Z-DON 同步</a></p>
-<p class="small muted">這個書籤只對這個遊戲帳號有效，請不要分享。外流的話按「重新產生」，舊的書籤就失效。</p>
+        how = T("把下面的按鈕{b}拖到瀏覽器的書籤列{end}。之後在已登入的 {hiroba} 點這個書籤，它會在那個分頁讀取你的成績（只讀，不改任何東西），"
+                "讀完回到這裡讓你確認再匯入。第一次要逐首讀取，可能要幾分鐘；之後只讀有變動的歌。你的 Hiroba 帳號密碼不會經過 Z-DON。",
+                b="<b>", end="</b>", hiroba='<a href="https://donderhiroba.jp/" rel="noopener">donderhiroba.jp</a>')
+        drag = S.js_str(T("請把這個按鈕拖到書籤列，再到 donderhiroba.jp 點它。"))
+        return f"""<div class="card"><h2 style="margin-top:0">{T("從 Donder Hiroba 同步")}</h2>
+<p class="small">{how}</p>
+<p><a class="btn small" href="{js}" onclick="alert({drag});return false">{T("Z-DON 同步")}</a></p>
+<p class="small muted">{T("這個書籤只對這個遊戲帳號有效，請不要分享。外流的話按「重新產生」，舊的書籤就失效。")}</p>
 <form method="post" action="/me/import/hiroba-key" style="display:inline">
 <input type="hidden" name="csrf" value="{self._csrf(req.sess)}"><input type="hidden" name="code" value="{S.esc(code)}">
-<button class="btn small sec">重新產生</button></form></div>"""
+<button class="btn small sec">{T("重新產生")}</button></form></div>"""
 
     def hiroba_key_new(self, req, form) -> None:
         uid, code = req.sess["uid"], form.get("code", "")
         if not self._owns(uid, code):
-            self.import_page(req, {"code": code}, "找不到這個遊戲帳號。", True)
+            self.import_page(req, {"code": code}, T("找不到這個遊戲帳號。"), True)
             return
         with self.s.lock:
             self.s.run("""INSERT INTO hiroba_keys VALUES (?,?,1) ON CONFLICT(forge_uid, access_code)
                           DO UPDATE SET gen = gen + 1""", (uid, code))
-        self.import_page(req, {"code": code}, "已重新產生同步書籤：請把新的按鈕拖到書籤列，舊的已失效。")
+        self.import_page(req, {"code": code}, T("已重新產生同步書籤：請把新的按鈕拖到書籤列，舊的已失效。"))
 
     def hiroba_js(self, req) -> None:
         req.send(200, HIROBA_JS.read_bytes(), "text/javascript; charset=utf-8", {"Cache-Control": "no-cache"})
@@ -557,40 +567,41 @@ class ImportPages:
         limit = HIROBA_MAX * 3 + 4096  # urlencoded: a byte may take three
         if length < 0 or length > limit:
             req.close_connection = True
-            self.page(req, "資料太大", "<h1>資料太大</h1><p>Hiroba 的資料太大，無法同步。</p>", 413)
+            self.page(req, T("資料太大"), f"<h1>{T('資料太大')}</h1><p>{T('Hiroba 的資料太大，無法同步。')}</p>", 413)
             return
         raw = req.rfile.read(length) if length else b""
         form = {k: v[-1] for k, v in urllib.parse.parse_qs(raw.decode("utf-8", "replace"), keep_blank_values=True).items()}
         del raw
         owner = self._hiroba_key_owner(form.get("key", ""))
         if owner is None:
-            self.page(req, "書籤已失效", "<h1>書籤已失效</h1><p>這個同步書籤已經失效。請到<a href='/me/import'>匯入成績</a>"
-                      "頁把新的「Z-DON 同步」按鈕拖到書籤列。</p>", 403)
+            self.page(req, T("書籤已失效"), f"<h1>{T('書籤已失效')}</h1><p>"
+                      f"{T('這個同步書籤已經失效。請到{link}匯入成績{end}頁把新的「Z-DON 同步」按鈕拖到書籤列。', link='<a href=/me/import>', end='</a>')}</p>",
+                      403)
             return
         uid, code = owner
         data = form.get("data", "").encode("utf-8")
         q = urllib.parse.quote(code)
 
         def fail(msg: str) -> None:
-            self.page(req, "同步失敗", f"<h1>同步失敗</h1><p>{S.esc(msg)}</p><p><a href='/me/import?code={q}'>回匯入成績</a></p>",
+            self.page(req, T("同步失敗"), f"<h1>{T('同步失敗')}</h1><p>{S.esc(msg)}</p><p><a href='/me/import?code={q}'>{T('回匯入成績')}</a></p>",
                       400)
 
         if len(data) > HIROBA_MAX:
-            fail(f"Hiroba 的資料最大 {HIROBA_MAX // (1024 * 1024)} MB。")
+            fail(T("Hiroba 的資料最大 {mb} MB。", mb=HIROBA_MAX // (1024 * 1024)))
             return
         try:
             _, plays = hiroba.charts(hiroba.load(data))
         except hiroba.BadHiroba as e:
-            fail(str(e))
+            fail(T(str(e)))
             return
         if not plays:
-            fail("沒有讀到任何有分數的譜面。")
+            fail(T("沒有讀到任何有分數的譜面。"))
             return
         now = int(time.time())
         with self.s.lock:
             n = self.s.one("SELECT COUNT(*) AS n FROM score_uploads WHERE forge_uid=? AND at>?", (uid, now - 3600))["n"]
             if n >= UPLOADS_PER_HOUR:
-                fail("同步太多次，請一小時後再試。")
+                fail(T("同步太多次，請一小時後再試。"))
                 return
             self.s.run("INSERT INTO score_uploads VALUES (?,?)", (uid, now))
         self._sweep_uploads()
@@ -610,21 +621,21 @@ class ImportPages:
         uid = req.sess["uid"]
         q = {"code": code}
         if not self._owns(uid, code):
-            self.import_page(req, q, "找不到這個遊戲帳號（請用綁定它的帳號登入）。", True)
+            self.import_page(req, q, T("找不到這個遊戲帳號（請用綁定它的帳號登入）。"), True)
             return
         path = self._upload_path(uid, token, "hiroba") if TOKEN.match(token) else None
         if path is None or not path.exists() or time.time() - path.stat().st_mtime > UPLOAD_KEEP:
-            self.import_page(req, q, "同步的資料已經過期或已匯入，請再點一次書籤。", True)
+            self.import_page(req, q, T("同步的資料已經過期或已匯入，請再點一次書籤。"), True)
             return
         if not self.hiroba_catalog.ready():
-            self.import_page(req, q, "伺服器還沒有曲目清單，暫時無法匯入 Hiroba 的成績。", True)
+            self.import_page(req, q, T("伺服器還沒有曲目清單，暫時無法匯入 Hiroba 的成績。"), True)
             return
         try:
             who, plays = hiroba.charts(hiroba.load(path.read_bytes()))
         except hiroba.BadHiroba as e:
-            self.import_page(req, q, str(e), True)
+            self.import_page(req, q, T(str(e)), True)
             return
-        self._hiroba_preview(req, code, token, "Donder Hiroba 同步", who, hiroba.match(self.hiroba_catalog, plays))
+        self._hiroba_preview(req, code, token, T("Donder Hiroba 同步"), who, hiroba.match(self.hiroba_catalog, plays))
 
     # ------------------------------------------------------------------------------------------------------------
     # Donder Hiroba
@@ -634,42 +645,43 @@ class ImportPages:
         if not titles:
             return ""
         items = "、".join(S.esc(t) for t in titles[:300]) + ("……" if len(titles) > 300 else "")
-        return f'<details><summary class="small">{label}（{len(titles):,} 首）</summary><p class="small">{items}</p></details>'
+        return (f'<details><summary class="small">{T("{label}（{n} 首）", label=label, n=f"{len(titles):,}")}</summary>'
+                f'<p class="small">{items}</p></details>')
 
     def _hiroba_preview(self, req, code: str, token: str, fn: str, who: dict, m: dict) -> None:
         acct = self._import_account(req, code)
-        name = " ".join(x for x in (who["name"], ("太鼓番 " + who["taiko_no"]) if who["taiko_no"] else "") if x)
-        several = self._title_list("同名的譜面有好幾個版本，沒有匯入", m["several"])
-        missing = self._title_list("ESE 裡找不到，沒有匯入", m["missing"])
+        name = " ".join(x for x in (who["name"], T("太鼓番 {no}", no=who["taiko_no"]) if who["taiko_no"] else "") if x)
+        several = self._title_list(T("同名的譜面有好幾個版本，沒有匯入"), m["several"])
+        missing = self._title_list(T("ESE 裡找不到，沒有匯入"), m["missing"])
         shown = ("：" + S.esc(name)) if name else ""
         disabled = "" if m["best"] else " disabled"
-        body = f"""<h1>匯入 Hiroba 成績</h1>
-<p class="small"><a href="/me/import?code={urllib.parse.quote(code)}">← 重新選檔案</a></p>
-<div class="card"><p class="small">檔案 <code>{S.esc(fn[:80])}</code>{shown}</p>
-<div class="kv"><div>對得上的歌<b>{m["matched"]:,}</b></div><div>可匯入的譜面<b>{len(m["best"]):,}</b></div>
-<div>對不上的歌<b>{len(m["several"]) + len(m["missing"]):,}</b></div></div>
-<p class="small">要匯入到「{S.esc(acct["username"])}」。每個譜面比這裡的最佳好（先比王冠、再比分數）才加入，不會蓋掉更好的成績。</p>
+        body = f"""<h1>{T("匯入 Hiroba 成績")}</h1>
+<p class="small"><a href="/me/import?code={urllib.parse.quote(code)}">{T("← 重新選檔案")}</a></p>
+<div class="card"><p class="small">{T("檔案 {file}", file=f"<code>{S.esc(fn[:80])}</code>")}{shown}</p>
+<div class="kv"><div>{T("對得上的歌")}<b>{m["matched"]:,}</b></div><div>{T("可匯入的譜面")}<b>{len(m["best"]):,}</b></div>
+<div>{T("對不上的歌")}<b>{len(m["several"]) + len(m["missing"]):,}</b></div></div>
+<p class="small">{T("要匯入到「{name}」。每個譜面比這裡的最佳好（先比王冠、再比分數）才加入，不會蓋掉更好的成績。", name=S.esc(acct["username"]))}</p>
 {several}{missing}
 <form method="post" action="/me/import/run"><input type="hidden" name="csrf" value="{self._csrf(req.sess)}">
 <input type="hidden" name="code" value="{S.esc(code)}"><input type="hidden" name="token" value="{S.esc(token)}">
-<input type="hidden" name="kind" value="hiroba"><p><button class="btn small"{disabled}>匯入</button></p>
+<input type="hidden" name="kind" value="hiroba"><p><button class="btn small"{disabled}>{T("匯入")}</button></p>
 </form></div>"""
-        self.page(req, "匯入 Hiroba 成績", body)
+        self.page(req, T("匯入 Hiroba 成績"), body)
 
     def _hiroba_run(self, req, uid: str, code: str, path: Path) -> None:
         try:
             who, plays = hiroba.charts(hiroba.load(path.read_bytes()))
             if not self.hiroba_catalog.ready():
-                raise hiroba.BadHiroba("伺服器還沒有曲目清單。")
+                raise hiroba.BadHiroba(N_("伺服器還沒有曲目清單。"))
             m = hiroba.match(self.hiroba_catalog, plays)
         except hiroba.BadHiroba as e:
-            self.import_page(req, {"code": code}, str(e), True)
+            self.import_page(req, {"code": code}, T(str(e)), True)
             return
         finally:
             path.unlink(missing_ok=True)
         added, not_better = merge_best(self.s, code, m["best"], m["titles"])
         off = len(m["several"]) + len(m["missing"])
         self._import_done(req, uid, code, "hiroba:" + who["taiko_no"], added, not_better, off,
-                          f'<div>對不上 ESE 的歌<b>{off:,}</b></div><div>Hiroba 的譜面<b>{len(plays):,}</b></div>',
-                          f'對得上 {m["matched"]:,} 首歌、{len(m["best"]):,} 個譜面。Hiroba 沒有遊玩日期，成績以現在的時間記錄。'
-                          '上傳的檔案已刪除。')
+                          f'<div>{T("對不上 ESE 的歌")}<b>{off:,}</b></div><div>{T("Hiroba 的譜面")}<b>{len(plays):,}</b></div>',
+                          T("對得上 {songs} 首歌、{charts} 個譜面。Hiroba 沒有遊玩日期，成績以現在的時間記錄。上傳的檔案已刪除。",
+                            songs=f'{m["matched"]:,}', charts=f'{len(m["best"]):,}'))

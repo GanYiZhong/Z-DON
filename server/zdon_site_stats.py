@@ -18,6 +18,7 @@ import urllib.parse
 from pathlib import Path
 
 import zdon_site as S
+from zdon_i18n import N_, T
 
 TIER_BONUS = {"SSS": 0.9, "SS": 0.8, "S+": 0.7, "S": 0.6, "A": 0.5, "B": 0.4, "C": 0.3, "D": 0.2, "E": 0.1, "F": 0.0}
 FACTOR_STEPS = [(600_000, 1 / 6), (700_000, 2 / 6), (800_000, 3 / 6), (900_000, 4 / 6), (950_000, 5 / 6),
@@ -25,9 +26,10 @@ FACTOR_STEPS = [(600_000, 1 / 6), (700_000, 2 / 6), (800_000, 3 / 6), (900_000, 
 CROWN_BONUS = {2: 0.5, 3: 1.0}
 BEST_N = 50
 RATED = (3, 4)  # Oni, Ura
-TABLE_KIND = {"clear": "通關", "fc": "全連", "dfc": "全良"}
+TABLE_KIND = {"clear": N_("通關"), "fc": N_("全連"), "dfc": N_("全良")}
 DIFF_OF = {"easy": 0, "normal": 1, "hard": 2, "oni": 3, "ura": 4, "edit": 4}
 PAGE = 50
+SYAKAI = '<a href="https://github.com/Yonokid/YataiDON-Syakai">YataiDON-Syakai</a>'
 
 
 def score_factor(score: int) -> float:
@@ -79,7 +81,7 @@ class Tables:
         return next((t for t in self.tables if t["id"] == tid), None)
 
     def label(self, t: dict) -> str:
-        return f"★{t['level']} {TABLE_KIND.get(t['type'], t['type'])}"
+        return f"★{t['level']} {T(TABLE_KIND[t['type']]) if t['type'] in TABLE_KIND else t['type']}"
 
     def charts(self, t: dict) -> list[tuple[str, int]]:
         return [(c["hash"], c["difficulty"]) for s in t["sections"] for c in s["charts"]]
@@ -192,13 +194,14 @@ class StatsPages:
         return rows
 
     def _formula(self) -> str:
-        return """<details class="small"><summary class="muted">Rating 怎麼算？</summary><div class="card small">
-<p><code>Rating = 最好的 50 個譜面的 Rating 加總 ÷ 50</code><br><code>譜面 Rating = 譜面常數 × 分數係數 + 王冠加分</code></p>
-<ul class="muted"><li>譜面常數：星數加上它在<a href="/tables">通關難易度表</a>的等級（SSS +0.9、SS +0.8、S+ +0.7、S +0.6、A +0.5、
-B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li>
-<li>分數係數：60 萬分以下是 0；60 萬 1/6、70 萬 2/6、80 萬 3/6、90 萬 4/6、95 萬 5/6、100 萬為 1，中間平均增加。</li>
-<li>王冠加分：全連 +0.5、全良 +1.0。</li><li>只算魔王與裏魔王；不到 50 個譜面時，空的位置算 0。</li></ul>
-<p class="muted">算法與難易度表取自 <a href="https://github.com/Yonokid/YataiDON-Syakai">YataiDON-Syakai</a>（GPL-3.0）。</p>
+        syakai = '<a href="https://github.com/Yonokid/YataiDON-Syakai">YataiDON-Syakai</a>'
+        return f"""<details class="small"><summary class="muted">{T("Rating 怎麼算？")}</summary><div class="card small">
+<p><code>{T("Rating = 最好的 50 個譜面的 Rating 加總 ÷ 50")}</code><br><code>{T("譜面 Rating = 譜面常數 × 分數係數 + 王冠加分")}</code></p>
+<ul class="muted"><li>{T("譜面常數：星數加上它在{link}通關難易度表{end}的等級（SSS +0.9、SS +0.8、S+ +0.7、S +0.6、A +0.5、"
+"B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。", link='<a href="/tables">', end="</a>")}</li>
+<li>{T("分數係數：60 萬分以下是 0；60 萬 1/6、70 萬 2/6、80 萬 3/6、90 萬 4/6、95 萬 5/6、100 萬為 1，中間平均增加。")}</li>
+<li>{T("王冠加分：全連 +0.5、全良 +1.0。")}</li><li>{T("只算魔王與裏魔王；不到 50 個譜面時，空的位置算 0。")}</li></ul>
+<p class="muted">{T("算法與難易度表取自 {syakai}（GPL-3.0）。", syakai=syakai)}</p>
 </div></details>"""
 
     # ------------------------------------------------------------------------------------------------------------
@@ -206,20 +209,20 @@ B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li
 
     def leaderboard(self, req, query):
         rows = self.leaderboard_rows()
-        head = f"<h1>Rating 排行</h1>{self._formula()}"
+        head = f"<h1>{T('Rating 排行')}</h1>{self._formula()}"
         if not rows:
-            self.page(req, "Rating 排行", head + '<p class="muted">還沒有魔王或裏魔王的成績。</p>')
+            self.page(req, T("Rating 排行"), head + f'<p class="muted">{T("還沒有魔王或裏魔王的成績。")}</p>')
             return
         crown = S.crown_badge
-        out = [f'<div class="card"><table><tr><th class="num">#</th><th>玩家</th><th class="num">Rating</th>'
+        out = [f'<div class="card"><table><tr><th class="num">#</th><th>{T("玩家")}</th><th class="num">Rating</th>'
                f'<th class="num">{crown(1)}</th><th class="num">{crown(2)}</th><th class="num">{crown(3)}</th></tr>']
         for i, r in enumerate(rows[:200], 1):
             out.append(f'<tr><td class="rk"><span class="rank r{i}">{i}</span></td>'
                        f'<td><a href="/player/{r["pid"]}">{S.esc(r["username"])}</a></td>'
                        f'<td class="num"><b>{r["rating"]:.2f}</b></td><td class="num">{r["clear"]}</td>'
                        f'<td class="num">{r["fc"]}</td><td class="num">{r["dfc"]}</td></tr>')
-        out.append('</table><p class="small muted">王冠數：魔王與裏魔王的譜面數（全良也算在全連和通關裡）。</p></div>')
-        self.page(req, "Rating 排行", head + "".join(out))
+        out.append(f'</table><p class="small muted">{T("王冠數：魔王與裏魔王的譜面數（全良也算在全連和通關裡）。")}</p></div>')
+        self.page(req, T("Rating 排行"), head + "".join(out))
 
     def _viewer(self, req, query) -> tuple[list[str], str, str]:
         """Whose crowns a table shows: ?p=<player id>, else the member's linked game accounts.
@@ -248,18 +251,17 @@ B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li
                         f'<td class="num small">{sum(c >= {"clear": 1, "fc": 2, "dfc": 3}.get(t["type"], 1) for c in got)} / {len(charts)}</td>')
             rows.append(f'<tr><td><a href="/tables/{S.esc(t["id"])}{pq}">{S.esc(self.tables.label(t))}</a></td>'
                         f'<td class="num">{len(charts)}</td>{line}</tr>')
-        who_line = (f'<p class="small muted">顯示 <b>{S.esc(who)}</b> 的王冠。</p>' if codes else
-                    '<p class="small muted">登入並綁定遊戲帳號後，這裡會標出你的王冠。</p>')
-        body = (f'<h1>難易度表</h1>{who_line}<div class="card"><table><tr><th>表</th><th class="num">譜面</th>' +
-                ('<th>進度</th><th class="num">達成</th>' if codes else '') + '</tr>' + "".join(rows) +
-                '</table></div><p class="small muted">難易度表取自 <a href="https://github.com/Yonokid/YataiDON-Syakai">'
-                'YataiDON-Syakai</a>（GPL-3.0）。</p>')
-        self.page(req, "難易度表", body)
+        who_line = (f'<p class="small muted">{T("顯示 {who} 的王冠。", who=f"<b>{S.esc(who)}</b>")}</p>' if codes else
+                    f'<p class="small muted">{T("登入並綁定遊戲帳號後，這裡會標出你的王冠。")}</p>')
+        body = (f'<h1>{T("難易度表")}</h1>{who_line}<div class="card"><table><tr><th>{T("表")}</th><th class="num">{T("譜面")}</th>' +
+                (f'<th>{T("進度")}</th><th class="num">{T("達成")}</th>' if codes else '') + '</tr>' + "".join(rows) +
+                f'</table></div><p class="small muted">{T("難易度表取自 {syakai}（GPL-3.0）。", syakai=SYAKAI)}</p>')
+        self.page(req, T("難易度表"), body)
 
     def table_page(self, req, tid: str, query):
         t = self.tables.get(urllib.parse.unquote(tid))
         if t is None:
-            self.page(req, "找不到", "<h1>找不到這個難易度表</h1>", 404)
+            self.not_found(req, T("找不到這個難易度表"))
             return
         codes, who, pq = self._viewer(req, query)
         best = self._best_charts(codes) if codes else {}
@@ -271,27 +273,27 @@ B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li
         need = {"clear": 1, "fc": 2, "dfc": 3}.get(t["type"], 1)
         charts = self.tables.charts(t)
         got = [best.get(k, {}).get("crown", 0) for k in charts]
-        parts = [f'<h1>{S.esc(self.tables.label(t))} 難易度表</h1><div class="tabs">{tabs}</div>']
+        parts = [f'<h1>{T("{table} 難易度表", table=S.esc(self.tables.label(t)))}</h1><div class="tabs">{tabs}</div>']
         if codes:
             parts.append(f'<div class="card"><p class="small" style="margin-top:0"><b>{S.esc(who)}</b>：'
                          f'{sum(c >= need for c in got)} / {len(charts)}</p>'
                          f'{gauge(len(charts), sum(c >= 1 for c in got), sum(c >= 2 for c in got), sum(c >= 3 for c in got))}</div>')
         else:
-            parts.append('<p class="small muted">登入並綁定遊戲帳號後，會標出你的王冠。</p>')
+            parts.append(f'<p class="small muted">{T("登入並綁定遊戲帳號後，會標出你的王冠。")}</p>')
         parts.append('<div class="card">')
         for sec in t["sections"]:
             chips = []
             for c in sec["charts"]:
                 title = names.get(c["hash"]) or c["title"].get("ja") or c["title"].get("zh") or c["title"].get("en") or c["hash"][:10]
                 crown = best.get((c["hash"], c["difficulty"]), {}).get("crown", 0)
-                ura = ' <span class="u">裏</span>' if c["difficulty"] == 4 else ""
+                ura = f' <span class="u">{T("裏")}</span>' if c["difficulty"] == 4 else ""
                 text = f'{S.esc(title)}{ura}'
                 if c["hash"] in known:
                     text = f'<a href="/chart/{S.esc(c["hash"])}?d={c["difficulty"]}">{text}</a>'
                 chips.append(f'<span class="chip k{crown}">{text}</span>')
             parts.append(f'<div class="tier"><b>{S.esc(sec["name"])}</b><div class="chips">{"".join(chips)}</div></div>')
-        parts.append('</div><p class="small muted">底色：灰＝通關、金＝全連、彩虹＝全良。有連結的曲目在本站有成績。'
-                     '難易度表取自 <a href="https://github.com/Yonokid/YataiDON-Syakai">YataiDON-Syakai</a>（GPL-3.0）。</p>')
+        parts.append(f'</div><p class="small muted">{T("底色：灰＝通關、金＝全連、彩虹＝全良。有連結的曲目在本站有成績。")}'
+                     f'{T("難易度表取自 {syakai}（GPL-3.0）。", syakai=SYAKAI)}</p>')
         self.page(req, self.tables.label(t), "".join(parts))
 
     # ------------------------------------------------------------------------------------------------------------
@@ -319,13 +321,13 @@ B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li
             if len(StatsPages._songs_cache) >= 64:
                 StatsPages._songs_cache.clear()
             StatsPages._songs_cache[q] = (time.time(), rows)
-        body = [f"""<h1>歌曲</h1><form method="get"><input type="text" name="q" value="{S.esc(q)}" placeholder="搜尋曲名">
-<button class="btn small sec">搜尋</button></form>"""]
+        body = [f"""<h1>{T("歌曲")}</h1><form method="get"><input type="text" name="q" value="{S.esc(q)}" placeholder="{S.esc(T("搜尋曲名"))}">
+<button class="btn small sec">{T("搜尋")}</button></form>"""]
         if not rows:
-            body.append('<p class="muted">沒有符合的曲目。</p>')
+            body.append(f'<p class="muted">{T("沒有符合的曲目。")}</p>')
         else:
-            body.append('<div class="card"><table><tr><th>曲目</th><th>難度</th><th class="num">玩家</th>'
-                        '<th class="num">遊玩</th><th>最後</th></tr>')
+            body.append(f'<div class="card"><table><tr><th>{T("曲目")}</th><th>{T("難度")}</th><th class="num">{T("玩家")}</th>'
+                        f'<th class="num">{T("遊玩")}</th><th>{T("最後")}</th></tr>')
             for r in rows:
                 diffs = "".join(S.course_badge(int(d)) + " " for d in sorted({int(x) for x in str(r["diffs"]).split(",") if x}))
                 sub = f'<div class="small muted">{S.esc(r["subtitle"])}</div>' if r["subtitle"] else ""
@@ -333,7 +335,7 @@ B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li
                             f'<td class="num">{r["players"]}</td><td class="num">{r["plays"]}</td>'
                             f'<td class="small muted">{S.when(r["last"])}</td></tr>')
             body.append("</table></div>")
-        self.page(req, "歌曲", "".join(body))
+        self.page(req, T("歌曲"), "".join(body))
 
     def song(self, req, h: str):
         h = urllib.parse.unquote(h)
@@ -347,7 +349,7 @@ B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li
         charts = self.s.q(f"""SELECT DISTINCT hash, difficulty FROM scores WHERE hash IN ({marks})
                               ORDER BY difficulty DESC""", hashes)
         if not charts:
-            self.page(req, "找不到", "<h1>這首歌還沒有成績</h1>", 404)
+            self.not_found(req, T("這首歌還沒有成績"))
             return
         title = g["title"] if g and g["title"] else h[:12] + "…"
         parts = [f'<h1>{S.esc(title)}</h1>']
@@ -356,13 +358,13 @@ B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li
         if req.sess and self._linked(req.sess["uid"]):
             parts.append(f'<form method="post" action="/me/jump"><input type="hidden" name="csrf" value="{self._csrf(req.sess)}">'
                          f'<input type="hidden" name="hash" value="{S.esc(charts[0]["hash"])}">'
-                         f'<button class="btn small sec">在我的遊戲中開啟這首</button></form>')
+                         f'<button class="btn small sec">{T("在我的遊戲中開啟這首")}</button></form>')
         parts.append('<div class="grid">')
         for c in charts:
             key = (c["hash"], c["difficulty"])
             place = self.tables.place.get(key, "")
             const = self.tables.constant.get(key)
-            info = (f' <span class="small muted">{S.esc(place)}' + (f'・常數 {const:.1f}' if const else '') + '</span>') if place else ""
+            info = (f' <span class="small muted">{S.esc(place)}' + ('・' + T("常數 {c}", c=f"{const:.1f}") if const else '') + '</span>') if place else ""
             rows = self.s.q("""SELECT u.username, u.rowid AS pid, MAX(s.score) AS score, MAX(s.crown) AS crown
                                FROM scores s JOIN users u USING(access_code) WHERE s.hash=? AND s.difficulty=?
                                GROUP BY s.access_code ORDER BY score DESC LIMIT 10""", key)
@@ -371,7 +373,7 @@ B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li
                             for i, r in enumerate(rows, 1))
             parts.append(f'<div class="card"><h2 style="margin-top:0">{S.course_badge(c["difficulty"])}{info}</h2>'
                          f'<table>{table}</table><p class="small"><a href="/chart/{S.esc(c["hash"])}?d={c["difficulty"]}">'
-                         f'完整排行與挑戰 →</a></p></div>')
+                         f'{T("完整排行與挑戰 →")}</a></p></div>')
         parts.append('</div>')
         self.page(req, title, "".join(parts))
 
@@ -381,10 +383,10 @@ B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li
     def player_page(self, req, pid: str):
         u = self.s.one("SELECT rowid AS pid, * FROM users WHERE rowid=?", (int(pid),)) if pid.isdigit() else None
         if u is None:
-            self.page(req, "找不到", "<h1>找不到這位玩家</h1>", 404)
+            self.not_found(req, T("找不到這位玩家"))
             return
         if self.prefs(u["access_code"])["private"] and not self.viewer_owns(req, u["access_code"]):
-            self.page(req, u["username"], f'<h1>{S.esc(u["username"])}</h1><p class="muted">這位玩家的頁面不公開。</p>')
+            self.page(req, u["username"], f'<h1>{S.esc(u["username"])}</h1><p class="muted">{T("這位玩家的頁面不公開。")}</p>')
             return
         code = u["access_code"]
         best = self._best_charts([code])
@@ -396,9 +398,9 @@ B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li
         from zdon_site_plate import PLATE_JS, nameplate_html
         head = f"""<h1 style="display:flex;align-items:center;gap:.6em;flex-wrap:wrap">{nameplate_html(u["username"], u["title"] or "", int(u["title_bg"] or 0), 1.3, dan=u["plate_dan"], gold=bool(u["plate_gold"]), rainbow=bool(u["plate_rainbow"]))}</h1>{PLATE_JS}
 <div class="grid"><div class="card"><div class="muted small">Rating</div><div class="big">{rating:.2f}</div>
-<div class="small muted">{f'全站第 {rank} 名' if rank else '還沒有排名'}・<a href="/leaderboard">排行</a></div></div>
-<div class="card"><div class="muted small">遊玩</div><div class="big">{plays}</div><div class="small muted">{len(best)} 個譜面・
-通關 {sum(c >= 1 for c in crowns)}・全連 {sum(c >= 2 for c in crowns)}・全良 {sum(c >= 3 for c in crowns)}</div></div></div>"""
+<div class="small muted">{T("全站第 {rank} 名", rank=rank) if rank else T("還沒有排名")}・<a href="/leaderboard">{T("排行")}</a></div></div>
+<div class="card"><div class="muted small">{T("遊玩")}</div><div class="big">{plays}</div><div class="small muted">{T("{n} 個譜面", n=len(best))}・
+{T("通關")} {sum(c >= 1 for c in crowns)}・{T("全連")} {sum(c >= 2 for c in crowns)}・{T("全良")} {sum(c >= 3 for c in crowns)}</div></div></div>"""
         # crowns against the clear tables, a line per level
         lines = []
         for t in self.tables.tables:
@@ -410,8 +412,8 @@ B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li
             lines.append(f'<tr><td><a href="/tables/{S.esc(t["id"])}?p={u["pid"]}">★{t["level"]}</a></td>'
                          f'<td style="width:55%">{gauge(len(charts), c1, c2, c3)}</td>'
                          f'<td class="num small">{c1}・{c2}・{c3} / {len(charts)}</td></tr>')
-        gauge_card = (f'<div class="card"><h2 style="margin-top:0">王冠統計</h2><p class="small muted">對照難易度表：'
-                      f'通關・全連・全良 / 譜面數</p><table>{"".join(lines)}</table></div>') if lines else ""
+        gauge_card = (f'<div class="card"><h2 style="margin-top:0">{T("王冠統計")}</h2><p class="small muted">'
+                      f'{T("對照難易度表：通關・全連・全良 / 譜面數")}</p><table>{"".join(lines)}</table></div>') if lines else ""
         # best 50
         if top:
             rows = "".join(f'<tr><td class="num">{i}</td><td><a href="/song/{S.esc(k[0])}">{S.esc(self.song_name(k[0]))}</a></td>'
@@ -419,11 +421,11 @@ B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li
                            f'<td class="num">{v["score"]:,}</td><td>{S.crown_badge(v["crown"])}</td>'
                            f'<td class="num">{v["rating"]:.2f}</td></tr>' for i, (k, v) in enumerate(top, 1))
             best_card = (f'<div class="card"><h2 style="margin-top:0">Best 50</h2>{self._formula()}<table><tr><th class="num">#</th>'
-                         f'<th>曲目</th><th>難度</th><th>表</th><th class="num">分數</th><th></th><th class="num">Rating</th></tr>'
+                         f'<th>{T("曲目")}</th><th>{T("難度")}</th><th>{T("表")}</th><th class="num">{T("分數")}</th><th></th><th class="num">Rating</th></tr>'
                          f'{rows}</table></div>')
         else:
-            best_card = ('<div class="card"><h2 style="margin-top:0">Best 50</h2><p class="muted">還沒有計入 Rating 的成績'
-                         '（難易度表上的魔王／裏魔王）。</p></div>')
+            best_card = (f'<div class="card"><h2 style="margin-top:0">Best 50</h2><p class="muted">'
+                         f'{T("還沒有計入 Rating 的成績（難易度表上的魔王／裏魔王）。")}</p></div>')
         # dan
         dans = self.s.q("""SELECT title, MAX(odai_result) AS odai, MAX(score) AS score, COUNT(*) AS n, MAX(received_at) AS last
                            FROM dan_results WHERE access_code=? GROUP BY title ORDER BY MAX(dan_index) DESC, title""", (code,))
@@ -432,27 +434,27 @@ B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li
             def verdict(o):
                 o = int(o or 0)
                 if o == 0:
-                    return '<span class="muted">不合格</span>'
-                kind = "金合格" if o >= 4 else "合格"
-                extra = {2: "・全連", 3: "・全良", 5: "・全連", 6: "・全良"}.get(o, "")
+                    return f'<span class="muted">{T("不合格")}</span>'
+                kind = T("金合格") if o >= 4 else T("合格")
+                extra = {2: "・" + T("全連"), 3: "・" + T("全良"), 5: "・" + T("全連"), 6: "・" + T("全良")}.get(o, "")
                 return f'<b>{kind}</b>{extra}'
             dan_rows = "".join(f'<tr><td>{S.esc(d["title"])}</td><td>{verdict(d["odai"])}</td><td class="num">{(d["score"] or 0):,}</td>'
                                f'<td class="num">{d["n"]}</td><td class="small muted">{S.when(d["last"])}</td></tr>' for d in dans)
-            dan_card = (f'<div class="card"><h2 style="margin-top:0">段位</h2><table><tr><th>段位</th><th>最佳結果</th>'
-                        f'<th class="num">分數</th><th class="num">挑戰</th><th>最後</th></tr>{dan_rows}</table></div>')
+            dan_card = (f'<div class="card"><h2 style="margin-top:0">{T("段位")}</h2><table><tr><th>{T("段位")}</th><th>{T("最佳結果")}</th>'
+                        f'<th class="num">{T("分數")}</th><th class="num">{T("挑戰")}</th><th>{T("最後")}</th></tr>{dan_rows}</table></div>')
         recent = self.s.q("""SELECT s.received_at, s.hash, s.difficulty, s.score, s.crown, ? AS username, ? AS pid
                              FROM scores s WHERE access_code=? ORDER BY id DESC LIMIT 15""", (u["username"], u["pid"], code))
-        recent_card = (f'<div class="card"><h2 style="margin-top:0">最近遊玩</h2>{self._plays_table(recent, show_player=False)}'
-                       f'<p class="small"><a href="/player/{u["pid"]}/scores">全部成績 →</a></p></div>')
+        recent_card = (f'<div class="card"><h2 style="margin-top:0">{T("最近遊玩")}</h2>{self._plays_table(recent, show_player=False)}'
+                       f'<p class="small"><a href="/player/{u["pid"]}/scores">{T("全部成績 →")}</a></p></div>')
         self.page(req, u["username"], head + gauge_card + best_card + dan_card + recent_card)
 
     def player_scores(self, req, pid: str, query):
         u = self.s.one("SELECT rowid AS pid, * FROM users WHERE rowid=?", (int(pid),)) if pid.isdigit() else None
         if u is None:
-            self.page(req, "找不到", "<h1>找不到這位玩家</h1>", 404)
+            self.not_found(req, T("找不到這位玩家"))
             return
         if self.prefs(u["access_code"])["private"] and not self.viewer_owns(req, u["access_code"]):
-            self.page(req, u["username"], f'<h1>{S.esc(u["username"])}</h1><p class="muted">這位玩家的頁面不公開。</p>')
+            self.page(req, u["username"], f'<h1>{S.esc(u["username"])}</h1><p class="muted">{T("這位玩家的頁面不公開。")}</p>')
             return
         q = (query.get("q") or "").strip().lower()
         d = query.get("d", "")
@@ -479,23 +481,24 @@ B +0.4、C +0.3、D +0.2、E +0.1、F +0）。不在表上的譜面不計。</li
             args = {"q": query.get("q", ""), "d": d, "sort": sort, "page": str(page)}
             args.update(kw)
             return "?" + urllib.parse.urlencode({k: v for k, v in args.items() if v})
-        opts = "".join(f'<option value="{i}"{" selected" if d == str(i) else ""}>{S.COURSES[i]}</option>' for i in range(5))
+        opts = "".join(f'<option value="{i}"{" selected" if d == str(i) else ""}>{S.course_name(i)}</option>' for i in range(5))
         sorts = "".join(f'<option value="{k}"{" selected" if sort == k else ""}>{v}</option>'
-                        for k, v in (("recent", "最近"), ("score", "分數"), ("rating", "Rating"), ("title", "曲名")))
+                        for k, v in (("recent", T("最近")), ("score", T("分數")), ("rating", "Rating"), ("title", T("曲名"))))
         form = (f'<form method="get" class="small"><input type="text" name="q" value="{S.esc(query.get("q", ""))}" '
-                f'placeholder="搜尋曲名"> <select name="d"><option value="">全部難度</option>{opts}</select> '
-                f'<select name="sort">{sorts}</select> <button class="btn small sec">篩選</button></form>')
+                f'placeholder="{S.esc(T("搜尋曲名"))}"> <select name="d"><option value="">{T("全部難度")}</option>{opts}</select> '
+                f'<select name="sort">{sorts}</select> <button class="btn small sec">{T("篩選")}</button></form>')
         rows = "".join(f'<tr><td><a href="/song/{S.esc(h)}">{S.esc(name)}</a></td><td>{S.course_badge(diff)}</td>'
                        f'<td class="num">{v["score"]:,}</td><td>{S.crown_badge(v["crown"])}</td>'
                        f'<td class="num">{f"{v["rating"]:.2f}" if v["rating"] else ""}</td>'
                        f'<td class="small muted">{S.when(v["last"])}</td></tr>' for h, diff, name, v in shown)
         pager = ""
         if pages > 1:
-            prev = f'<a href="{link(page=str(page - 1))}">← 上一頁</a>' if page > 1 else '<span></span>'
-            nxt = f'<a href="{link(page=str(page + 1))}">下一頁 →</a>' if page < pages else '<span></span>'
+            prev = f'<a href="{link(page=str(page - 1))}">{T("← 上一頁")}</a>' if page > 1 else '<span></span>'
+            nxt = f'<a href="{link(page=str(page + 1))}">{T("下一頁 →")}</a>' if page < pages else '<span></span>'
             pager = f'<div class="pager">{prev}<span class="muted small">{page} / {pages}</span>{nxt}</div>'
-        table = (f'<table><tr><th>曲目</th><th>難度</th><th class="num">分數</th><th></th><th class="num">Rating</th>'
-                 f'<th>最後</th></tr>{rows}</table>') if shown else '<p class="muted">沒有符合的成績。</p>'
-        body = (f'<h1><a href="/player/{u["pid"]}">{S.esc(u["username"])}</a> 的全部成績</h1>{form}'
-                f'<p class="small muted">每個譜面的最佳分數與王冠，共 {len(items)} 個。</p><div class="card">{table}</div>{pager}')
-        self.page(req, f'{u["username"]} 的成績', body)
+        table = (f'<table><tr><th>{T("曲目")}</th><th>{T("難度")}</th><th class="num">{T("分數")}</th><th></th><th class="num">Rating</th>'
+                 f'<th>{T("最後")}</th></tr>{rows}</table>') if shown else f'<p class="muted">{T("沒有符合的成績。")}</p>'
+        who = f'<a href="/player/{u["pid"]}">{S.esc(u["username"])}</a>'
+        body = (f'<h1>{T("{player} 的全部成績", player=who)}</h1>{form}'
+                f'<p class="small muted">{T("每個譜面的最佳分數與王冠，共 {n} 個。", n=len(items))}</p><div class="card">{table}</div>{pager}')
+        self.page(req, T("{player} 的成績", player=u["username"]), body)

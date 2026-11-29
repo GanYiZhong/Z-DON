@@ -22,6 +22,8 @@ import json
 import unicodedata
 from pathlib import Path, PurePosixPath
 
+from zdon_i18n import N_
+
 COURSE = {"easy": 0, "normal": 1, "hard": 2, "oni": 3, "ura": 4, "1": 0, "2": 1, "3": 2, "4": 3, "5": 4}
 CROWN = {"played": 0, "none": 0, "silver": 1, "gold": 2, "donderfull": 3}
 MAX_OUT = 64 * 1024 * 1024
@@ -70,13 +72,13 @@ def load(data: bytes) -> dict:
         try:
             text = lzutf8_decompress(base64.b64decode("".join(text.split()), validate=True)).decode("utf-8")
         except (binascii.Error, ValueError, UnicodeDecodeError, BadHiroba) as e:
-            raise BadHiroba("不是 Hiroba 的上傳資料或 JSON") from e
+            raise BadHiroba(N_("不是 Hiroba 的上傳資料或 JSON")) from e
     try:
         doc = json.loads(text)
     except ValueError as e:
-        raise BadHiroba("JSON 格式不對") from e
+        raise BadHiroba(N_("JSON 格式不對")) from e
     if not isinstance(doc, dict):
-        raise BadHiroba("JSON 不是物件")
+        raise BadHiroba(N_("JSON 不是物件"))
     return doc
 
 

@@ -7,8 +7,36 @@
 (async () => {
   const cfg = window.ZDON_HB;
   if (!cfg || !cfg.key) return;
+  // the page's language (ZDON_HB.lang, from the zdon page the bookmarklet was dragged from)
+  const MSG = {
+    'zh-Hant': { here: 'Z-DON：請在已登入的 donderhiroba.jp 分頁點這個書籤。', cancel: '取消', close: '關閉', head: 'Z-DON 同步：',
+      profile: '讀取個人資料…', list: '讀取曲目清單 {0}/8…', recent: '讀取最近的遊玩 第 {0} 頁…', scores: '讀取成績 {0}/{1}…',
+      none: '沒有讀到任何成績。', send: '送出 {0} 個譜面的成績到 Z-DON…', cancelled: '已取消（讀過的會留著，下次從這裡繼續）。',
+      login: '請先登入 Donder Hiroba 再點書籤。', error: '發生錯誤：' },
+    'zh-Hans': { here: 'Z-DON：请在已登录的 donderhiroba.jp 标签页点这个书签。', cancel: '取消', close: '关闭', head: 'Z-DON 同步：',
+      profile: '读取个人资料…', list: '读取曲目列表 {0}/8…', recent: '读取最近的游玩 第 {0} 页…', scores: '读取成绩 {0}/{1}…',
+      none: '没有读到任何成绩。', send: '发送 {0} 个谱面的成绩到 Z-DON…', cancelled: '已取消（读过的会保留，下次从这里继续）。',
+      login: '请先登录 Donder Hiroba 再点书签。', error: '发生错误：' },
+    en: { here: 'Z-DON: click this bookmark on a donderhiroba.jp tab where you are logged in.', cancel: 'Cancel', close: 'Close',
+      head: 'Z-DON sync: ', profile: 'Reading your profile…', list: 'Reading the song lists {0}/8…',
+      recent: 'Reading recent plays, page {0}…', scores: 'Reading scores {0}/{1}…', none: 'No scores were found.',
+      send: 'Sending the scores of {0} charts to Z-DON…', cancelled: 'Cancelled (what was read is kept; the next sync goes on from here).',
+      login: 'Log in to Donder Hiroba first, then click the bookmark.', error: 'Something went wrong: ' },
+    ja: { here: 'Z-DON：ログイン済みの donderhiroba.jp のタブでこのブックマークをクリックしてください。', cancel: 'キャンセル', close: '閉じる',
+      head: 'Z-DON 同期：', profile: 'プロフィールを読み込み中…', list: '曲リストを読み込み中 {0}/8…',
+      recent: '最近のプレイを読み込み中（{0} ページ目）…', scores: 'スコアを読み込み中 {0}/{1}…', none: 'スコアが見つかりませんでした。',
+      send: '{0} 譜面のスコアを Z-DON に送信中…', cancelled: 'キャンセルしました（読み込んだ分は保存され、次回はここから続けます）。',
+      login: '先に Donder Hiroba にログインしてから、ブックマークをクリックしてください。', error: 'エラーが発生しました：' },
+    ko: { here: 'Z-DON: 로그인된 donderhiroba.jp 탭에서 이 북마크를 클릭하세요.', cancel: '취소', close: '닫기', head: 'Z-DON 동기화: ',
+      profile: '프로필을 읽는 중…', list: '곡 목록을 읽는 중 {0}/8…', recent: '최근 플레이를 읽는 중 ({0}페이지)…',
+      scores: '점수를 읽는 중 {0}/{1}…', none: '읽어 온 점수가 없습니다.', send: '{0}개 채보의 점수를 Z-DON으로 보내는 중…',
+      cancelled: '취소했습니다 (읽은 내용은 남아 있어 다음에 여기서 이어집니다).', login: '먼저 Donder Hiroba에 로그인한 뒤 북마크를 클릭하세요.',
+      error: '오류가 발생했습니다: ' },
+  };
+  const L = MSG[cfg.lang] || MSG['zh-Hant'];
+  const t = (k, ...a) => L[k].replace(/\{(\d)\}/g, (_, i) => a[+i]);
   if (location.hostname !== 'donderhiroba.jp') {
-    alert('Z-DON：請在已登入的 donderhiroba.jp 分頁點這個書籤。');
+    alert(t('here'));
     return;
   }
   if (window.ZDON_HB_RUNNING) return;
@@ -19,14 +47,14 @@
     'font:14px/1.5 sans-serif;padding:12px 14px;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.4)';
   const msg = document.createElement('div');
   const stop = document.createElement('button');
-  stop.textContent = '取消';
+  stop.textContent = t('cancel');
   stop.style.cssText = 'margin-top:8px;padding:4px 14px;border:0;border-radius:6px;background:#f94728;color:#fff';
   let cancelled = false;
   stop.onclick = () => { cancelled = true; };
   box.append(msg, stop);
   document.body.appendChild(box);
-  const show = (t) => { msg.textContent = 'Z-DON 同步：' + t; };
-  const end = (t) => { show(t); stop.textContent = '關閉'; stop.onclick = () => box.remove(); window.ZDON_HB_RUNNING = false; };
+  const show = (m) => { msg.textContent = t('head') + m; };
+  const end = (m) => { show(m); stop.textContent = t('close'); stop.onclick = () => box.remove(); window.ZDON_HB_RUNNING = false; };
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const get = async (url, tries = 3) => {
@@ -49,7 +77,7 @@
 
   let keep = () => {};
   try {
-    show('讀取個人資料…');
+    show(t('profile'));
     const top = await get('mypage_top.php');
     const page = (top.querySelector('#content') || top.body).innerText || (top.querySelector('#content') || top.body).textContent;
     const taikoNo = (page.match(/太鼓番[：:]\s*(\d+)/) || [])[1] || '';
@@ -60,7 +88,7 @@
     // every chart played, with its crown on the list page: {"songNo/level": {no, level, title, mark}}
     const list = {};
     for (let genre = 1; genre <= 8; genre++) {
-      show(`讀取曲目清單 ${genre}/8…`);
+      show(t('list', genre));
       const d = await get(`score_list.php?genre=${genre}`);
       for (const a of d.querySelectorAll('a[href*="score_detail.php"]')) {
         const m = (a.getAttribute('href') || '').match(/song_no=(\d+).*?level=(\d+)/);
@@ -81,7 +109,7 @@
     const first = !Object.keys(saved.scores).length;   // every chart is read anyway: only the newest play is noted
     {
       for (let p = 1; p <= (first ? 1 : 30); p++) {
-        show(`讀取最近的遊玩 第 ${p} 頁…`);
+        show(t('recent', p));
         const d = await get(`history_recent_score.php?page=${p}`);
         const items = [...d.querySelectorAll('.scoreUser')].map((u) => ({
           name: txt(u.querySelector('.songNameTitleScore h2')),
@@ -123,7 +151,7 @@
           if (e.message === 'logged out' || e.message === 'cancelled') throw e;
         }
         done++;
-        show(`讀取成績 ${done}/${done + todo.length}…`);
+        show(t('scores', done, done + todo.length));
         if (done % 20 === 0) keep();
         await sleep(150);
       }
@@ -134,8 +162,8 @@
     keep();
 
     const n = Object.values(saved.scores).reduce((a, s) => a + Object.keys(s.levels).length, 0);
-    if (!n) { end('沒有讀到任何成績。'); return; }
-    show(`送出 ${n} 個譜面的成績到 Z-DON…`);
+    if (!n) { end(t('none')); return; }
+    show(t('send', n));
     const f = document.createElement('form');
     f.method = 'post';
     f.action = cfg.base + '/me/import/hiroba-push';
@@ -147,8 +175,8 @@
     f.submit();
   } catch (e) {
     keep();
-    if (e.message === 'cancelled') end('已取消（讀過的會留著，下次從這裡繼續）。');
-    else if (e.message === 'logged out') end('請先登入 Donder Hiroba 再點書籤。');
-    else end('發生錯誤：' + e.message);
+    if (e.message === 'cancelled') end(t('cancelled'));
+    else if (e.message === 'logged out') end(t('login'));
+    else end(t('error') + e.message);
   }
 })();

@@ -132,6 +132,10 @@ Rating 與難易度表（`zdon_site_stats.py`）照 [YataiDON-Syakai](https://gi
 全連 +0.5、全良 +1.0。難易度表是 Syakai 的 `src/data/diffchart`（GPL-3.0），放在 `site_data/diffchart/`；
 雜湊是遊戲的每難度雜湊，跟 YataiDON 相同，所以直接對得上。
 
+### 語言
+
+網站有繁體中文（原文）、简体中文、English、日本語、한국어〔`zdon_i18n.py`〕：頁尾可切換（`/lang/<代碼>`，存在 `zdon_lang` cookie 一年），沒選過就照瀏覽器的 Accept-Language（zh-TW／HK／zh → 繁中，zh-CN／SG → 简中，都不是 → English）。頁面裡要顯示的字都寫成 `T("繁中原文", 欄位=值)`，翻譯在 `site_data/i18n/<代碼>.json`（原文 → 譯文，缺的顯示原文）；只先標記、顯示時才翻的用 `N_()`。改了頁面文字後跑 `python zdon_i18n.py` 看各語言缺哪些，補進 JSON；`test_zdon_i18n` 會檢查每個語言都齊、`{欄位}` 一致。Hiroba 同步書籤的訊息表在 `site_data/hiroba_sync.js` 裡，語言跟著拖書籤時的頁面。
+
 ### 網頁版（/play）
 
 網頁版（Z-DON-Web）也由這個伺服器提供：`python zdon_server.py publish-web <Z-DON-Web>/build-web/bin` 會把
@@ -243,7 +247,7 @@ key 編進 exe 只是混淆，擋得住隨手亂打 API 的腳本，擋不住有
 
 ```bat
 cd server
-python -m unittest test_zdon_score_import test_zdon_hiroba_import test_zdon_hiroba_sync test_zdon_site_3d -v
+python -m unittest test_zdon_score_import test_zdon_hiroba_import test_zdon_hiroba_sync test_zdon_site_3d test_zdon_i18n -v
 ```
 
 用暫存資料夾起一台完整的伺服器（隨機埠），不碰 `zdon_data`／`zdon_server.toml`。
