@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cwchar>
 #include <print>
 #include <spdlog/spdlog.h>
 #include <string>
@@ -22,6 +23,38 @@ namespace vblank_pacing {
 
         using DwmTimingFn = HRESULT(WINAPI*)(HWND, DWM_TIMING_INFO*);
 
+        // The few D3DKMT calls used (gdi32; MinGW has no d3dkmthk.h): the scan line of one monitor.
+        struct KmtOpenAdapter {
+            WCHAR device[32];
+            UINT adapter;
+            LUID luid;
+            UINT source;
+        };
+        struct KmtCloseAdapter {
+            UINT adapter;
+        };
+        struct KmtScanLine {
+            UINT adapter;
+            UINT source;
+            BOOLEAN in_vblank;
+            UINT line;
+        };
+        using KmtOpenFn = LONG(APIENTRY*)(KmtOpenAdapter*);
+        using KmtCloseFn = LONG(APIENTRY*)(const KmtCloseAdapter*);
+        using KmtScanFn = LONG(APIENTRY*)(KmtScanLine*);
+
+        // The refresh of the monitor the game's window is on: its mode and its scan line.
+        struct MonitorGrid {
+            HWND window = nullptr;
+            HMONITOR monitor = nullptr; // the one the rest describes
+            double mode_read_ms = -1e18;
+            UINT adapter = 0;
+            UINT source = 0;
+            double period_ms = 0.0; // 0: not usable on this monitor
+            double active_lines = 0.0;
+            double total_lines = 0.0;
+        };
+
         constexpr double kSlotTargetMs = 2.0; // spacing of the extra (input) frames within a refresh
         constexpr double kOnTimeMs = 0.5;     // a wake this close after the grid time takes the grid time
         // The timer wakes late (here 0.03-0.6 ms, p50 0.32: a 0.5 ms tick even for high-resolution timers). A
@@ -35,6 +68,10 @@ namespace vblank_pacing {
             bool active = false;
             int fixed_frames = 0; // ZDON_VBLANK_PACING=<n>; 0 = automatic
             DwmTimingFn dwm_timing = nullptr;
+            KmtOpenFn kmt_open = nullptr;
+            KmtCloseFn kmt_close = nullptr;
+            KmtScanFn kmt_scan = nullptr;
+            MonitorGrid monitor;
             double qpc_to_ms = 0.0;
             // vblank grid, in the get_current_ms timebase
             double vblank_ms = 0.0;
@@ -58,6 +95,142 @@ namespace vblank_pacing {
             FILE* log = nullptr;
         } S;
 
+        // the largest top-level window of this thread (SDL's; the helpers beside it are empty)
+        HWND game_window() {
+            struct Best {
+                HWND window = nullptr;
+                long area = 0;
+            } best;
+            EnumThreadWindows(
+                GetCurrentThreadId(),
+                [](HWND h, LPARAM p) -> BOOL {
+                    RECT r{};
+                    auto* b = reinterpret_cast<Best*>(p);
+                    if (!GetWindow(h, GW_OWNER) && GetClientRect(h, &r) && r.right * r.bottom > b->area) {
+                        b->area = r.right * r.bottom;
+                        b->window = h;
+                    }
+                    return TRUE;
+                },
+                reinterpret_cast<LPARAM>(&best));
+            return best.window;
+        }
+
+        // the mode of the display `device` (\\.\DISPLAYn): refresh and lines
+        bool display_mode(const WCHAR* device, double& period_ms, double& active_lines, double& total_lines) {
+            UINT32 paths_n = 0, modes_n = 0;
+            if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &paths_n, &modes_n) != ERROR_SUCCESS) {
+                return false;
+            }
+            std::vector<DISPLAYCONFIG_PATH_INFO> paths(paths_n);
+            std::vector<DISPLAYCONFIG_MODE_INFO> modes(modes_n);
+            if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &paths_n, paths.data(), &modes_n, modes.data(), nullptr) !=
+                ERROR_SUCCESS) {
+                return false;
+            }
+            for (UINT32 i = 0; i < paths_n; ++i) {
+                DISPLAYCONFIG_SOURCE_DEVICE_NAME name{};
+                name.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+                name.header.size = sizeof(name);
+                name.header.adapterId = paths[i].sourceInfo.adapterId;
+                name.header.id = paths[i].sourceInfo.id;
+                const UINT32 mode = paths[i].targetInfo.modeInfoIdx;
+                if (DisplayConfigGetDeviceInfo(&name.header) != ERROR_SUCCESS || mode >= modes_n ||
+                    wcscmp(name.viewGdiDeviceName, device) != 0) {
+                    continue;
+                }
+                const auto& signal = modes[mode].targetMode.targetVideoSignalInfo;
+                if (signal.vSyncFreq.Numerator == 0 || signal.totalSize.cy <= signal.activeSize.cy) {
+                    return false;
+                }
+                period_ms = 1000.0 * signal.vSyncFreq.Denominator / signal.vSyncFreq.Numerator;
+                active_lines = signal.activeSize.cy;
+                total_lines = signal.totalSize.cy;
+                return period_ms > 2.0 && period_ms < 100.0;
+            }
+            return false;
+        }
+
+        // The grid of the monitor the window is on. DWM composes at one rate for all monitors (here 120 Hz while
+        // the game sat on a 60 Hz main monitor beside a 120 Hz one), and that rate jumps about (8.3, 10.2,
+        // 10.6 ms), so with more than one monitor its grid is not the window's: pacing then ran at twice the
+        // monitor's rate, the presents waited in the driver, and on the 120 Hz monitor one refresh in six
+        // was missed. ZDON_PACING_MONITOR=0 keeps DWM's grid.
+        bool query_monitor_grid(double now_ms) {
+            static const bool off = [] {
+                const char* v = std::getenv("ZDON_PACING_MONITOR");
+                return v && *v == '0';
+            }();
+            if (off || !S.kmt_scan || GetSystemMetrics(SM_CMONITORS) < 2) {
+                return false;
+            }
+            MonitorGrid& m = S.monitor;
+            if (!m.window || !IsWindow(m.window)) {
+                m.window = game_window();
+                if (!m.window) {
+                    return false;
+                }
+            }
+            const HMONITOR monitor = MonitorFromWindow(m.window, MONITOR_DEFAULTTONEAREST);
+            // the mode is read again every 2 s (the player can change the refresh rate) and on another monitor
+            if (monitor != m.monitor || now_ms - m.mode_read_ms > 2000.0) {
+                MONITORINFOEXW info{};
+                info.cbSize = sizeof(info);
+                if (!GetMonitorInfoW(monitor, &info)) {
+                    return false;
+                }
+                const bool moved = monitor != m.monitor;
+                const double before = m.period_ms;
+                m.monitor = monitor;
+                m.mode_read_ms = now_ms;
+                if (!display_mode(info.szDevice, m.period_ms, m.active_lines, m.total_lines)) {
+                    m.period_ms = 0.0;
+                }
+                if (moved) {
+                    if (m.adapter) {
+                        const KmtCloseAdapter close{m.adapter};
+                        S.kmt_close(&close);
+                        m.adapter = 0;
+                    }
+                    KmtOpenAdapter open{};
+                    wcsncpy(open.device, info.szDevice, 31);
+                    if (S.kmt_open(&open) == 0) {
+                        m.adapter = open.adapter;
+                        m.source = open.source;
+                    }
+                }
+                if (m.adapter && m.period_ms > 0.0 && (moved || std::abs(m.period_ms - before) > 0.01)) {
+                    spdlog::info("vblank pacing: monitor {} refreshes every {:.3f} ms",
+                                 static_cast<int>(std::wcstol(info.szDevice + 11, nullptr, 10)), m.period_ms);
+                }
+            }
+            if (m.period_ms <= 0.0 || !m.adapter) {
+                return false;
+            }
+            for (int attempt = 0; attempt < 3; ++attempt) {
+                KmtScanLine scan{m.adapter, m.source, FALSE, 0};
+                const double before = get_current_ms();
+                if (S.kmt_scan(&scan) != 0) {
+                    return false;
+                }
+                const double after = get_current_ms();
+                if (after - before > 0.4 && attempt < 2) {
+                    continue; // preempted in between: the line and the time do not belong together
+                }
+                // lines scanned since the last vblank began (which is when the flip happens)
+                const double line = scan.line;
+                double since = line >= m.active_lines ? line - m.active_lines : line + m.total_lines - m.active_lines;
+                if (scan.in_vblank && line < m.active_lines) {
+                    since = 0.0; // some drivers report no line while blanking
+                }
+                S.vblank_ms = (before + after) * 0.5 - since / m.total_lines * m.period_ms;
+                S.period_ms = m.period_ms;
+                S.last_query_ms = now_ms;
+                return true;
+            }
+            return false;
+        }
+
         bool query_grid(double now_ms) {
             DWM_TIMING_INFO ti{};
             ti.cbSize = sizeof(ti);
@@ -71,12 +244,14 @@ namespace vblank_pacing {
             if (period < 2.0 || period > 100.0) {
                 return false;
             }
-            // DWM reports the last vblank it composed on (stale while nothing changes on screen); it sits on
-            // the grid, so extrapolating by the period is exact enough
-            const double offset = steady0 - q0.QuadPart * S.qpc_to_ms;
-            S.vblank_ms = ti.qpcVBlank * S.qpc_to_ms + offset;
-            S.period_ms = period;
-            S.last_query_ms = now_ms;
+            if (!query_monitor_grid(now_ms)) {
+                // DWM reports the last vblank it composed on (stale while nothing changes on screen); it sits on
+                // the grid, so extrapolating by the period is exact enough
+                const double offset = steady0 - q0.QuadPart * S.qpc_to_ms;
+                S.vblank_ms = ti.qpcVBlank * S.qpc_to_ms + offset;
+                S.period_ms = period;
+                S.last_query_ms = now_ms;
+            }
             if (S.log) {
                 std::println(S.log, "v,{:.4f},{:.5f},{:.3f}", S.vblank_ms, S.period_ms, S.lead_ms);
             }
@@ -119,22 +294,36 @@ namespace vblank_pacing {
             return -now_ms;
         }
 
+        // The lead covers the shown frame's work. A frame longer than the cap misses its vblank whatever the lead
+        // (a load, a one-off driver wait of a whole refresh), so it is left out: three of those in 600 frames put
+        // the lead at the cap (13.3 ms at 60 Hz), from where it came down 0.25 ms per window, so after any screen
+        // change the frame was drawn ~11 ms early for the whole song. Only when such frames are common (5%) is
+        // the cap what helps.
         void update_lead() {
             if (S.work.size() < 600) {
                 return;
             }
             std::vector<double> w = S.work;
             S.work.clear();
-            const size_t q = w.size() * 995 / 1000;
-            std::nth_element(w.begin(), w.begin() + q, w.end());
-            S.work_est = w[q];
-            const double want = std::clamp(w[q] + 0.75, 1.0, S.period_ms * 0.8);
-            // grow at once, shrink slowly; small changes are ignored (each change shifts the shown frame's phase)
+            const double cap = S.period_ms * 0.8;
+            const auto slow = std::partition(w.begin(), w.end(), [cap](double x) { return x + 0.75 <= cap; });
+            const auto fit = static_cast<size_t>(slow - w.begin());
+            double want = cap;
+            S.work_est = cap - 0.75;
+            if (fit * 20 >= w.size() * 19) {
+                const size_t q = fit * 995 / 1000;
+                std::nth_element(w.begin(), w.begin() + static_cast<std::ptrdiff_t>(q), slow);
+                S.work_est = w[q];
+                want = std::clamp(w[q] + 0.75, 1.0, cap);
+            }
+            // grow at once, shrink by half the difference; small changes are ignored (each change shifts the shown
+            // frame's phase)
             if (want > S.lead_ms + 0.25) {
                 S.lead_ms = want;
             } else if (want < S.lead_ms - 0.75) {
-                S.lead_ms -= 0.25;
+                S.lead_ms = std::max(want, S.lead_ms - std::max(0.25, (S.lead_ms - want) * 0.5));
             }
+            S.lead_ms = std::min(S.lead_ms, cap); // (a window moved to a faster monitor)
         }
 
         void update_spin(double late_ms) {
@@ -175,6 +364,14 @@ namespace vblank_pacing {
         if (dwm) {
             S.dwm_timing = reinterpret_cast<DwmTimingFn>(
                 reinterpret_cast<void*>(GetProcAddress(dwm, "DwmGetCompositionTimingInfo")));
+        }
+        if (HMODULE gdi = LoadLibraryW(L"gdi32.dll")) {
+            auto proc = [gdi](const char* name) { return reinterpret_cast<void*>(GetProcAddress(gdi, name)); };
+            S.kmt_open = reinterpret_cast<KmtOpenFn>(proc("D3DKMTOpenAdapterFromGdiDisplayName"));
+            S.kmt_close = reinterpret_cast<KmtCloseFn>(proc("D3DKMTCloseAdapter"));
+            if (S.kmt_open && S.kmt_close) {
+                S.kmt_scan = reinterpret_cast<KmtScanFn>(proc("D3DKMTGetScanLine"));
+            }
         }
         LARGE_INTEGER f;
         QueryPerformanceFrequency(&f);
