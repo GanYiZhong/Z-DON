@@ -2,7 +2,9 @@
 
 #include <atomic>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <utility>
 
 // Z-DON: the logged-in TaikoForge member's own charts (forge.taiko.ac) as a song folder, as the web version has them
 // (Z-DON-Web platform/web/shell.html). The server relays TaikoForge's partner API for the game's login token
@@ -22,7 +24,9 @@ namespace zdon_forge_songs {
 
     // Brings the folder up to date for this login token: the list and every chart's TJA, audio not yet here.
     // Blocks (run it on a worker). True when anything on disk changed (the song list should be walked again);
-    // false also when the server could not be asked (nothing is removed then).
-    bool sync(const std::string& token, Progress& progress);
+    // false also when the server could not be asked (nothing is removed then). `list` is GET /forge_songs's reply
+    // (HTTP status, body) already asked for this token; without a 200 one it is asked here.
+    bool sync(const std::string& token, Progress& progress,
+              std::optional<std::pair<long, std::string>> list = std::nullopt);
 
 } // namespace zdon_forge_songs

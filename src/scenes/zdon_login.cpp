@@ -5,6 +5,7 @@
 #include <SDL3/SDL_scancode.h>
 #include <algorithm>
 #include <rapidjson/document.h>
+#include <utility>
 
 #include "../libs/file/scores.h"
 #include "../libs/gfx/camera_utils.h"
@@ -35,7 +36,46 @@ namespace {
     bool placeholder(const std::string& code) {
         return code.empty() || code == "0" || code == "1";
     }
+
+    // the requests prefetch() sent (-1: none or taken)
+    struct Prefetch {
+        int health = -1;
+        int session = -1;
+        int songs = -1; // /forge_songs: the TaikoForge chart list
+        double sent_ms = 0.0;
+    } g_prefetch;
+    constexpr double kPrefetchMaxAgeMs = 60000.0; // older answers (a long onboarding) are asked again
+
+    void forget_prefetch() {
+        if (g_prefetch.health >= 0) {
+            network.forget_signed(g_prefetch.health);
+            g_prefetch.health = -1;
+        }
+        if (g_prefetch.session >= 0) {
+            network.forget_signed(g_prefetch.session);
+            g_prefetch.session = -1;
+        }
+        if (g_prefetch.songs >= 0) {
+            network.forget_signed(g_prefetch.songs);
+            g_prefetch.songs = -1;
+        }
+    }
 } // namespace
+
+void ZdonLoginScreen::prefetch() {
+    static bool once = false; // the screens are made again on a skin change
+    if (once || !global_data.config) {
+        return;
+    }
+    once = true;
+    g_prefetch.health = network.signed_request("GET", "/health", {}, 6000);
+    const std::string& token = global_data.config->network.forge_token;
+    if (g_prefetch.health >= 0 && !token.empty()) {
+        g_prefetch.session = network.signed_request("POST", "/forge_session", {{"token", token}}, 10000);
+        g_prefetch.songs = network.signed_request("GET", "/forge_songs", {{"token", token}}, 20000);
+    }
+    g_prefetch.sent_ms = get_current_ms();
+}
 
 void ZdonLoginScreen::on_screen_start() {
     Screen::on_screen_start();
@@ -48,7 +88,11 @@ void ZdonLoginScreen::on_screen_start() {
     email = global_data.config->network.forge_email;
     focus = email.empty() ? EMAIL : PASSWORD;
     started_ms = get_current_ms();
-    ticket = network.signed_request("GET", "/health", {}, 6000);
+    if (started_ms - g_prefetch.sent_ms > kPrefetchMaxAgeMs) {
+        forget_prefetch();
+    }
+    prefetched = g_prefetch.health >= 0;
+    ticket = prefetched ? std::exchange(g_prefetch.health, -1) : network.signed_request("GET", "/health", {}, 6000);
 }
 
 Screens ZdonLoginScreen::on_screen_end(Screens next_screen) {
@@ -63,6 +107,11 @@ Screens ZdonLoginScreen::on_screen_end(Screens next_screen) {
     password.clear();
     password.shrink_to_fit();
     texts.clear();
+    forget_prefetch();
+    if (forge_list_ticket >= 0) {
+        network.forget_signed(forge_list_ticket);
+        forge_list_ticket = -1;
+    }
     return Screen::on_screen_end(next_screen);
 }
 
@@ -73,13 +122,21 @@ std::optional<Screens> ZdonLoginScreen::done() {
     if (!forge_synced && !net.forge_token.empty() && network.is_online()) {
         forge_synced = true;
         forge_progress = std::make_shared<zdon_forge_songs::Progress>();
-        forge_job = std::async(std::launch::async, [token = net.forge_token, progress = forge_progress] {
-            return zdon_forge_songs::sync(token, *progress);
-        });
+        forge_list_ticket = std::exchange(g_prefetch.songs, -1);
+        if (forge_list_ticket < 0) {
+            start_forge_sync(std::nullopt);
+        }
         stage = Stage::Forge;
         return std::nullopt;
     }
     return on_screen_end(Screens::TITLE);
+}
+
+void ZdonLoginScreen::start_forge_sync(std::optional<std::pair<long, std::string>> list) {
+    forge_job = std::async(std::launch::async, [token = global_data.config->network.forge_token,
+                                                progress = forge_progress, list = std::move(list)]() mutable {
+        return zdon_forge_songs::sync(token, *progress, std::move(list));
+    });
 }
 
 // 1P plays as this game account from now on (the local scores of a placeholder id go with it)
@@ -156,6 +213,14 @@ std::optional<Screens> ZdonLoginScreen::update() {
     auto& net = global_data.config->network;
 
     if (stage == Stage::Forge) {
+        if (forge_list_ticket >= 0) {
+            auto list = network.take_signed(forge_list_ticket);
+            if (list) {
+                forge_list_ticket = -1;
+                start_forge_sync(std::move(list));
+            }
+            return std::nullopt;
+        }
         if (forge_job.valid() && forge_job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             return std::nullopt;
         }
@@ -177,6 +242,13 @@ std::optional<Screens> ZdonLoginScreen::update() {
         const rapidjson::Document doc = parse(body);
 
         if (stage == Stage::Health) {
+            // asked early and already failed as this screen came (the network may not have been up yet): once more
+            // now. A failure that was waited for is a server that does not answer: no second timeout.
+            if (std::exchange(prefetched, false) && status != 200 && get_current_ms() - started_ms < 1000.0) {
+                forget_prefetch();
+                ticket = network.signed_request("GET", "/health", {}, 6000);
+                return std::nullopt;
+            }
             const std::string mode = status == 200 ? str(doc, "forge_login") : "";
             if (mode != "required" && mode != "optional") {
                 return done(); // this server wants no login, or it did not answer
@@ -189,7 +261,9 @@ std::optional<Screens> ZdonLoginScreen::update() {
                 stage = Stage::Form;
                 return std::nullopt;
             }
-            ticket = network.signed_request("POST", "/forge_session", {{"token", net.forge_token}}, 10000);
+            ticket = g_prefetch.session >= 0
+                         ? std::exchange(g_prefetch.session, -1)
+                         : network.signed_request("POST", "/forge_session", {{"token", net.forge_token}}, 10000);
             stage = Stage::Session;
             return std::nullopt;
         }
@@ -217,6 +291,7 @@ std::optional<Screens> ZdonLoginScreen::update() {
                 return done();
             }
             if (status == 401 || status == 403) {
+                forget_prefetch(); // asked with this token
                 net.forge_token.clear();
                 save_config(*global_data.config);
                 message = zhud::text(str(doc, "code") == "blocked" ? "login_blocked" : "login_expired");

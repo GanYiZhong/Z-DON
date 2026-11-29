@@ -17,7 +17,7 @@
 // when that changed anything the loading screen comes again (the song list is walked anew), else the title.
 class ZdonLoginScreen : public Screen {
 public:
-    ZdonLoginScreen() : Screen("zdon_login") {}
+    ZdonLoginScreen() : Screen("zdon_login") { prefetch(); }
     TouchInput touch_input() const override { return TouchInput::SCREEN; }
 
     void on_screen_start() override;
@@ -61,6 +61,13 @@ private:
 
     std::future<bool> forge_job; // zdon_forge_songs::sync: true when the song folder changed
     std::shared_ptr<zdon_forge_songs::Progress> forge_progress;
+
+    // /health and the kept token's /forge_session asked as the game starts (screens are made before the loading
+    // screen), so the login screen rarely waits: each request is its own connection, ~0.5-1 s over a long route
+    static void prefetch();
+    bool prefetched = false;    // the ticket in flight is prefetch()'s: a failed one is asked again
+    int forge_list_ticket = -1; // prefetch()'s /forge_songs, waited for before the sync
+    void start_forge_sync(std::optional<std::pair<long, std::string>> list);
 
     std::optional<Screens> done(); // the title (or the TaikoForge charts first), the login settled
     void send_login();

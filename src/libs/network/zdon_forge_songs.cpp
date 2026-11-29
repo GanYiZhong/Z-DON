@@ -133,11 +133,13 @@ namespace zdon_forge_songs {
         return fs::path("Songs") / "TaikoForge";
     }
 
-    bool sync(const std::string& token, Progress& progress) {
+    bool sync(const std::string& token, Progress& progress, std::optional<std::pair<long, std::string>> list) {
         if (token.empty()) {
             return false;
         }
-        const auto [status, body] = network.signed_get_now("/forge_songs", {{"token", token}}, kListTimeoutMs);
+        const auto [status, body] = list && list->first == 200
+                                        ? std::move(*list)
+                                        : network.signed_get_now("/forge_songs", {{"token", token}}, kListTimeoutMs);
         if (status != 200) {
             spdlog::info("TaikoForge charts: not asked now (HTTP {})", status);
             return false;
