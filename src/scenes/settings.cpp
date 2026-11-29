@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <initializer_list>
+#include <thread>
 #include <vector>
 
 #include "../libs/audio/audio.h"
@@ -261,7 +262,8 @@ Screens SettingsScreen::on_screen_end(Screens next_screen) {
     for (size_t i = 0; i < accounts.size(); i++) {
         const auto& [code, data] = accounts[i];
         if (!code->empty() && *code == accounts_on_entry[i].code && data->username != accounts_on_entry[i].username) {
-            network.update_username(*code, data->username);
+            // Z-DON: in the background, as on the entry screen (it waited for the server here)
+            std::thread([code = *code, name = data->username] { network.update_username(code, name); }).detach();
         }
     }
 

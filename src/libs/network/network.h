@@ -376,6 +376,8 @@ public:
     // Medal claims and lineup fetches still in flight
     bool reward_shop_pending() const { return reward_shop_pending_count_ > 0; }
     OwnedCosmetics fetch_owned_cosmetics(const std::string& access_code);
+    // Z-DON: asked as a player joins, so opening the costume menu rarely waits for the server
+    void prefetch_owned_cosmetics(const std::string& access_code);
     void unlock_campaign_costume(const std::string& access_code, int cos_index);
     int kinotake_leader() const { return kinotake_leader_; }
 
@@ -462,6 +464,7 @@ private:
     std::vector<cpr::AsyncResponse> pending_ai_battle;
     std::vector<cpr::AsyncResponse> pending_battle;
     std::vector<cpr::AsyncResponse> pending_posts;
+    std::map<std::string, cpr::AsyncResponse> pending_owned; // Z-DON: prefetch_owned_cosmetics
     std::vector<cpr::AsyncResponse> pending_dan;
     std::vector<std::pair<int, cpr::AsyncResponse>> pending_shop;
     std::vector<std::pair<int, cpr::AsyncResponse>> pending_shop_buy;

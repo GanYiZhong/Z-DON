@@ -556,26 +556,24 @@ void NetworkClient::update_costume(const std::string& access_code, int head_inde
     if (!network_enabled() || is_guest_id(access_code)) {
         return;
     }
-    cpr::Response response = cpr::Post(cpr::Url{network_url("/update_costume")},
-                                       signed_headers("POST", "/update_costume",
-                                                      {
-                                                          {"access_code", access_code},
-                                                          {"chara_head_index", std::to_string(head_index)},
-                                                          {"chara_body_index", std::to_string(body_index)},
-                                                          {"chara_cos_index", std::to_string(cos_index)},
-                                                          {"chara_is_costume", is_costume ? "true" : "false"},
-                                                      }),
-                                       cpr::Parameters{{"access_code", access_code}},
-                                       cpr::Payload{
-                                           {"chara_head_index", std::to_string(head_index)},
-                                           {"chara_body_index", std::to_string(body_index)},
-                                           {"chara_cos_index", std::to_string(cos_index)},
-                                           {"chara_is_costume", is_costume ? "true" : "false"},
-                                       },
-                                       cpr::Timeout{5000} NETWORK_CA_OPT);
-    if (response.status_code != 200) {
-        spdlog::error("Failed to update costume: HTTP {} - {}", response.status_code, response.text);
-    }
+    // Z-DON: sent in the background (closing the costume menu waited ~1 s for it); update() logs a failure
+    pending_posts.push_back(cpr::PostAsync(cpr::Url{network_url("/update_costume")},
+                                           signed_headers("POST", "/update_costume",
+                                                          {
+                                                              {"access_code", access_code},
+                                                              {"chara_head_index", std::to_string(head_index)},
+                                                              {"chara_body_index", std::to_string(body_index)},
+                                                              {"chara_cos_index", std::to_string(cos_index)},
+                                                              {"chara_is_costume", is_costume ? "true" : "false"},
+                                                          }),
+                                           cpr::Parameters{{"access_code", access_code}},
+                                           cpr::Payload{
+                                               {"chara_head_index", std::to_string(head_index)},
+                                               {"chara_body_index", std::to_string(body_index)},
+                                               {"chara_cos_index", std::to_string(cos_index)},
+                                               {"chara_is_costume", is_costume ? "true" : "false"},
+                                           },
+                                           cpr::Timeout{5000} NETWORK_CA_OPT));
 }
 
 std::vector<RemoteScore> NetworkClient::fetch_scores(const std::string& access_code) {
@@ -1341,6 +1339,16 @@ void NetworkClient::submit_battle(const std::string& access_code, const std::str
                                             cpr::Timeout{5000} NETWORK_CA_OPT));
 }
 
+void NetworkClient::prefetch_owned_cosmetics(const std::string& access_code) {
+    if (!network_enabled() || access_code.empty() || access_code == "0" || access_code == "1" ||
+        is_guest_id(access_code)) {
+        return;
+    }
+    pending_owned.insert_or_assign(access_code, cpr::GetAsync(cpr::Url{network_url("/rewards")},
+                                                              cpr::Parameters{{"access_code", access_code}},
+                                                              cpr::Timeout{3000} NETWORK_CA_OPT));
+}
+
 OwnedCosmetics NetworkClient::fetch_owned_cosmetics(const std::string& access_code) {
     OwnedCosmetics owned;
     // No server account to read rewards for: offline, local ("0"/"1") and guest play get the whole skin set.
@@ -1348,8 +1356,14 @@ OwnedCosmetics NetworkClient::fetch_owned_cosmetics(const std::string& access_co
         is_guest_id(access_code)) {
         return owned;
     }
-    cpr::Response response = cpr::Get(cpr::Url{network_url("/rewards")}, cpr::Parameters{{"access_code", access_code}},
-                                      cpr::Timeout{3000} NETWORK_CA_OPT);
+    cpr::Response response;
+    if (auto it = pending_owned.find(access_code); it != pending_owned.end()) {
+        response = it->second.get(); // Z-DON: prefetch_owned_cosmetics (waits only for what is left of it)
+        pending_owned.erase(it);
+    } else {
+        response = cpr::Get(cpr::Url{network_url("/rewards")}, cpr::Parameters{{"access_code", access_code}},
+                            cpr::Timeout{3000} NETWORK_CA_OPT);
+    }
     rapidjson::Document doc;
     if (response.status_code != 200 || doc.Parse(response.text.c_str()).HasParseError() || !doc.IsObject() ||
         !doc.HasMember("force_unlock") || !doc["force_unlock"].IsBool() || doc["force_unlock"].GetBool()) {
@@ -2237,6 +2251,7 @@ std::optional<ShopBuyResult> NetworkClient::take_shop_buy_result() {
     return std::exchange(shop_buy_result, std::nullopt);
 }
 void NetworkClient::unlock_campaign_costume(const std::string&, int) {}
+void NetworkClient::prefetch_owned_cosmetics(const std::string&) {}
 OwnedCosmetics NetworkClient::fetch_owned_cosmetics(const std::string&) {
     return {};
 }

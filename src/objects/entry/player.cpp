@@ -28,6 +28,8 @@ EntryPlayer::EntryPlayer(PlayerNum player_num, int side, BoxManager* box_manager
 
     refresh_from_player_data();
     chara->set_anim(AnimIndex::DON_ENTRY_IN);
+    network.prefetch_owned_cosmetics(player_num == PlayerNum::P2 ? global_data.config->network.access_code_2
+                                                                 : global_data.config->network.access_code_1);
 
     if (!load("EntryPlayer", "player", side)) {
         return;
@@ -233,6 +235,9 @@ void EntryPlayer::handle_input() {
             costume_menu.reset();
             chara_index = -1;
             chara_pick_stage = CostumePickStage::NONE;
+            // Z-DON: asked again for the next time the menu opens
+            network.prefetch_owned_cosmetics(player_num == PlayerNum::P2 ? global_data.config->network.access_code_2
+                                                                         : global_data.config->network.access_code_1);
             if (parsed) {
                 audio.play_player_sound("costume_select_" + std::to_string(static_cast<int>(player_num)) + "p",
                                         player_num, VolumePreset::VOICE);
