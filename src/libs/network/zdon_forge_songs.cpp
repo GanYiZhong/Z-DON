@@ -322,8 +322,15 @@ namespace zdon_forge_songs {
             }
         }
         if (kept.empty() && songs.empty()) {
-            fs::remove_all(root, ec); // nothing left: no empty TaikoForge folder
-            changed = true;
+            // nothing left: no empty TaikoForge folder, unless the player keeps something else in it
+            bool only_ours = true;
+            for (const auto& e : fs::directory_iterator(root, ec)) {
+                only_ours = only_ours && e.path().filename() == "box.def";
+            }
+            if (only_ours) {
+                fs::remove_all(root, ec);
+                changed = true;
+            }
         }
         spdlog::info("TaikoForge charts: {} listed, {} here{}", songs.size(), kept.size(), changed ? ", changed" : "");
         return changed;
