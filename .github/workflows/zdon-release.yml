@@ -67,7 +67,8 @@ jobs:
         uses: libsdl-org/setup-sdl@main
         with:
           install-linux-dependencies: true
-          version: 3-head
+          # a release, as the Windows build links (3-head broke: SDL's own gpu code did not compile, 2026-11-30)
+          version: 3.4.20
           build-type: Release
 
       - uses: actions/cache@v4
