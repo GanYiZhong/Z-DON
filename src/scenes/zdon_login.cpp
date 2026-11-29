@@ -46,6 +46,9 @@ namespace {
     } g_prefetch;
     constexpr double kPrefetchMaxAgeMs = 60000.0; // older answers (a long onboarding) are asked again
 
+    // the song list is walked again after the chart sync: the screen that follows does not ask again
+    bool g_login_settled = false;
+
     void forget_prefetch() {
         if (g_prefetch.health >= 0) {
             network.forget_signed(g_prefetch.health);
@@ -92,6 +95,10 @@ void ZdonLoginScreen::on_screen_start() {
         forget_prefetch();
     }
     prefetched = g_prefetch.health >= 0;
+    if (std::exchange(g_login_settled, false)) {
+        ticket = -1; // done() at once
+        return;
+    }
     ticket = prefetched ? std::exchange(g_prefetch.health, -1) : network.signed_request("GET", "/health", {}, 6000);
 }
 
@@ -226,6 +233,7 @@ std::optional<Screens> ZdonLoginScreen::update() {
         }
         const bool changed = forge_job.valid() && forge_job.get();
         // new or changed charts: the song list is walked again (the loading screen, then here again: the title)
+        g_login_settled = changed;
         return on_screen_end(changed ? Screens::LOADING : Screens::TITLE);
     }
 
