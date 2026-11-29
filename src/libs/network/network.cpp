@@ -2153,35 +2153,27 @@ void NetworkClient::update(double current_ms) {
 }
 
 void NetworkClient::shutdown() {
-    if (pending_heartbeat.has_value()) {
-        pending_heartbeat->wait();
-        pending_heartbeat.reset();
+    // Z-DON: only requests that change something on the server are waited for; what is only read (the heartbeat,
+    // rankings, lists) is dropped -- waiting for it held the quit up to its timeout when the server was slow or gone
+    for (auto* posts : {&pending_dan, &pending_ai_battle, &pending_battle, &pending_posts}) {
+        for (auto& post : *posts) {
+            post.wait();
+        }
+        posts->clear();
     }
-    if (pending_jump.has_value()) {
-        pending_jump->wait();
-        pending_jump.reset();
+    for (auto* posts : {&pending_kinotake, &pending_medals, &pending_shop_buy}) {
+        for (auto& [seat, post] : *posts) {
+            post.wait();
+        }
+        posts->clear();
     }
+    for (auto& d : pending_don_points) {
+        d.response.wait();
+    }
+    pending_don_points.clear();
     if (pending_gacha.has_value()) {
         pending_gacha->wait();
         pending_gacha.reset();
-    }
-    if (pending_replay_fetch.has_value()) {
-        pending_replay_fetch->wait();
-        pending_replay_fetch.reset();
-    }
-    if (pending_leaderboard.has_value()) {
-        pending_leaderboard->wait();
-        pending_leaderboard.reset();
-    }
-    if (pending_popular.has_value()) {
-        pending_popular->wait();
-        pending_popular.reset();
-    }
-    for (auto* pending : {&pending_top_players, &pending_new_songs}) {
-        if (pending->has_value()) {
-            (*pending)->wait();
-            pending->reset();
-        }
     }
 #if defined(__ANDROID__)
     if (pending_update_checksum.has_value()) {
