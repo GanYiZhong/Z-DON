@@ -72,13 +72,37 @@ namespace density {
         return std::max(tex.texture_density, 1);
     }
 
+    // The window's pixels decide how much of the density is drawn: a target larger than the window is only scaled
+    // down again (a 1920x1080 window drew 3840x2160 for SimpleStyle, four times the pixels; a browser drawing in
+    // software, the Microsoft Basic Render Driver, ran at ~45 fps). The smallest factor whose target covers the
+    // window's letterboxed picture; ZDON_FULL_DENSITY=1 keeps the skin's full factor.
+    static int window_factor(int d) {
+        static const bool full = [] {
+            const char* v = std::getenv("ZDON_FULL_DENSITY");
+            return v && *v == '1';
+        }();
+        const int ww = ray::GetRenderWidth();
+        const int wh = ray::GetRenderHeight();
+        if (full || d <= 1 || ww <= 0 || wh <= 0) {
+            return d;
+        }
+        const double need = std::min(static_cast<double>(ww) / std::max(tex.screen_width, 1),
+                                     static_cast<double>(wh) / std::max(tex.screen_height, 1));
+        for (int k = 1; k < d; ++k) {
+            if (need <= k + 0.001) {
+                return k;
+            }
+        }
+        return d;
+    }
+
     bool begin_frame(Color clear) {
         g_desat_apply = g_desat_request;
         g_desat_request = 0.0f;
         g_freeze_apply = g_freeze_request;
         g_freeze_request = false;
         const bool special = g_desat_apply > 0.0f || g_freeze_apply;
-        const int d = std::max(factor(), special ? 1 : 0); // desaturating or freezing: a screen-size target (d = 1)
+        const int d = std::max(window_factor(factor()), special ? 1 : 0); // desaturating or freezing: d = 1 at least
         if (d <= 1 && !special) {
             if (zdon_density::target.id != 0) {
                 unload_render_texture(zdon_density::target);
