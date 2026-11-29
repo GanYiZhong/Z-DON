@@ -1161,6 +1161,7 @@ void NetworkClient::submit_ai_battle(const std::string& access_code, const std::
                                               {"won", won_text},
                                               {"assigned", assigned_text},
                                               {"sections", sections}};
+    ai_battle_code_ = access_code;
     pending_ai_battle.push_back(cpr::PostAsync(cpr::Url{network_url("/ai_battle")},
                                                signed_headers("POST", "/ai_battle", params),
                                                cpr::Parameters{{"access_code", access_code},
@@ -1221,8 +1222,7 @@ AIBattleStatus NetworkClient::fetch_ai_battle_status(const std::string& access_c
     if (!network_enabled() || is_guest_id(access_code) || !online) {
         return status;
     }
-    cpr::Response response = cpr::Get(cpr::Url{network_url("/ai_battle")},
-                                      cpr::Parameters{{"access_code", access_code}}, cpr::Timeout{3000} NETWORK_CA_OPT);
+    cpr::Response response = take_get("/ai_battle", access_code);
     rapidjson::Document doc;
     if (response.status_code == 200 && !doc.Parse(response.text.c_str()).HasParseError() && doc.IsObject()) {
         const auto read = [&doc](const char* key, int fallback) {
@@ -1285,8 +1285,7 @@ BattleStatus NetworkClient::fetch_battle_status(const std::string& access_code) 
     if (!network_enabled() || is_guest_id(access_code) || !online) {
         return {};
     }
-    cpr::Response response = cpr::Get(cpr::Url{network_url("/enso_battle")},
-                                      cpr::Parameters{{"access_code", access_code}}, cpr::Timeout{3000} NETWORK_CA_OPT);
+    cpr::Response response = take_get("/enso_battle", access_code);
     rapidjson::Document doc;
     if (response.status_code == 200 && !doc.Parse(response.text.c_str()).HasParseError() && doc.IsObject()) {
         return parse_battle_status(doc);
@@ -1339,14 +1338,36 @@ void NetworkClient::submit_battle(const std::string& access_code, const std::str
                                             cpr::Timeout{5000} NETWORK_CA_OPT));
 }
 
-void NetworkClient::prefetch_owned_cosmetics(const std::string& access_code) {
+void NetworkClient::prefetch_get(const std::string& path, const std::string& access_code) {
     if (!network_enabled() || access_code.empty() || access_code == "0" || access_code == "1" ||
         is_guest_id(access_code)) {
         return;
     }
-    pending_owned.insert_or_assign(access_code, cpr::GetAsync(cpr::Url{network_url("/rewards")},
-                                                              cpr::Parameters{{"access_code", access_code}},
-                                                              cpr::Timeout{3000} NETWORK_CA_OPT));
+    pending_gets.insert_or_assign({path, access_code}, cpr::GetAsync(cpr::Url{network_url(path)},
+                                                                     cpr::Parameters{{"access_code", access_code}},
+                                                                     cpr::Timeout{3000} NETWORK_CA_OPT));
+}
+
+cpr::Response NetworkClient::take_get(const std::string& path, const std::string& access_code) {
+    if (auto it = pending_gets.find({path, access_code}); it != pending_gets.end()) {
+        cpr::Response response = it->second.get(); // waits only for what is left of it
+        pending_gets.erase(it);
+        return response;
+    }
+    return cpr::Get(cpr::Url{network_url(path)}, cpr::Parameters{{"access_code", access_code}},
+                    cpr::Timeout{3000} NETWORK_CA_OPT);
+}
+
+void NetworkClient::prefetch_owned_cosmetics(const std::string& access_code) {
+    prefetch_get("/rewards", access_code);
+}
+
+void NetworkClient::prefetch_ai_battle_status(const std::string& access_code) {
+    prefetch_get("/ai_battle", access_code);
+}
+
+void NetworkClient::prefetch_battle_status(const std::string& access_code) {
+    prefetch_get("/enso_battle", access_code);
 }
 
 OwnedCosmetics NetworkClient::fetch_owned_cosmetics(const std::string& access_code) {
@@ -1356,14 +1377,7 @@ OwnedCosmetics NetworkClient::fetch_owned_cosmetics(const std::string& access_co
         is_guest_id(access_code)) {
         return owned;
     }
-    cpr::Response response;
-    if (auto it = pending_owned.find(access_code); it != pending_owned.end()) {
-        response = it->second.get(); // Z-DON: prefetch_owned_cosmetics (waits only for what is left of it)
-        pending_owned.erase(it);
-    } else {
-        response = cpr::Get(cpr::Url{network_url("/rewards")}, cpr::Parameters{{"access_code", access_code}},
-                            cpr::Timeout{3000} NETWORK_CA_OPT);
-    }
+    cpr::Response response = take_get("/rewards", access_code);
     rapidjson::Document doc;
     if (response.status_code != 200 || doc.Parse(response.text.c_str()).HasParseError() || !doc.IsObject() ||
         !doc.HasMember("force_unlock") || !doc["force_unlock"].IsBool() || doc["force_unlock"].GetBool()) {
@@ -1743,6 +1757,7 @@ void NetworkClient::update(double current_ms) {
             continue;
         }
         cpr::Response response = it->get();
+        prefetch_ai_battle_status(ai_battle_code_); // Z-DON: the match is in: for the next song select
         rapidjson::Document doc;
         if (response.status_code == 200 && !doc.Parse(response.text.c_str()).HasParseError() && doc.IsObject()) {
             AIBattleProgress progress;
@@ -2252,6 +2267,8 @@ std::optional<ShopBuyResult> NetworkClient::take_shop_buy_result() {
 }
 void NetworkClient::unlock_campaign_costume(const std::string&, int) {}
 void NetworkClient::prefetch_owned_cosmetics(const std::string&) {}
+void NetworkClient::prefetch_ai_battle_status(const std::string&) {}
+void NetworkClient::prefetch_battle_status(const std::string&) {}
 OwnedCosmetics NetworkClient::fetch_owned_cosmetics(const std::string&) {
     return {};
 }

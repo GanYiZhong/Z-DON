@@ -376,8 +376,11 @@ public:
     // Medal claims and lineup fetches still in flight
     bool reward_shop_pending() const { return reward_shop_pending_count_ > 0; }
     OwnedCosmetics fetch_owned_cosmetics(const std::string& access_code);
-    // Z-DON: asked as a player joins, so opening the costume menu rarely waits for the server
+    // Z-DON: asked as a player joins (and again when they change), so the screen that needs them rarely waits for
+    // the server: the costume menu, the AI battle and enso battle song selects
     void prefetch_owned_cosmetics(const std::string& access_code);
+    void prefetch_ai_battle_status(const std::string& access_code);
+    void prefetch_battle_status(const std::string& access_code);
     void unlock_campaign_costume(const std::string& access_code, int cos_index);
     int kinotake_leader() const { return kinotake_leader_; }
 
@@ -464,7 +467,11 @@ private:
     std::vector<cpr::AsyncResponse> pending_ai_battle;
     std::vector<cpr::AsyncResponse> pending_battle;
     std::vector<cpr::AsyncResponse> pending_posts;
-    std::map<std::string, cpr::AsyncResponse> pending_owned; // Z-DON: prefetch_owned_cosmetics
+    // Z-DON: GET <path>?access_code= asked ahead, taken (or asked now) by the fetch_* that waits for it
+    std::map<std::pair<std::string, std::string>, cpr::AsyncResponse> pending_gets; // (path, access code)
+    void prefetch_get(const std::string& path, const std::string& access_code);
+    cpr::Response take_get(const std::string& path, const std::string& access_code);
+    std::string ai_battle_code_; // the last submit_ai_battle's account: its status is asked again when it is in
     std::vector<cpr::AsyncResponse> pending_dan;
     std::vector<std::pair<int, cpr::AsyncResponse>> pending_shop;
     std::vector<std::pair<int, cpr::AsyncResponse>> pending_shop_buy;

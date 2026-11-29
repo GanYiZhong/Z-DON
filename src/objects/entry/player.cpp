@@ -4,9 +4,11 @@
 #include <spdlog/spdlog.h>
 
 #include "../../libs/file/scores.h"
+#include "../../libs/file/script.h"
 #include "../../libs/global_data.h"
 #include "../../libs/input/input.h"
 #include "../../libs/network/network.h"
+#include "../game/zdon_ai.h"
 
 static void apply_pd_look(Chara3D& chara, PlayerData* pd, PlayerNum player_num) {
     if (pd) {
@@ -28,8 +30,15 @@ EntryPlayer::EntryPlayer(PlayerNum player_num, int side, BoxManager* box_manager
 
     refresh_from_player_data();
     chara->set_anim(AnimIndex::DON_ENTRY_IN);
-    network.prefetch_owned_cosmetics(player_num == PlayerNum::P2 ? global_data.config->network.access_code_2
-                                                                 : global_data.config->network.access_code_1);
+    const std::string& code = player_num == PlayerNum::P2 ? global_data.config->network.access_code_2
+                                                          : global_data.config->network.access_code_1;
+    network.prefetch_owned_cosmetics(code);
+    if (zdon_ai_upstream()) { // upstream's AI battle asks for it on entering; Z-DON's own does not
+        network.prefetch_ai_battle_status(code);
+    }
+    if (script_manager.has_lua_script("enso_battle")) {
+        network.prefetch_battle_status(code);
+    }
 
     if (!load("EntryPlayer", "player", side)) {
         return;
