@@ -124,7 +124,7 @@ Skin（`publish-skin` 時產生 zip，並附 `.skin-repo` 寫法）、歌曲 `/s
 Rating 排行 `/leaderboard`、難易度表 `/tables`、玩家頁（Rating、對照難易度表的王冠統計、Best 50、段位、最近遊玩）與
 全部成績 `/player/<id>/scores`（搜尋、難度、排序、分頁）、我的頁面（`zdon_site_me.py`：綁定遊戲帳號；每個帳號的名牌〔名字、稱號、底色；照 PyTaikoGreen 的 nameplate.lua 用 skin 的圖片疊出來，字體是 skin 的 font.ttf 只切出顯示的字，zdon_site_plate.py〕、角色外觀〔三個顏色、頭飾＋身體或全身服裝、
 小夥伴，名稱與圖示取自已發布的 PyTaikoGreen skin 的 `Models/`，`force_unlock = false` 時只列已擁有的；旁邊有 3D 預覽〔`site_data/don3d.js`，WebGL 2、不用外部函式庫：讀同一份 `Models/` 的 cos／head／body glb，照遊戲 chara_3d.cpp 換三個顏色、貼 face_000000.png 的臉、畫黑框，播 animations.glb 的 don_normal 待機動作〔伺服器只取出那一段送 JSON，`zdon_don_anim.py`〕，可拖曳轉動；選頭飾／身體時穿法自動切到「頭飾＋身體」，選全身服裝時切到「全身服裝」〕〕，遊戲下次登入時套用；
-信用分與紀錄、送出的檢舉結果、獎牌、AI 對戰勝場；不列入 Rating 排行、玩家頁不公開〔`member_prefs` 表〕；遊玩紀錄可刪除、匯出 CSV、從遊戲的 scores.db 匯入〔`zdon_site_import.py`：上傳後選檔內玩家，每個譜面取檔內最好的一次〔先比王冠再比分數〕，比這裡的最佳好才加入，檔案唯讀開啟、匯入完或一小時後刪除；上限 `[site] score_upload_mb`，預設 64；同一個表單也收 Donder Hiroba 的成績〔donder-hiroba-plus 的上傳資料 `Hiroba.txt` 或 `hiroba_scrape.js` 的 JSON，`zdon_hiroba.py`〕：用日文曲名對到已發布曲目清單 `songs/song_manifest.json` 裡 ESE 譜面的 TITLEJA／TITLE，同名多版本時取跟資料夾同名的那個，對不上的列出來不匯入〕；
+信用分與紀錄、送出的檢舉結果、獎牌、AI 對戰勝場；不列入 Rating 排行、玩家頁不公開〔`member_prefs` 表〕；遊玩紀錄可刪除、匯出 CSV、從遊戲的 scores.db 匯入〔`zdon_site_import.py`：上傳後選檔內玩家，每個譜面取檔內最好的一次〔先比王冠再比分數〕，比這裡的最佳好才加入，檔案唯讀開啟、匯入完或一小時後刪除；上限 `[site] score_upload_mb`，預設 64；同一個表單也收 Donder Hiroba 的成績〔donder-hiroba-plus 的上傳資料 `Hiroba.txt` 或 `hiroba_scrape.js` 的 JSON，`zdon_hiroba.py`〕：用日文曲名對到已發布曲目清單 `songs/song_manifest.json` 裡 ESE 譜面的 TITLEJA／TITLE，同名多版本時取跟資料夾同名的那個，對不上的列出來不匯入；也可以用「Z-DON 同步」書籤直接從 Hiroba 同步〔`site_data/hiroba_sync.js`：會員把匯入頁的書籤拖到書籤列，在已登入的 donderhiroba.jp 點它，就在那個分頁只用 GET 讀成績頁（曲目清單頁找出玩過的譜面，第二次以後只讀新的、王冠或分數徽章變了的、最近遊玩出現的），以一般表單 POST 到 `/me/import/hiroba-push`；書籤帶有簽章的帳號鑰匙〔`hiroba_keys` 表，「重新產生」讓舊的失效〕，送來的資料只會存成上傳檔，會員要在 `/me/import/hiroba` 登入確認後才匯入；Hiroba 的密碼不經過伺服器〕〕；
 從排行頁把歌送到遊戲的選曲畫面）。
 
 Rating 與難易度表（`zdon_site_stats.py`）照 [YataiDON-Syakai](https://github.com/Yonokid/YataiDON-Syakai) 的算法：
@@ -243,7 +243,7 @@ key 編進 exe 只是混淆，擋得住隨手亂打 API 的腳本，擋不住有
 
 ```bat
 cd server
-python -m unittest test_zdon_score_import test_zdon_hiroba_import test_zdon_site_3d -v
+python -m unittest test_zdon_score_import test_zdon_hiroba_import test_zdon_hiroba_sync test_zdon_site_3d -v
 ```
 
 用暫存資料夾起一台完整的伺服器（隨機埠），不碰 `zdon_data`／`zdon_server.toml`。

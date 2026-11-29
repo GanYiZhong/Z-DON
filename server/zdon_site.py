@@ -281,6 +281,9 @@ class Site(StatsPages, MePages, ImportPages):
                 return
             self.import_upload(req)
             return
+        if method == "POST" and path == "/me/import/hiroba-push":  # a form from donderhiroba.jp: no session there
+            self.hiroba_push(req)
+            return
         if method == "POST":
             form = req.form()
             if not self._post_ok(req, form):
@@ -291,6 +294,7 @@ class Site(StatsPages, MePages, ImportPages):
                       "/me/rename": self.rename, "/me/jump": self.jump, "/me/challenge": self.challenge,
                       "/me/profile": self.save_profile, "/me/look": self.save_look, "/me/privacy": self.save_privacy,
                       "/me/score/delete": self.delete_score, "/me/import/run": self.import_run,
+                      "/me/import/hiroba-key": self.hiroba_key_new,
                       "/admin/resolve": self.admin_resolve}
             fn = routes.get(path)
             if fn is None:
@@ -330,6 +334,10 @@ class Site(StatsPages, MePages, ImportPages):
             self.my_scores(req, query)
         elif path == "/me/import":
             self.import_page(req, query)
+        elif path == "/me/import/hiroba":
+            self.hiroba_pushed(req, query)
+        elif path == "/me/import/hiroba.js":
+            self.hiroba_js(req)
         elif path == "/me/export.csv":
             self.export_csv(req, query)
         elif path == "/cosm/font.ttf":

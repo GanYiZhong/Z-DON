@@ -18,6 +18,8 @@ merges those the same way (played_at empty: Hiroba has no dates).
 """
 from __future__ import annotations
 
+import base64
+import hmac
 import json
 import re
 import secrets
@@ -38,9 +40,13 @@ QUERY_SECONDS = 20
 SQLITE_MAGIC = b"SQLite format 3\x00"
 HASH = re.compile(r"^[0-9A-Za-z]{1,128}$")
 TOKEN = re.compile(r"^[0-9A-Za-z_-]{16,64}$")
+HIROBA_JS = Path(__file__).resolve().parent / "site_data" / "hiroba_sync.js"
 
 IMPORT_SCHEMA = """
 CREATE TABLE IF NOT EXISTS score_uploads (forge_uid TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS hiroba_keys (
+    forge_uid TEXT NOT NULL, access_code TEXT NOT NULL, gen INTEGER NOT NULL, PRIMARY KEY (forge_uid, access_code)
+);
 CREATE TABLE IF NOT EXISTS score_imports (
     id INTEGER PRIMARY KEY AUTOINCREMENT, forge_uid TEXT NOT NULL, access_code TEXT NOT NULL, player_id TEXT,
     added INTEGER NOT NULL, not_better INTEGER NOT NULL, invalid INTEGER NOT NULL, at INTEGER NOT NULL
@@ -322,7 +328,8 @@ class ImportPages:
 <form method="post" action="/me/import/upload" enctype="multipart/form-data">
 <input type="hidden" name="csrf" value="{self._csrf(req.sess)}"><input type="hidden" name="code" value="{S.esc(code)}">
 <input type="file" name="db" accept=".db,.txt,.json,application/vnd.sqlite3,application/x-sqlite3,application/json,text/plain" required>
-<button class="btn small">上傳</button></form></div>"""
+<button class="btn small">上傳</button></form></div>
+{self._hiroba_card(req, code)}"""
         self.page(req, "匯入成績", body, status=status, flash=flash, err=err)
 
     def import_upload(self, req) -> None:
@@ -475,6 +482,149 @@ class ImportPages:
 <p class="small muted">{note}</p></div>
 <div class="card">{table}</div>"""
         self.page(req, "匯入完成", body)
+
+    # ------------------------------------------------------------------------------------------------------------
+    # Donder Hiroba sync (a bookmarklet run on the member's own logged-in donderhiroba.jp tab)
+    #
+    # The bookmarklet carries a key naming the member and the game account (signed; "重新產生" changes its gen, which
+    # turns the old one off). It loads /me/import/hiroba.js, which reads the member's Hiroba score pages with GET only
+    # (as hiroba_scrape.js does) and posts them as a plain form to /me/import/hiroba-push: no CORS and no password, the
+    # member's Hiroba login never leaves the browser. The push only keeps the data as an upload and redirects to
+    # /me/import/hiroba, where the member, logged in here, sees what matches and presses 匯入 (the step-3 run above).
+    # A leaked key can do no more than offer data for that confirmation.
+
+    def _hiroba_gen(self, uid: str, code: str) -> int:
+        r = self.s.one("SELECT gen FROM hiroba_keys WHERE forge_uid=? AND access_code=?", (uid, code))
+        return r["gen"] if r else 0
+
+    def _hiroba_key(self, uid: str, code: str) -> str:
+        payload = base64.urlsafe_b64encode(
+            json.dumps([uid, code, self._hiroba_gen(uid, code)], separators=(",", ":")).encode()).decode().rstrip("=")
+        return payload + "." + self._sign("hiroba-key:" + payload)[:32]
+
+    def _hiroba_key_owner(self, key: str) -> tuple[str, str] | None:
+        payload, _, sig = key.partition(".")
+        if not payload or len(key) > 600 or not hmac.compare_digest(sig, self._sign("hiroba-key:" + payload)[:32]):
+            return None
+        try:
+            uid, code, gen = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        except (ValueError, TypeError):
+            return None
+        if not isinstance(uid, str) or not isinstance(code, str) or gen != self._hiroba_gen(uid, code):
+            return None
+        return (uid, code) if self._owns(uid, code) else None
+
+    def _hiroba_bookmarklet(self, req, code: str) -> str:
+        base = self.public_url or f"http://{req.headers.get('Host', '')}"
+        cfg = json.dumps({"key": self._hiroba_key(req.sess["uid"], code), "base": base})
+        return ("javascript:(function(){window.ZDON_HB=" + cfg + ";var s=document.createElement('script');"
+                "s.src=ZDON_HB.base+'/me/import/hiroba.js?t='+Date.now();s.onerror=function(){alert("
+                "'Z-DON：無法載入同步程式，請稍後再試。')};document.head.appendChild(s)})()")
+
+    def _hiroba_card(self, req, code: str) -> str:
+        js = S.esc(self._hiroba_bookmarklet(req, code))
+        return f"""<div class="card"><h2 style="margin-top:0">從 Donder Hiroba 同步</h2>
+<p class="small">把下面的按鈕<b>拖到瀏覽器的書籤列</b>。之後在已登入的 <a href="https://donderhiroba.jp/" rel="noopener">donderhiroba.jp</a>
+點這個書籤，它會在那個分頁讀取你的成績（只讀，不改任何東西），讀完回到這裡讓你確認再匯入。
+第一次要逐首讀取，可能要幾分鐘；之後只讀有變動的歌。你的 Hiroba 帳號密碼不會經過 Z-DON。</p>
+<p><a class="btn small" href="{js}" onclick="alert('請把這個按鈕拖到書籤列，再到 donderhiroba.jp 點它。');return false">Z-DON 同步</a></p>
+<p class="small muted">這個書籤只對這個遊戲帳號有效，請不要分享。外流的話按「重新產生」，舊的書籤就失效。</p>
+<form method="post" action="/me/import/hiroba-key" style="display:inline">
+<input type="hidden" name="csrf" value="{self._csrf(req.sess)}"><input type="hidden" name="code" value="{S.esc(code)}">
+<button class="btn small sec">重新產生</button></form></div>"""
+
+    def hiroba_key_new(self, req, form) -> None:
+        uid, code = req.sess["uid"], form.get("code", "")
+        if not self._owns(uid, code):
+            self.import_page(req, {"code": code}, "找不到這個遊戲帳號。", True)
+            return
+        with self.s.lock:
+            self.s.run("""INSERT INTO hiroba_keys VALUES (?,?,1) ON CONFLICT(forge_uid, access_code)
+                          DO UPDATE SET gen = gen + 1""", (uid, code))
+        self.import_page(req, {"code": code}, "已重新產生同步書籤：請把新的按鈕拖到書籤列，舊的已失效。")
+
+    def hiroba_js(self, req) -> None:
+        req.send(200, HIROBA_JS.read_bytes(), "text/javascript; charset=utf-8", {"Cache-Control": "no-cache"})
+
+    def hiroba_push(self, req) -> None:
+        """POST /me/import/hiroba-push (a form from donderhiroba.jp: key, data = the scrape's JSON). No session or CSRF
+        here (the member's cookie is not sent cross-site): the key names the account, and nothing is imported before the
+        member confirms on /me/import/hiroba."""
+        try:
+            length = int(req.headers.get("Content-Length", "-1"))
+        except ValueError:
+            length = -1
+        limit = HIROBA_MAX * 3 + 4096  # urlencoded: a byte may take three
+        if length < 0 or length > limit:
+            req.close_connection = True
+            self.page(req, "資料太大", "<h1>資料太大</h1><p>Hiroba 的資料太大，無法同步。</p>", 413)
+            return
+        raw = req.rfile.read(length) if length else b""
+        form = {k: v[-1] for k, v in urllib.parse.parse_qs(raw.decode("utf-8", "replace"), keep_blank_values=True).items()}
+        del raw
+        owner = self._hiroba_key_owner(form.get("key", ""))
+        if owner is None:
+            self.page(req, "書籤已失效", "<h1>書籤已失效</h1><p>這個同步書籤已經失效。請到<a href='/me/import'>匯入成績</a>"
+                      "頁把新的「Z-DON 同步」按鈕拖到書籤列。</p>", 403)
+            return
+        uid, code = owner
+        data = form.get("data", "").encode("utf-8")
+        q = urllib.parse.quote(code)
+
+        def fail(msg: str) -> None:
+            self.page(req, "同步失敗", f"<h1>同步失敗</h1><p>{S.esc(msg)}</p><p><a href='/me/import?code={q}'>回匯入成績</a></p>",
+                      400)
+
+        if len(data) > HIROBA_MAX:
+            fail(f"Hiroba 的資料最大 {HIROBA_MAX // (1024 * 1024)} MB。")
+            return
+        try:
+            _, plays = hiroba.charts(hiroba.load(data))
+        except hiroba.BadHiroba as e:
+            fail(str(e))
+            return
+        if not plays:
+            fail("沒有讀到任何有分數的譜面。")
+            return
+        now = int(time.time())
+        with self.s.lock:
+            n = self.s.one("SELECT COUNT(*) AS n FROM score_uploads WHERE forge_uid=? AND at>?", (uid, now - 3600))["n"]
+            if n >= UPLOADS_PER_HOUR:
+                fail("同步太多次，請一小時後再試。")
+                return
+            self.s.run("INSERT INTO score_uploads VALUES (?,?)", (uid, now))
+        self._sweep_uploads()
+        token = secrets.token_urlsafe(18)
+        path = self._upload_path(uid, token, "hiroba")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        req.redirect(f"/me/import/hiroba?code={q}&token={urllib.parse.quote(token)}")
+
+    def hiroba_pushed(self, req, query) -> None:
+        """GET /me/import/hiroba?code&token: the pushed data's preview, for the member it belongs to."""
+        code, token = query.get("code", ""), query.get("token", "")
+        if not req.sess:
+            here = "/me/import/hiroba?" + urllib.parse.urlencode({"code": code, "token": token})
+            req.redirect("/auth/login?next=" + urllib.parse.quote(here))
+            return
+        uid = req.sess["uid"]
+        q = {"code": code}
+        if not self._owns(uid, code):
+            self.import_page(req, q, "找不到這個遊戲帳號（請用綁定它的帳號登入）。", True)
+            return
+        path = self._upload_path(uid, token, "hiroba") if TOKEN.match(token) else None
+        if path is None or not path.exists() or time.time() - path.stat().st_mtime > UPLOAD_KEEP:
+            self.import_page(req, q, "同步的資料已經過期或已匯入，請再點一次書籤。", True)
+            return
+        if not self.hiroba_catalog.ready():
+            self.import_page(req, q, "伺服器還沒有曲目清單，暫時無法匯入 Hiroba 的成績。", True)
+            return
+        try:
+            who, plays = hiroba.charts(hiroba.load(path.read_bytes()))
+        except hiroba.BadHiroba as e:
+            self.import_page(req, q, str(e), True)
+            return
+        self._hiroba_preview(req, code, token, "Donder Hiroba 同步", who, hiroba.match(self.hiroba_catalog, plays))
 
     # ------------------------------------------------------------------------------------------------------------
     # Donder Hiroba
