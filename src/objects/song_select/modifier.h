@@ -41,8 +41,8 @@ private:
     int instance_id = 0;
 
     void load_neiro_names();
-    void step_neiro(int dir);
     void step(int dir);
+    void step_neiro(int dir);
     void step_offset(int dir);
     bool offset_dirty = false;
 
@@ -92,6 +92,6 @@ public:
     ModifierSelector& operator=(ModifierSelector&&) = default;
     void update(double current_ms);
     void confirm();
-    void left();
-    void right();
+    void left() { step(-1); }
+    void right() { step(1); }
 };

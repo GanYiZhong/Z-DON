@@ -1419,7 +1419,7 @@ void MidiLearnOptionBox::learn(int note) {
     int button = role.empty() ? 0 : role.front();
     if (button < 1 || button > 32) {
         auto used = [&](int b) {
-            for (const GamepadConfig* g : {&c.gamepad_1p, &c.gamepad_2p}) {
+            for (const DrumBindings* g : {&c.gamepad_1p, &c.gamepad_2p}) {
                 for (const std::vector<int>* v : {&g->left_kat, &g->left_don, &g->right_don, &g->right_kat}) {
                     if (std::ranges::contains(*v, b)) {
                         return true;

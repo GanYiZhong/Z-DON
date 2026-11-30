@@ -134,21 +134,35 @@ void GameScreen::load_hitsounds() {
     int neiro_p1 = scores_manager.get_player_data(get_player_id(PlayerNum::P1)).value_or(PlayerData{}).neiro_index;
     int neiro_p2 = scores_manager.get_player_data(get_player_id(PlayerNum::P2)).value_or(PlayerData{}).neiro_index;
     // Z-DON: the four decodes run at once (audio.load_sound is thread-safe; the song loads the same way)
-    const std::pair<fs::path, const char*> sounds[] = {
-        {resolve_skin_path(fs::path("Sounds/hit_sounds") / std::to_string(neiro_p1) / "don.ogg"), "hitsound_don_1p"},
-        {resolve_skin_path(fs::path("Sounds/hit_sounds") / std::to_string(neiro_p1) / "ka.ogg"), "hitsound_kat_1p"},
-        {resolve_skin_path(fs::path("Sounds/hit_sounds") / std::to_string(neiro_p2) / "don.ogg"), "hitsound_don_2p"},
-        {resolve_skin_path(fs::path("Sounds/hit_sounds") / std::to_string(neiro_p2) / "ka.ogg"), "hitsound_kat_2p"},
+    struct HitSound {
+        fs::path path; // empty: neiro -1 (muon), nothing plays
+        const char* name;
+    };
+    const auto hit_sound = [](int neiro, const char* file, const char* name) {
+        return HitSound{neiro < 0 ? fs::path()
+                                  : resolve_skin_path(fs::path("Sounds/hit_sounds") / std::to_string(neiro) / file),
+                        name};
+    };
+    const HitSound sounds[] = {
+        hit_sound(neiro_p1, "don.ogg", "hitsound_don_1p"),
+        hit_sound(neiro_p1, "ka.ogg", "hitsound_kat_1p"),
+        hit_sound(neiro_p2, "don.ogg", "hitsound_don_2p"),
+        hit_sound(neiro_p2, "ka.ogg", "hitsound_kat_2p"),
     };
     // Z-DON: resident across screens; a later game screen with the same neiros reuses them undecoded
     bool reused[std::size(sounds)] = {};
-    std::vector<std::future<std::string>> loads;
+    const auto load = [](const HitSound& s, bool* r) {
+        if (!s.path.empty()) {
+            audio.load_resident_sound(s.path, s.name, r);
+        } else if (audio.has_sound(s.name)) {
+            audio.unload_sound(s.name);
+        }
+    };
+    std::vector<std::future<void>> loads;
     for (size_t i = 1; i < std::size(sounds); i++) {
-        loads.push_back(std::async(std::launch::async, [&s = sounds[i], r = &reused[i]] {
-            return audio.load_resident_sound(s.first, s.second, r);
-        }));
+        loads.push_back(std::async(std::launch::async, load, std::cref(sounds[i]), &reused[i]));
     }
-    audio.load_resident_sound(sounds[0].first, sounds[0].second, &reused[0]);
+    load(sounds[0], &reused[0]);
     for (auto& f : loads) {
         f.get();
     }

@@ -123,17 +123,12 @@ struct KeysConfig {
     bool gamepad_menu_layout = false;
 };
 
-// Per-player drum bindings: raylib key codes for keys, button numbers for gamepads.
 struct DrumBindings {
     std::vector<int> left_kat;
     std::vector<int> left_don;
     std::vector<int> right_don;
     std::vector<int> right_kat;
 };
-
-using Keys1PConfig = DrumBindings;
-using Keys2PConfig = DrumBindings;
-using GamepadConfig = DrumBindings;
 
 struct MidiConfig {
     // Case-sensitive substring of the MIDI port name; empty disables MIDI.
@@ -193,10 +188,10 @@ struct Config {
     NetworkConfig network;
     PathsConfig paths;
     KeysConfig keys;
-    Keys1PConfig keys_1p;
-    Keys2PConfig keys_2p;
-    GamepadConfig gamepad_1p;
-    GamepadConfig gamepad_2p;
+    DrumBindings keys_1p;
+    DrumBindings keys_2p;
+    DrumBindings gamepad_1p;
+    DrumBindings gamepad_2p;
     MidiConfig midi;
     UsioConfig usio;
     AudioConfig audio;

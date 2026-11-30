@@ -117,11 +117,7 @@ void SongSelectScreen::arm_diff_select_timer(int seconds, double current_ms) {
             diff_timer_extend_pending = true; // re-armed after this timer's update (not from inside it)
             return;
         }
-        if (auto* item = dynamic_cast<SongBox*>(navigator.get_current_item())) {
-            if (pick_course_on_timeout(*player)) {
-                select_song(item);
-            }
-        }
+        on_diff_select_timeout();
     });
 }
 
@@ -141,24 +137,47 @@ bool SongSelectScreen::pick_course_on_timeout(SongSelectPlayer& p) {
 void SongSelectScreen::select_song(SongBox* song) {
     // Z-DON: the game reads the options from scores.db, which got them only once the option panel was confirmed to
     // its last row: a song started before that (the select timer, a panel taller than the screen) ran on the old ones
+    SongSelectPlayer* p2 = second_player();
     scores_manager.save_player_data(player->player_data);
+    if (p2) {
+        scores_manager.save_player_data(p2->player_data);
+    }
     navigator.add_to_recent(song);
-    const auto player_index = static_cast<int>(global_data.player_num);
-    SessionData& session_data = global_data.session_data[player_index];
-    session_data.selected_song = song->path;
+    int genre_index = static_cast<int>(song->song_genre_index) - 1;
+
+    if (p2) {
+        genre_index = std::max(0, genre_index);
+
+        for (auto* p : {player.get(), p2}) {
+            audio.play_sound(p->shared_start_voice, VolumePreset::VOICE);
+        }
+    }
+
+    for (auto* p : {player.get(), p2}) {
+        if (!p) {
+            continue;
+        }
+
+        const auto player_index = static_cast<int>(p->player_num);
+        auto& session_data = global_data.session_data[player_index];
+        session_data.selected_song = song->path;
+        session_data.selected_collection = song->collection;
+        session_data.selected_difficulty = static_cast<int>(p->selected_difficulty);
+        session_data.song_hash = song->hash_for(session_data.selected_difficulty);
+        session_data.genre_index = genre_index;
+        session_data.genre_label = song->song_genre_label;
+        global_data.last_difficulty[player_index] = session_data.selected_difficulty;
+        zdon_diff_memory::remember(player_index, song->path.string(), session_data.selected_difficulty);
+    }
+
     start_song_download(song->path);
-    session_data.selected_collection = song->collection;
-    session_data.selected_difficulty = static_cast<int>(player->selected_difficulty);
-    session_data.song_hash = song->hash_for(session_data.selected_difficulty);
-    session_data.genre_index = static_cast<int>(song->song_genre_index) - 1;
-    session_data.genre_label = song->song_genre_label;
-    global_data.last_difficulty[player_index] = session_data.selected_difficulty;
-    zdon_diff_memory::remember(player_index, song->path.string(), session_data.selected_difficulty);
     zdon_readahead::prepare_song(song->path); // Z-DON: the chart, audio and video, during the transition
     game_transition.emplace(song->text_name, song->text_subtitle, false);
-    if (exists(session_data.selected_song.parent_path() / "Loading.png")) {
-        game_transition->add_loading_graphic((session_data.selected_song.parent_path() / "Loading.png").string());
+
+    if (exists(song->path.parent_path() / "Loading.png")) {
+        game_transition->add_loading_graphic((song->path.parent_path() / "Loading.png").string());
     }
+
     game_transition->start();
 }
 
@@ -182,12 +201,10 @@ void SongSelectScreen::on_diff_select_timeout() {
         return;
     }
     // the cursor may rest on back/options when time runs out
-    for (SongSelectPlayer* p : {player.get(), second_player()}) {
-        if (p != nullptr && p->selected_difficulty < Difficulty::EASY && !p->curr_diffs.empty()) {
-            p->selected_difficulty = p->curr_diffs.front();
-        }
+    SongSelectPlayer* p2 = second_player();
+    if (pick_course_on_timeout(*player) && (p2 == nullptr || pick_course_on_timeout(*p2))) {
+        select_song(item);
     }
-    select_song(item);
 }
 
 void SongSelectScreen::handle_input_browsing(double current_ms) {
@@ -596,6 +613,23 @@ void SongSelectScreen::start_search() {
     set_keyboard_visible(true);
 }
 
+void SongSelectScreen::on_selection_state_changed(SongSelectState previous, double current_time) {
+    script->restart_text_fade();
+
+    if (previous == SongSelectState::SEARCHING) {
+        set_keyboard_visible(false);
+    }
+
+    if (state == SongSelectState::SONG_SELECTED) {
+        diff_timer_extended = false;
+        arm_diff_select_timer(diff_select_seconds(), current_time);
+    } else if (state == SongSelectState::BROWSING) {
+        diff_select_timer.reset();
+    } else if (state == SongSelectState::SEARCHING) {
+        start_search();
+    }
+}
+
 std::optional<Screens> SongSelectScreen::update() {
     if (auto next = Screen::update()) {
         return next;
@@ -673,18 +707,9 @@ std::optional<Screens> SongSelectScreen::update() {
             tex.cancel_predecode("game");
             audio.cancel_predecoded_sounds("game");
         }
-        script->restart_text_fade();
-        if (prev_state == SongSelectState::SEARCHING) {
-            set_keyboard_visible(false);
-        }
-        if (state == SongSelectState::SONG_SELECTED) {
-            diff_timer_extended = false;
-            arm_diff_select_timer(diff_select_seconds(), current_time);
-        } else if (state == SongSelectState::BROWSING) {
-            diff_select_timer.reset();
-        } else if (state == SongSelectState::SEARCHING) {
-            start_search();
-        } else if (state == SongSelectState::DAN_SELECTED) {
+        on_selection_state_changed(prev_state, current_time);
+
+        if (state == SongSelectState::DAN_SELECTED) {
             dan_transition.emplace();
             dan_transition->start();
         } else if (state == SongSelectState::TUTORIAL_SELECTED) {

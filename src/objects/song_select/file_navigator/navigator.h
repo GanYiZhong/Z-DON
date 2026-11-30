@@ -222,7 +222,8 @@ public:
     const std::optional<std::set<fs::path>>& get_diff_sort_scope() const { return diff_sort_scope; }
     void apply_diff_sort(int course, int level, int order = 1);
     void cancel_diff_sort();
-    void load_current_directory(const fs::path path);
+    void load_current_directory(fs::path path);
+    bool close_folder(); // false: not inside one
     bool jump_to_song(const std::string& hash);
     bool jump_to_song_path(const fs::path& song_path);
     // defer_box (Green AI select, skin key zdon_ai_card_hold_ms): the other boxes leave now, the card widens later

@@ -445,63 +445,71 @@ static LoopState* g_loop = nullptr;
 double g_frame_ms = 0.0;
 
 template<typename T>
-static void put_screen(std::unordered_map<Screens, std::unique_ptr<Screen>>& screens, std::optional<Screens> except,
-                       Screens id) {
-    if (except != id) {
-        screens[id] = std::make_unique<T>();
-    }
+static std::unique_ptr<Screen> make_screen() {
+    return std::make_unique<T>();
+}
+
+// merge 0ed42ec: two AI battles share Screens::AI_SELECT. A skin whose own Scripts folder has upstream's
+// ai_support_menu Lua script gets upstream's (Lua, server-backed) AISongSelectScreen -> AI_GAME -> AI_RESULT;
+// any other skin, also a child that only inherits the script (Nijiiro, YataiDON14 from Green), gets Z-DON's
+// cabinet AI battle (ZdonAiSongSelectScreen -> GAME_2P / RESULT_2P with global_data.zdon_ai). The skin's
+// scripts are loaded before this runs, and a skin change repopulates the screens (reload_skin_screens).
+static std::unique_ptr<Screen> make_ai_select() {
+    return zdon_ai_upstream() ? make_screen<AISongSelectScreen>() : make_screen<ZdonAiSongSelectScreen>();
 }
 
 static void populate_screens(std::unordered_map<Screens, std::unique_ptr<Screen>>& screens,
                              std::optional<Screens> except = std::nullopt) {
-    put_screen<EntryScreen>(screens, except, Screens::ENTRY);
-    put_screen<TitleScreen>(screens, except, Screens::TITLE);
-    put_screen<SongSelectScreen>(screens, except, Screens::SONG_SELECT);
-    put_screen<SongSelect2PScreen>(screens, except, Screens::SONG_SELECT_2P);
-    put_screen<WaiwaiSongSelectScreen>(screens, except, Screens::WAIWAI_SONG_SELECT);
-    put_screen<WaiwaiGameScreen>(screens, except, Screens::WAIWAI_GAME);
-    put_screen<WaiwaiResultScreen>(screens, except, Screens::WAIWAI_RESULT);
-    put_screen<WaiwaiTutorialScreen>(screens, except, Screens::WAIWAI_TUTORIAL);
-    put_screen<WaiwaiRetryGameScreen>(screens, except, Screens::WAIWAI_RETRY_GAME);
-    // merge 0ed42ec: two AI battles share Screens::AI_SELECT. A skin whose own Scripts folder has upstream's
-    // ai_support_menu Lua script gets upstream's (Lua, server-backed) AISongSelectScreen -> AI_GAME -> AI_RESULT;
-    // any other skin, also a child that only inherits the script (Nijiiro, YataiDON14 from Green), gets Z-DON's
-    // cabinet AI battle (ZdonAiSongSelectScreen -> GAME_2P / RESULT_2P with global_data.zdon_ai). The skin's
-    // scripts are loaded before this runs, and a skin change repopulates the screens (reload_skin_screens).
-    if (zdon_ai_upstream()) {
-        put_screen<AISongSelectScreen>(screens, except, Screens::AI_SELECT);
-    } else {
-        put_screen<ZdonAiSongSelectScreen>(screens, except, Screens::AI_SELECT);
+    static constexpr struct {
+        Screens id;
+        std::unique_ptr<Screen> (*create)();
+    } factories[] = {
+        {Screens::ENTRY, make_screen<EntryScreen>},
+        {Screens::TITLE, make_screen<TitleScreen>},
+        {Screens::SONG_SELECT, make_screen<SongSelectScreen>},
+        {Screens::SONG_SELECT_2P, make_screen<SongSelect2PScreen>},
+        {Screens::WAIWAI_SONG_SELECT, make_screen<WaiwaiSongSelectScreen>},
+        {Screens::WAIWAI_GAME, make_screen<WaiwaiGameScreen>},
+        {Screens::WAIWAI_RESULT, make_screen<WaiwaiResultScreen>},
+        {Screens::WAIWAI_TUTORIAL, make_screen<WaiwaiTutorialScreen>},
+        {Screens::WAIWAI_RETRY_GAME, make_screen<WaiwaiRetryGameScreen>},
+        {Screens::AI_SELECT, make_ai_select},
+        {Screens::AI_GAME, make_screen<AIGameScreen>},
+        {Screens::AI_RESULT, make_screen<AIResultScreen>},
+        {Screens::BATTLE_SELECT, make_screen<BattleSongSelectScreen>}, // upstream enso battle
+        {Screens::BATTLE_GAME, make_screen<BattleGameScreen>},
+        {Screens::BATTLE_RESULT, make_screen<BattleResultScreen>},
+        {Screens::LOADING, make_screen<LoadingScreen>},
+        {Screens::GAME, make_screen<GameScreen>},
+        {Screens::GAME_2P, make_screen<Game2PScreen>},
+        {Screens::GAME_PRACTICE, make_screen<PracticeGameScreen>},
+        {Screens::PRACTICE_SELECT, make_screen<PracticeSongSelectScreen>},
+        {Screens::RECORD_SELECT, make_screen<RecordSongSelectScreen>}, // Z-DON recording mode
+        {Screens::ONLINE_SELECT, make_screen<OnlineSongSelectScreen>}, // Z-DON online battle
+        {Screens::ZDON_LOGIN, make_screen<ZdonLoginScreen>},           // Z-DON TaikoForge login
+        {Screens::RESULT, make_screen<ResultScreen>},
+        {Screens::RESULT_2P, make_screen<Result2PScreen>},
+        {Screens::DAN_SELECT, make_screen<DanSelectScreen>},
+        {Screens::GAME_DAN, make_screen<DanGameScreen>},
+        {Screens::DAN_RESULT, make_screen<DanResultScreen>},
+        {Screens::SETTINGS, make_screen<SettingsScreen>},
+        {Screens::INPUT_CALI, make_screen<InputCaliScreen>},
+        {Screens::GAME_OVER, make_screen<GameOverScreen>},
+        {Screens::INPUT_TEST, make_screen<InputTestScreen>},
+        {Screens::RETRY_GAME, make_screen<RetryGameScreen>},
+        {Screens::ONBOARDING, make_screen<OnboardingScreen>},
+        {Screens::TUTORIAL, make_screen<TutorialScreen>},
+        {Screens::CAMPAIGN, make_screen<CampaignScreen>},
+        {Screens::KINOTAKE_RESULT, make_screen<KinotakeResultScreen>},
+        {Screens::TOTAL_RESULT, make_screen<TotalResultScreen>},
+        {Screens::REWARD_SHOP, make_screen<RewardShopScreen>},
+    };
+
+    for (const auto& [id, create] : factories) {
+        if (except != id) {
+            screens[id] = create();
+        }
     }
-    put_screen<AIGameScreen>(screens, except, Screens::AI_GAME);
-    put_screen<AIResultScreen>(screens, except, Screens::AI_RESULT);
-    put_screen<BattleSongSelectScreen>(screens, except, Screens::BATTLE_SELECT); // upstream enso battle
-    put_screen<BattleGameScreen>(screens, except, Screens::BATTLE_GAME);
-    put_screen<BattleResultScreen>(screens, except, Screens::BATTLE_RESULT);
-    put_screen<LoadingScreen>(screens, except, Screens::LOADING);
-    put_screen<GameScreen>(screens, except, Screens::GAME);
-    put_screen<Game2PScreen>(screens, except, Screens::GAME_2P);
-    put_screen<PracticeGameScreen>(screens, except, Screens::GAME_PRACTICE);
-    put_screen<PracticeSongSelectScreen>(screens, except, Screens::PRACTICE_SELECT);
-    put_screen<RecordSongSelectScreen>(screens, except, Screens::RECORD_SELECT); // Z-DON recording mode
-    put_screen<OnlineSongSelectScreen>(screens, except, Screens::ONLINE_SELECT); // Z-DON online battle
-    put_screen<ZdonLoginScreen>(screens, except, Screens::ZDON_LOGIN);           // Z-DON TaikoForge login
-    put_screen<ResultScreen>(screens, except, Screens::RESULT);
-    put_screen<Result2PScreen>(screens, except, Screens::RESULT_2P);
-    put_screen<DanSelectScreen>(screens, except, Screens::DAN_SELECT);
-    put_screen<DanGameScreen>(screens, except, Screens::GAME_DAN);
-    put_screen<DanResultScreen>(screens, except, Screens::DAN_RESULT);
-    put_screen<SettingsScreen>(screens, except, Screens::SETTINGS);
-    put_screen<InputCaliScreen>(screens, except, Screens::INPUT_CALI);
-    put_screen<GameOverScreen>(screens, except, Screens::GAME_OVER);
-    put_screen<InputTestScreen>(screens, except, Screens::INPUT_TEST);
-    put_screen<RetryGameScreen>(screens, except, Screens::RETRY_GAME);
-    put_screen<OnboardingScreen>(screens, except, Screens::ONBOARDING);
-    put_screen<TutorialScreen>(screens, except, Screens::TUTORIAL);
-    put_screen<CampaignScreen>(screens, except, Screens::CAMPAIGN);
-    put_screen<KinotakeResultScreen>(screens, except, Screens::KINOTAKE_RESULT);
-    put_screen<TotalResultScreen>(screens, except, Screens::TOTAL_RESULT);
-    put_screen<RewardShopScreen>(screens, except, Screens::REWARD_SHOP);
 }
 
 void drop_other_screens_for_skin_reload() {

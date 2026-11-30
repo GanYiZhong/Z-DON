@@ -349,44 +349,60 @@ bool is_kat_held(bool left, PlayerNum player_num) {
                             left ? c.gamepad_2p.left_kat : c.gamepad_2p.right_kat, PlayerNum::P2));
 }
 
-// P1 also accepts the touch zone; ALL concatenates P1 then P2 bindings. `menu` is the drum's action in the
-// menu layout.
-static bool drum_pressed(const std::vector<int>& k1, const std::vector<int>& p1, const std::vector<int>& k2,
-                         const std::vector<int>& p2, int touch_vkey, MenuAction menu, PlayerNum player_num,
-                         float* strength) {
+struct DrumInput {
+    std::vector<int> DrumBindings::* member;
+    int touch_key;
+    MenuAction menu_action;
+};
+
+static constexpr DrumInput drum_inputs[] = {
+    {&DrumBindings::left_kat, TOUCH_L_KAT, MenuAction::Left},
+    {&DrumBindings::left_don, TOUCH_L_DON, MenuAction::Confirm},
+    {&DrumBindings::right_don, TOUCH_R_DON, MenuAction::Confirm},
+    {&DrumBindings::right_kat, TOUCH_R_KAT, MenuAction::Right},
+};
+
+static bool drum_input_pressed(const DrumInput& input, PlayerNum player_num, float* strength) {
     if (player_num == PlayerNum::ALL && separate_players()) {
-        return drum_pressed(k1, p1, k2, p2, touch_vkey, menu, PlayerNum::P1, strength) ||
-               drum_pressed(k1, p1, k2, p2, touch_vkey, menu, PlayerNum::P2, strength);
+        return drum_input_pressed(input, PlayerNum::P1, strength) || drum_input_pressed(input, PlayerNum::P2, strength);
     }
+
     if (uses_menu_layout()) {
-        return menu_layout_pressed(menu, player_num, strength);
+        return menu_layout_pressed(input.menu_action, player_num, strength);
     }
-    if (player_num == PlayerNum::P1) {
-        return player_input_pressed(k1, p1, PlayerNum::P1, strength) || check_key_pressed(touch_vkey, strength);
-    }
-    if (player_num == PlayerNum::P2) {
-        return player_input_pressed(k2, p2, PlayerNum::P2, strength);
-    }
-    if (player_num != PlayerNum::ALL) {
+
+    if (player_num != PlayerNum::P1 && player_num != PlayerNum::P2 && player_num != PlayerNum::ALL) {
         return false;
     }
-    std::vector<int> keys = k1;
-    keys.insert(keys.end(), k2.begin(), k2.end());
-    std::vector<int> gamepad_buttons = p1;
-    gamepad_buttons.insert(gamepad_buttons.end(), p2.begin(), p2.end());
-    return is_input_key_pressed(keys, gamepad_buttons, strength) || check_key_pressed(touch_vkey, strength);
+
+    const auto& c = *global_data.config;
+    const auto member = input.member;
+
+    if (player_num == PlayerNum::P1) {
+        return player_input_pressed(c.keys_1p.*member, c.gamepad_1p.*member, PlayerNum::P1, strength) ||
+               check_key_pressed(input.touch_key, strength);
+    }
+    if (player_num == PlayerNum::P2) {
+        return player_input_pressed(c.keys_2p.*member, c.gamepad_2p.*member, PlayerNum::P2, strength);
+    }
+
+    std::vector<int> keys = c.keys_1p.*member;
+    const auto& keys_2p = c.keys_2p.*member;
+    keys.insert(keys.end(), keys_2p.begin(), keys_2p.end());
+
+    std::vector<int> gamepad_buttons = c.gamepad_1p.*member;
+    const auto& gp2 = c.gamepad_2p.*member;
+    gamepad_buttons.insert(gamepad_buttons.end(), gp2.begin(), gp2.end());
+
+    return is_input_key_pressed(keys, gamepad_buttons, strength) || check_key_pressed(input.touch_key, strength);
 }
 
 bool is_l_don_pressed(PlayerNum player_num, float* strength) {
-    const auto& c = *global_data.config;
-    return drum_pressed(c.keys_1p.left_don, c.gamepad_1p.left_don, c.keys_2p.left_don, c.gamepad_2p.left_don,
-                        TOUCH_L_DON, MenuAction::Confirm, player_num, strength);
+    return drum_input_pressed(drum_inputs[1], player_num, strength);
 }
 
 bool is_r_don_pressed(PlayerNum player_num, float* strength) {
-    const auto& c = *global_data.config;
-    return drum_pressed(c.keys_1p.right_don, c.gamepad_1p.right_don, c.keys_2p.right_don, c.gamepad_2p.right_don,
-                        TOUCH_R_DON, MenuAction::Confirm, player_num, strength);
+    return drum_input_pressed(drum_inputs[2], player_num, strength);
 }
 
 bool menu_left_pressed(PlayerNum p) {
@@ -402,15 +418,11 @@ bool menu_confirm_pressed(PlayerNum p) {
 }
 
 bool is_l_kat_pressed(PlayerNum player_num, float* strength) {
-    const auto& c = *global_data.config;
-    return drum_pressed(c.keys_1p.left_kat, c.gamepad_1p.left_kat, c.keys_2p.left_kat, c.gamepad_2p.left_kat,
-                        TOUCH_L_KAT, MenuAction::Left, player_num, strength);
+    return drum_input_pressed(drum_inputs[0], player_num, strength);
 }
 
 bool is_r_kat_pressed(PlayerNum player_num, float* strength) {
-    const auto& c = *global_data.config;
-    return drum_pressed(c.keys_1p.right_kat, c.gamepad_1p.right_kat, c.keys_2p.right_kat, c.gamepad_2p.right_kat,
-                        TOUCH_R_KAT, MenuAction::Right, player_num, strength);
+    return drum_input_pressed(drum_inputs[3], player_num, strength);
 }
 
 static float touch_drum_size() {

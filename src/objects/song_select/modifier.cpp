@@ -208,6 +208,7 @@ void ModifierSelector::step(int dir) {
     if (is_confirmed) {
         return;
     }
+
     const std::string& mod_name = mod_names[current_mod_index];
     if (row_greyed(mod_name)) {
         return;
@@ -229,14 +230,6 @@ void ModifierSelector::step(int dir) {
         set_bool(current_mod_index, !get_bool(current_mod_index));
     }
     start_text_animation(-dir);
-}
-
-void ModifierSelector::left() {
-    step(-1);
-}
-
-void ModifierSelector::right() {
-    step(+1);
 }
 
 std::string ModifierSelector::row_label(const std::string& n) const {
