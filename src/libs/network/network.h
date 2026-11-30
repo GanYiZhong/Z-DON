@@ -477,6 +477,8 @@ private:
     std::vector<std::pair<int, cpr::AsyncResponse>> pending_shop_buy;
 
     std::optional<cpr::AsyncResponse> pending_leaderboard;
+    // Z-DON: one session for every board (one request at a time): its connection stays open between them
+    std::shared_ptr<cpr::Session> leaderboard_session;
     std::string pending_leaderboard_hash;
     std::string next_leaderboard_hash;
     std::map<std::string, std::vector<RankingEntry>> leaderboard_cache;

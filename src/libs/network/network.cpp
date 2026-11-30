@@ -723,10 +723,18 @@ static ReplayData parse_replay_response(const cpr::Response& response) {
 
 void NetworkClient::start_leaderboard_fetch(const std::string& hash) {
     pending_leaderboard_hash = hash;
-    pending_leaderboard =
-        cpr::GetAsync(cpr::Url{network_url("/song_ranking")},
-                      signed_headers("GET", "/song_ranking", {{"hash", hash}, {"limit", "3"}}),
-                      cpr::Parameters{{"hash", hash}, {"limit", "3"}}, cpr::Timeout{5000} NETWORK_CA_OPT);
+    // Z-DON: a new connection per board cost its TCP and TLS handshake again (about 0.27 s to the server)
+    if (!leaderboard_session) {
+        leaderboard_session = std::make_shared<cpr::Session>();
+        leaderboard_session->SetTimeout(cpr::Timeout{5000});
+#if defined(__ANDROID__)
+        leaderboard_session->SetOption(android_ca());
+#endif
+    }
+    leaderboard_session->SetUrl(cpr::Url{network_url("/song_ranking")});
+    leaderboard_session->SetHeader(signed_headers("GET", "/song_ranking", {{"hash", hash}, {"limit", "3"}}));
+    leaderboard_session->SetParameters(cpr::Parameters{{"hash", hash}, {"limit", "3"}});
+    pending_leaderboard = leaderboard_session->GetAsync();
 }
 
 std::optional<std::vector<RankingEntry>> NetworkClient::song_leaderboard(const std::string& hash) {
