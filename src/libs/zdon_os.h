@@ -30,6 +30,11 @@ namespace zdon_os {
     // priority would run the game's own jobs there too. Elsewhere a no-op.
     void job_priority_background(bool background);
 
+    // Puts the calling thread above other programs' normal threads, so that a busy machine (a video
+    // encode, a build) cannot keep the frame or the input poll waiting. Only for threads that sleep most
+    // of the time. Windows (THREAD_PRIORITY_HIGHEST); elsewhere a no-op. ZDON_PRIORITY=0 turns it off.
+    void raise_thread_priority();
+
     // Sleeps for about `us` microseconds on a timer that wakes on time (the frame limiter and the input
     // thread spin the rest). Windows: a high-resolution waitable timer (plain sleeps round up to the
     // 15.6 ms tick). macOS/iOS: mach_wait_until, a hard deadline (nanosleep may be coalesced with other

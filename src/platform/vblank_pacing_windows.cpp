@@ -66,7 +66,14 @@ namespace vblank_pacing {
 
         struct State {
             bool active = false;
-            int fixed_frames = 0; // ZDON_VBLANK_PACING=<n>; 0 = automatic
+            int fixed_frames = 0;    // frames per refresh; 0 = automatic
+            int env_frames = 0;      // ZDON_VBLANK_PACING=<n>
+            double target_fps = 0.0; // 0: unlimited
+            bool vsync = false;      // config [video] vsync
+            bool swap_waits = false; // the driver's vsync is on
+            bool target_grid = true; // ZDON_PACING_TARGET=0: the plain limiter for every target
+            bool grid = true;        // the grid paces (false: the main loop's limiter does)
+            int every = 1;           // refreshes per shown frame
             DwmTimingFn dwm_timing = nullptr;
             KmtOpenFn kmt_open = nullptr;
             KmtCloseFn kmt_close = nullptr;
@@ -231,6 +238,62 @@ namespace vblank_pacing {
             return false;
         }
 
+        // What a `target` on a `hz` display takes: refreshes per shown frame and frames run per refresh.
+        // false: not evenly (not a whole fraction of the refresh rate).
+        bool target_on_grid(double target, double hz, int& every, int& frames) {
+            if (target >= hz * 0.99) {
+                every = 1;
+                frames = static_cast<int>(std::clamp(std::lround(target / hz), 1L, 8L));
+                return true;
+            }
+            const double n = hz / target;
+            const long whole = std::lround(n);
+            if (std::abs(n - static_cast<double>(whole)) > n * 0.01) {
+                return false;
+            }
+            every = static_cast<int>(whole);
+            frames = 1;
+            return true;
+        }
+
+        // (re)decides how the target is paced; called when it or the refresh rate may have changed
+        void plan_target() {
+            if (!S.active) {
+                return;
+            }
+            const double hz = 1000.0 / S.period_ms;
+            bool grid = true;
+            int every = 1;
+            int frames = S.env_frames > 0 ? S.env_frames : (S.vsync ? 1 : 0);
+            if (S.target_fps > 0.0) {
+                // without the driver's vsync (vsync = false) the target keeps the plain limiter
+                grid = S.target_grid && S.swap_waits && target_on_grid(S.target_fps, hz, every, frames);
+            }
+            static double said_target = -1.0, said_hz = 0.0;
+            if (S.target_fps > 0.0 && (said_target != S.target_fps || std::abs(said_hz - hz) > 0.5)) {
+                said_target = S.target_fps;
+                said_hz = hz;
+                if (grid) {
+                    spdlog::info("vblank pacing: {:.0f} fps on {:.2f} Hz: a frame shown every {} refresh(es), {} run "
+                                 "per refresh",
+                                 S.target_fps, hz, every, frames);
+                } else if (!S.target_grid) {
+                    spdlog::info("vblank pacing: {:.0f} fps uses the plain limiter (ZDON_PACING_TARGET=0)",
+                                 S.target_fps);
+                } else if (!S.swap_waits) {
+                    spdlog::info("vblank pacing: {:.0f} fps uses the plain limiter (vsync is off: it can tear)",
+                                 S.target_fps);
+                } else {
+                    spdlog::info("vblank pacing: {:.0f} fps cannot be even on {:.2f} Hz without G-Sync/FreeSync (even "
+                                 "choices: {:.0f}, {:.0f}, {:.0f}); using the plain limiter",
+                                 S.target_fps, hz, hz, hz / 2.0, hz / 3.0);
+                }
+            }
+            S.grid = grid;
+            S.every = every;
+            S.fixed_frames = frames;
+        }
+
         bool query_grid(double now_ms) {
             DWM_TIMING_INFO ti{};
             ti.cbSize = sizeof(ti);
@@ -255,6 +318,7 @@ namespace vblank_pacing {
             if (S.log) {
                 std::println(S.log, "v,{:.4f},{:.5f},{:.3f}", S.vblank_ms, S.period_ms, S.lead_ms);
             }
+            plan_target(); // the window may be on another monitor now
             return true;
         }
 
@@ -270,11 +334,11 @@ namespace vblank_pacing {
             extra = std::max(extra, 0);
             const double step = extra > 0 ? span / extra : 0.0;
             double k = std::floor((now_ms - S.vblank_ms) / period);
-            for (int pass = 0; pass < 3; ++pass, k += 1.0) {
+            for (int pass = 0; pass < S.every + 3; ++pass, k += 1.0) {
                 const double start = S.vblank_ms + k * period; // the previous vblank
                 const double vblank = start + period;
-                if (std::abs(vblank - S.shown_vblank_ms) < period * 0.5) {
-                    continue; // its shown frame already ran
+                if (vblank < S.shown_vblank_ms + (S.every - 0.5) * period) {
+                    continue; // its shown frame already ran, or the last one is not shown long enough yet
                 }
                 const double shown = vblank - lead;
                 for (int j = 0; j < extra; ++j) {
@@ -340,12 +404,12 @@ namespace vblank_pacing {
     } // namespace
 
     void init(bool vsync, double target_fps) {
-        if (target_fps > 0.0) {
-            return; // the fixed-rate limiter
-        }
         if (fixed_step::on()) {
             return; // YATAIDON_FIXED_STEP_MS: frames run back to back
         }
+        S.target_fps = std::max(target_fps, 0.0);
+        const char* target_env = std::getenv("ZDON_PACING_TARGET");
+        S.target_grid = !(target_env && *target_env == '0');
         // On by default (owner's choice 2026-10-19). Trade-off: uncapped frames drop to about one per
         // refresh, and hits are judged at frame times. ZDON_VBLANK_PACING=0 turns it off; =<n> allows at
         // most n frames per refresh; unset or =auto picks the count automatically.
@@ -356,9 +420,7 @@ namespace vblank_pacing {
         const char* env = std::getenv("ZDON_VBLANK_PACING");
         const bool off = env && *env == '0';
         if (env && *env && !off && std::string_view(env) != "auto") {
-            S.fixed_frames = std::max(0, std::atoi(env));
-        } else if (vsync) {
-            S.fixed_frames = 1;
+            S.env_frames = std::max(0, std::atoi(env));
         }
         HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
         if (dwm) {
@@ -391,10 +453,25 @@ namespace vblank_pacing {
         S.active = true;
         const char* tf = std::getenv("ZDON_PACING_TEARFREE");
         S.tear_free = vsync || !(tf && *tf == '0'); // vsync on always presents with the driver's vsync
+        S.vsync = vsync;
+        // uncapped pacing turns the driver's vsync on for tear-free presents; a target without vsync does not
+        S.swap_waits = vsync || (S.target_fps <= 0.0 && S.tear_free);
+        plan_target();
         spdlog::info("vblank pacing: on, refresh {:.3f} ms, frames per refresh {}, {}", S.period_ms,
                      S.fixed_frames > 0 ? std::to_string(S.fixed_frames) : std::string("auto"),
                      S.tear_free ? "tear-free (only the shown frame is presented, with vsync)"
                                  : "every frame presented without vsync (may tear)");
+    }
+
+    void set_target(double target_fps) {
+        S.target_fps = std::max(target_fps, 0.0);
+        plan_target();
+        S.shown_vblank_ms = 0.0;
+        S.work.clear();
+    }
+
+    bool paces_target() {
+        return S.active && S.grid && S.target_fps > 0.0;
     }
 
     bool active() {
@@ -402,15 +479,15 @@ namespace vblank_pacing {
     }
 
     double refresh_period_ms() {
-        return S.active ? S.period_ms : 0.0;
+        return S.active && S.grid ? S.period_ms : 0.0;
     }
 
     bool present_this_frame() {
-        return !S.active || !S.tear_free || S.cur_shown;
+        return !S.active || !S.grid || !S.tear_free || S.cur_shown;
     }
 
     bool wants_vsync() {
-        return S.active && S.tear_free;
+        return S.active && S.grid && S.tear_free;
     }
 
     void before_present() {
@@ -437,12 +514,16 @@ namespace vblank_pacing {
         }
         const double now = get_current_ms();
         if (S.log) {
-            std::println(S.log, "f,{:.4f},{:.4f},{:.4f},{:.4f}", S.last_frame_ms, S.wake_ms, now, S.scheduled_ms);
+            std::println(S.log, "f,{:.4f},{:.4f},{:.4f},{:.4f},{}", S.last_frame_ms, S.wake_ms, now, S.scheduled_ms,
+                         present_this_frame() ? 1 : 0);
         }
         if (now - S.last_query_ms > 500.0) {
             query_grid(now);
         }
-        if (!S.active) {
+        if (!S.active || !S.grid) {
+            S.scheduled_ms = -1.0; // the main loop's limiter (if any) paces
+            S.next_shown = true;
+            S.work_end_ms = -1.0;
             return;
         }
         // the work up to the swap: with vsync a shown frame's swap may wait for the refresh, which is not work

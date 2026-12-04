@@ -1,6 +1,7 @@
 #include "zdon_os.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <spdlog/spdlog.h>
 #include <string>
@@ -107,6 +108,15 @@ namespace zdon_os {
         pthread_set_qos_class_self_np(background ? QOS_CLASS_UTILITY : normal, 0);
 #else
         (void)background;
+#endif
+    }
+
+    void raise_thread_priority() {
+#if defined(_WIN32)
+        const char* v = std::getenv("ZDON_PRIORITY");
+        if (!(v && *v == '0')) {
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        }
 #endif
     }
 

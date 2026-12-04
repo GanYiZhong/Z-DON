@@ -1,6 +1,6 @@
 #pragma once
 
-// Z-DON: vblank-locked frame pacing for the uncapped, no-vsync mode (Windows).
+// Z-DON: vblank-locked frame pacing (Windows).
 //
 // Uncapped without vsync, the frame the compositor picks at each refresh started at a different
 // phase every time, so the content step between shown frames jittered by up to a frame (measured:
@@ -12,9 +12,15 @@
 // The frame clock of a frame that woke on time is its grid time, so the shown frames advance by
 // exactly one refresh period.
 //
-// Only without target_fps; on by default, with vsync on too (one frame per refresh, see init()). ZDON_VBLANK_PACING=0
-// turns it off,
+// On by default, with vsync on too (one frame per refresh, see init()). ZDON_VBLANK_PACING=0 turns it off,
 // =<n> allows at most n frames per refresh (unset or =auto: automatic).
+//
+// With target_fps and vsync on, the same grid paces the target when this monitor's refresh gives it evenly:
+// at or above the refresh rate every refresh shows a frame (target / refresh frames run per refresh); at a
+// whole fraction (60 on 120 or 180 Hz) every n-th refresh does. A timer beside the driver's vsync instead
+// drifts against the refresh, so frames show for one refresh too many or too few. Other targets cannot be
+// even on a fixed-rate display: the plain limiter runs them (right for G-Sync / FreeSync, as is
+// ZDON_PACING_TARGET=0, which uses the limiter for every target).
 // ZDON_PACING_LOG=<file> writes a per-frame CSV (frame clock, wake, present end, vblank grid).
 //
 // Tear-free (default; ZDON_PACING_TEARFREE=0 = the old behavior): the design assumed DWM composes the
@@ -27,6 +33,10 @@
 #ifdef _WIN32
 namespace vblank_pacing {
     void init(bool vsync, double target_fps);
+    // the target frame rate changed while running (0 or less: unlimited)
+    void set_target(double target_fps);
+    // the grid paces the target frame rate: the plain limiter must not run as well
+    bool paces_target();
     bool active();
     // the refresh period measured from DWM while pacing is active, else 0
     double refresh_period_ms();
@@ -45,6 +55,10 @@ namespace vblank_pacing {
 #else
 namespace vblank_pacing {
     inline void init(bool, double) {}
+    inline void set_target(double) {}
+    inline bool paces_target() {
+        return false;
+    }
     inline bool active() {
         return false;
     }

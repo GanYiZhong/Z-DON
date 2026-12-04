@@ -1459,6 +1459,7 @@ double input_poll_rate_hz() {
 
 void input_polling_thread() {
     PROFILE_THREAD_NAME("input");
+    zdon_os::raise_thread_priority(); // Z-DON: press times stay exact while other programs load the CPU
     // Z-DON: std::this_thread::sleep_for(500 us) overshoots to the 15.6 ms scheduler tick on
     // Windows, so keys were sampled ~64 times a second; a high-resolution waitable timer keeps
     // the intended ~0.5 ms. YATAIDON_INPUT_SLEEP=plain restores the old sleep (A/B);

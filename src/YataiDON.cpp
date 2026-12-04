@@ -778,6 +778,7 @@ static void run_frame() {
             platform_apply_target_fps(global_data.config->video.target_fps);
         L.target_duration = frame_duration(applied_fps);
         L.next_frame_time = std::chrono::steady_clock::now();
+        vblank_pacing::set_target(applied_fps);
     }
 
     g_frame_ms = vblank_pacing::frame_ms(get_current_ms());
@@ -1175,8 +1176,8 @@ static void run_frame() {
     tex.predecode_tick();      // Z-DON: the next screen's (start_predecode)
 
 #if !defined(__EMSCRIPTEN__) && !defined(YATAIDON_PLATFORM_IOS)
-    vblank_pacing::wait_next(); // no-op unless pacing is on (no target_fps; then target_duration is 0)
-    if (L.target_duration.count() > 0 && !platform_present_paces_frames()) {
+    vblank_pacing::wait_next(); // no-op unless the vblank grid paces (then the limiter below stays out)
+    if (L.target_duration.count() > 0 && !platform_present_paces_frames() && !vblank_pacing::paces_target()) {
         L.next_frame_time += L.target_duration;
         auto now = std::chrono::steady_clock::now();
         if (L.next_frame_time < now) {
@@ -1524,6 +1525,11 @@ static int game_main(int argc, char* argv[]) {
     vblank_pacing::init(global_data.config->video.vsync, target_fps);
     if (vblank_pacing::wants_vsync()) {
         ray::SetWindowState(ray::FLAG_VSYNC_HINT); // the shown frame waits for the refresh: no tear line
+    }
+    // Z-DON: the main thread wakes on time on a busy machine; only while it sleeps between frames (without
+    // pacing or a target it runs flat out, and a raised thread would then hog a core)
+    if ((vblank_pacing::active() || target_fps > 0) && !fixed_step::on() && !zdon_record::active()) {
+        zdon_os::raise_thread_priority();
     }
     populate_screens(L.screens);
 
