@@ -6,7 +6,8 @@
 // phase every time, so the content step between shown frames jittered by up to a frame (measured:
 // std 1.17 ms on a 120 Hz screen). With pacing, frames start on a grid locked to the display's
 // vblank (read from DWM): one frame starts a fixed lead before every vblank (the one that is
-// shown; the lead follows the measured frame time), and before it extra frames about 2 ms apart,
+// shown; the lead is at least 6 ms, or 3/4 of a refresh with set_early_start, and longer when the
+// frames take longer), and before it extra frames about 2 ms apart,
 // as many as are expected to finish in time. Input is still handled at frame times, so fewer
 // frames mean coarser input steps (at 165 Hz with ~2.5 ms frames: about one frame per refresh).
 // The frame clock of a frame that woke on time is its grid time, so the shown frames advance by
@@ -35,6 +36,9 @@ namespace vblank_pacing {
     void init(bool vsync, double target_fps);
     // the target frame rate changed while running (0 or less: unlimited)
     void set_target(double target_fps);
+    // hits are judged and sounded without waiting for a frame (the input thread does both): the shown frame
+    // may start much earlier, which misses fewer refreshes
+    void set_early_start(bool allowed);
     // the grid paces the target frame rate: the plain limiter must not run as well
     bool paces_target();
     bool active();
@@ -56,6 +60,7 @@ namespace vblank_pacing {
 namespace vblank_pacing {
     inline void init(bool, double) {}
     inline void set_target(double) {}
+    inline void set_early_start(bool) {}
     inline bool paces_target() {
         return false;
     }

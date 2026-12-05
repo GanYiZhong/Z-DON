@@ -780,6 +780,8 @@ static void run_frame() {
         L.next_frame_time = std::chrono::steady_clock::now();
         vblank_pacing::set_target(applied_fps);
     }
+    vblank_pacing::set_early_start(global_data.config->general.zdon_press_time_judge &&
+                                   global_data.config->general.zdon_early_hitsound);
 
     g_frame_ms = vblank_pacing::frame_ms(get_current_ms());
     L.fps_counter.update();

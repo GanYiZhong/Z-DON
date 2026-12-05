@@ -55,6 +55,14 @@ namespace vblank_pacing {
             double total_lines = 0.0;
         };
 
+        // The least the shown frame starts before its vblank. A present made later does not always make that
+        // refresh: with the old 2.5-4 ms a picture was missed every 2-3 s on a 120 Hz screen. With hits judged
+        // and sounded on the input thread the frame may start 3/4 of a refresh early (no miss in three runs each
+        // at 60 and 120 Hz, and the best under CPU load); else the main thread's idle time before the vblank
+        // delays both, so no more than kLeadFloorMs then.
+        constexpr double kEarlyLeadOfPeriod = 0.75;
+        constexpr double kLeadFloorMs = 6.0;
+        constexpr double kLeadFloorOfPeriod = 0.72;
         constexpr double kSlotTargetMs = 2.0; // spacing of the extra (input) frames within a refresh
         constexpr double kOnTimeMs = 0.5;     // a wake this close after the grid time takes the grid time
         // The timer wakes late (here 0.03-0.6 ms, p50 0.32: a 0.5 ms tick even for high-resolution timers). A
@@ -73,6 +81,7 @@ namespace vblank_pacing {
             bool swap_waits = false; // the driver's vsync is on
             bool target_grid = true; // ZDON_PACING_TARGET=0: the plain limiter for every target
             bool grid = true;        // the grid paces (false: the main loop's limiter does)
+            bool early = false;      // hits do not wait for the frame (set_early_start)
             int every = 1;           // refreshes per shown frame
             DwmTimingFn dwm_timing = nullptr;
             KmtOpenFn kmt_open = nullptr;
@@ -358,36 +367,35 @@ namespace vblank_pacing {
             return -now_ms;
         }
 
-        // The lead covers the shown frame's work. A frame longer than the cap misses its vblank whatever the lead
-        // (a load, a one-off driver wait of a whole refresh), so it is left out: three of those in 600 frames put
-        // the lead at the cap (13.3 ms at 60 Hz), from where it came down 0.25 ms per window, so after any screen
-        // change the frame was drawn ~11 ms early for the whole song. Only when such frames are common (5%) is
-        // the cap what helps.
-        void update_lead() {
-            if (S.work.size() < 600) {
-                return;
-            }
-            std::vector<double> w = S.work;
-            S.work.clear();
+        // The lead covers the shown frame's work (the extra frames are not presented, so they say nothing about
+        // it): the floor above, or the work's 99.5th percentile + 0.75 ms when that is longer. A frame longer than
+        // the cap misses its vblank whatever the lead (a load, a one-off driver wait of a whole refresh), so it is
+        // left out: three of those in 600 frames put the lead at the cap, from where it came down 0.25 ms per
+        // window. Only when such frames are common (5%) is the cap what helps.
+        void apply_lead() {
             const double cap = S.period_ms * 0.8;
-            const auto slow = std::ranges::partition(w, [cap](double x) { return x + 0.75 <= cap; }).begin();
-            const auto fit = static_cast<size_t>(slow - w.begin());
-            double want = cap;
-            S.work_est = cap - 0.75;
-            if (fit * 20 >= w.size() * 19) {
-                const size_t q = fit * 995 / 1000;
-                std::nth_element(w.begin(), w.begin() + static_cast<std::ptrdiff_t>(q), slow);
-                S.work_est = w[q];
-                want = std::clamp(w[q] + 0.75, 1.0, cap);
+            const double floor =
+                S.early ? S.period_ms * kEarlyLeadOfPeriod : std::min(kLeadFloorMs, S.period_ms * kLeadFloorOfPeriod);
+            S.lead_ms = std::min(std::max(floor, S.work_est + 0.75), cap);
+        }
+
+        void update_lead() {
+            if (S.work.size() >= 600) {
+                std::vector<double> w = S.work;
+                S.work.clear();
+                const double cap = S.period_ms * 0.8;
+                const auto slow = std::ranges::partition(w, [cap](double x) { return x + 0.75 <= cap; }).begin();
+                const auto fit = static_cast<size_t>(slow - w.begin());
+                double est = cap - 0.75;
+                if (fit * 20 >= w.size() * 19) {
+                    const size_t q = fit * 995 / 1000;
+                    std::nth_element(w.begin(), w.begin() + static_cast<std::ptrdiff_t>(q), slow);
+                    est = w[q];
+                }
+                // grow at once, shrink by half the difference (each change shifts the shown frame's phase)
+                S.work_est = est > S.work_est ? est : S.work_est - (S.work_est - est) * 0.5;
             }
-            // grow at once, shrink by half the difference; small changes are ignored (each change shifts the shown
-            // frame's phase)
-            if (want > S.lead_ms + 0.25) {
-                S.lead_ms = want;
-            } else if (want < S.lead_ms - 0.75) {
-                S.lead_ms = std::max(want, S.lead_ms - std::max(0.25, (S.lead_ms - want) * 0.5));
-            }
-            S.lead_ms = std::min(S.lead_ms, cap); // (a window moved to a faster monitor)
+            apply_lead();
         }
 
         void update_spin(double late_ms) {
@@ -470,6 +478,10 @@ namespace vblank_pacing {
         S.work.clear();
     }
 
+    void set_early_start(bool allowed) {
+        S.early = allowed;
+    }
+
     bool paces_target() {
         return S.active && S.grid && S.target_fps > 0.0;
     }
@@ -514,8 +526,10 @@ namespace vblank_pacing {
         }
         const double now = get_current_ms();
         if (S.log) {
-            std::println(S.log, "f,{:.4f},{:.4f},{:.4f},{:.4f},{}", S.last_frame_ms, S.wake_ms, now, S.scheduled_ms,
-                         present_this_frame() ? 1 : 0);
+            // the last two: when the frame was ready to present (-1: not presented) and the vblank it was meant for;
+            // ready after that vblank, the previous picture stayed one refresh longer (a skip on screen)
+            std::println(S.log, "f,{:.4f},{:.4f},{:.4f},{:.4f},{},{:.4f},{:.4f}", S.last_frame_ms, S.wake_ms, now,
+                         S.scheduled_ms, present_this_frame() ? 1 : 0, S.work_end_ms, S.shown_vblank_ms);
         }
         if (now - S.last_query_ms > 500.0) {
             query_grid(now);
@@ -530,7 +544,9 @@ namespace vblank_pacing {
         // (it would push the lead up to the whole period)
         const double work_end = (S.work_end_ms > S.last_frame_ms && S.work_end_ms <= now) ? S.work_end_ms : now;
         S.work_end_ms = -1.0;
-        S.work.push_back(work_end - S.last_frame_ms);
+        if (S.cur_shown) {
+            S.work.push_back(work_end - S.last_frame_ms);
+        }
         update_lead();
         const double target = next_slot(now);
         if (target < 0.0) {
