@@ -641,6 +641,9 @@ void Chara3D::load_part(const fs::path& model_path, const fs::path& anim_path, b
     part_blend_indices.push_back(std::move(blend_indices));
     part_twosided_indices.push_back(std::move(twosided_indices));
     part_face_material_index.push_back(face_material_index);
+    part_face_texture.push_back(face_material_index != -1
+                                    ? model.materials[face_material_index].maps[material_map::DIFFUSE].texture
+                                    : Texture{});
     part_anims.push_back(anims);
     part_anim_count.push_back(anim_count);
     part_pool_key.push_back(std::move(key));
@@ -870,6 +873,11 @@ Chara3D::~Chara3D() {
     for (auto& tex : face_textures) {
         unload_texture(tex);
     }
+    for (auto& tex : part_face_texture) {
+        if (tex.width > 1) { // not raylib's shared 1x1 default
+            unload_texture(tex);
+        }
+    }
     if (puchi_tex.id != 0) {
         unload_texture(puchi_tex);
         unload_texture(puchi_silhouette);
@@ -917,6 +925,12 @@ void Chara3D::set_texture(fs::path& texture_path, int part_index, int material_i
         unload_texture(old);
     }
     Texture tex = load_texture_mipmapped(texture_path.string().c_str(), texture_filter::BILINEAR);
+    if (is_face_material) {
+        if (part_face_texture[part_index].width > 1) {
+            unload_texture(part_face_texture[part_index]);
+        }
+        part_face_texture[part_index] = tex;
+    }
     int map_type = material_map::DIFFUSE;
     set_material_texture(&parts[part_index].materials[material_index], map_type, tex);
     render_dirty = true;
@@ -1165,7 +1179,7 @@ void Chara3D::set_anim(AnimIndex idx) {
             base == static_cast<int>(AnimIndex::DON_BALLOON_NOBEAT) || base == static_cast<int>(AnimIndex::DON_MISS6) ||
             base == static_cast<int>(AnimIndex::DON_KUSU1P_NOBEAT) ||
             base == static_cast<int>(AnimIndex::DON_KUSU2P_NOBEAT) ||
-            base == static_cast<int>(AnimIndex::DON_FUKKATU_FACE01) ||
+            base == static_cast<int>(AnimIndex::DON_FUKKATU_FACE01) || base == static_cast<int>(AnimIndex::DON_MISS) ||
             (get_anim_name(i).contains("loop") && !is_kusu_pump(base))) {
             is_looping = true;
         } else {
@@ -1297,9 +1311,14 @@ void Chara3D::update(double current_ms) {
                 ms_per_beat *= 4;
             } else if (base == static_cast<int>(AnimIndex::DON_NORM_LOOP)) {
                 ms_per_beat *= 2;
-            } else if (base == static_cast<int>(AnimIndex::DON_SABI) ||
-                       base == static_cast<int>(AnimIndex::DON_SABI_START)) {
+            } else if (base == static_cast<int>(AnimIndex::DON_SABI)) {
                 ms_per_beat *= 8;
+            }
+            if (base == static_cast<int>(AnimIndex::DON_ENTRY_LOOP)) {
+                ms_per_beat /= 1.20;
+            }
+            if (base == static_cast<int>(AnimIndex::DON_SELECT_LOOP)) {
+                ms_per_beat /= 1.20;
             }
             if (base == static_cast<int>(AnimIndex::DON_BALLOON_LOOP)) {
                 ms_per_beat /= 2;
@@ -1696,4 +1715,8 @@ std::unique_ptr<Chara3D> make_chara_from_player_data(const PlayerData* pd, bool 
         chara->set_paint(pd->chara_paint_index);
     }
     return chara;
+}
+
+AnimIndex Chara3D::get_animindex() {
+    return anim_index;
 }

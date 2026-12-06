@@ -1,5 +1,7 @@
 #include "result.h"
 
+#include <algorithm>
+
 #include "../libs/density.h"
 #include "../libs/file/script.h"
 #include "../libs/input/input.h"
@@ -49,7 +51,8 @@ void ResultScreen::on_screen_start() {
     } else {
         background.emplace(global_data.player_num, tex.screen_width);
     }
-    player_1.emplace(global_data.player_num, false, false);
+    players.clear();
+    players.emplace_back(global_data.player_num, false, false);
 }
 
 Screens ResultScreen::on_screen_end(Screens next_screen) {
@@ -61,12 +64,23 @@ Screens ResultScreen::on_screen_end(Screens next_screen) {
     if (next_screen != Screens::RETRY_GAME && next_screen != Screens::WAIWAI_RETRY_GAME) {
         reset_session();
     }
-    player_1.reset(); // Z-DON: its Don's model goes back to the part pool for the next screen
+    players.clear(); // Z-DON: their Dons' models go back to the part pool for the next screen
     return Screen::on_screen_end(next_screen);
 }
 
 double ResultScreen::reveal_end_ms() {
-    return player_1.has_value() ? player_1->reveal_end_ms() : 0.0;
+    double end_ms = 0.0;
+    for (auto& player : players) {
+        const double player_end_ms = player.reveal_end_ms();
+
+        if (player_end_ms == 0.0) {
+            return 0.0;
+        }
+
+        end_ms = std::max(end_ms, player_end_ms);
+    }
+
+    return end_ms;
 }
 
 bool ResultScreen::run_failed() const {
@@ -222,9 +236,7 @@ std::optional<Screens> ResultScreen::update() {
     if (fade_in.has_value()) {
         fade_in->update(current_time);
     }
-    if (player_1.has_value()) {
-        player_1->update(current_time, fade_in.has_value() && fade_in->is_finished(), skipped_time > 0);
-    }
+    update_players(current_time);
 
     update_input_and_timeout(current_time);
 
@@ -504,6 +516,21 @@ void ResultScreen::zdon_draw_hist() const {
     }
 }
 
+void ResultScreen::update_players(double current_ms) {
+    const bool fade_finished = fade_in && fade_in->is_finished();
+    const bool skipped = skipped_time > 0;
+
+    for (auto& player : players) {
+        player.update(current_ms, fade_finished, skipped);
+    }
+}
+
+void ResultScreen::draw_players() {
+    for (auto& player : players) {
+        player.draw();
+    }
+}
+
 void ResultScreen::draw_overlay() {
     if (zdon_freeze_to_game_over() && !exiting()) {
         density::request_freeze();
@@ -525,8 +552,8 @@ void ResultScreen::draw_overlay() {
 }
 
 void ResultScreen::draw_song_info() {
-    if (player_1.has_value()) {
-        player_1->draw_song_info(song_title, song_subtitle, song_number);
+    if (!players.empty()) {
+        players.front().draw_song_info(song_title, song_subtitle, song_number);
     }
 }
 
@@ -541,8 +568,6 @@ void ResultScreen::draw() {
         draw_texture_pro(loading_graphic.value(), src, dst, {0, 0}, 0, Color::WHITE);
     }
     draw_song_info();
-    if (player_1.has_value()) {
-        player_1->draw();
-    }
+    draw_players();
     draw_overlay();
 }

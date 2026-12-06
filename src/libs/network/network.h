@@ -50,6 +50,7 @@ struct RemoteDan {
 struct RankingEntry {
     std::string username;
     int score = 0;
+    int crown = 0;
 };
 
 struct RemoteUser {
@@ -266,6 +267,7 @@ public:
     bool tournament_offline() const { return !online && tournament; }
 
     std::vector<std::string> active_campaigns() const;
+    const std::string& news() const { return news_; }
 
     std::string register_user(const std::string& username, const std::string& idm = "");
     std::string map_to_json(const InputLog& log);
@@ -294,9 +296,10 @@ public:
     // One GET /user for the whole profile. Blocking; safe to call from a worker thread
     std::optional<RemoteUser> fetch_user(const std::string& access_code);
 
-    void check_for_client_update();
+    void check_for_client_update(); // Z-DON: the Android APK from the Z-DON server's update channel
 
-    // Non-blocking probe: sends a heartbeat now; is_online() updates when it lands
+    bool probe_online();
+    // Non-blocking probe_online: sends a heartbeat now; is_online() updates when it lands
     void start_probe();
     bool probing() const { return probing_; }
     void update_costume(const std::string& access_code, int head_index, int body_index, int cos_index, bool is_costume);
@@ -421,6 +424,7 @@ private:
     bool outdated_notified = false;
     bool tournament = false;
     std::vector<std::string> campaigns;
+    std::string news_;
     std::optional<GachaResult> gacha_result;
     bool probing_ = false;
     KinotakeTally kinotake_tally_;
@@ -492,8 +496,9 @@ private:
     std::optional<std::vector<PopularSong>> new_song_list;
     void start_leaderboard_fetch(const std::string& hash);
 
-    std::future<bool> pending_desktop_update;
 #if defined(__ANDROID__)
+    // Z-DON: the APK update from the Z-DON server's channel (check_for_client_update); upstream's own release
+    // updater lives in updater.cpp and is not run
     std::optional<cpr::AsyncResponse> pending_update_checksum;
     std::optional<cpr::AsyncResponse> pending_update_apk;
     std::string pending_update_expected_sha256;

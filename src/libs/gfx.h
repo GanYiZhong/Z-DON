@@ -26,6 +26,7 @@ namespace window_flag {
     inline constexpr unsigned RESIZABLE = 0x00000004;
     inline constexpr unsigned VSYNC = 0x00000040;
     inline constexpr unsigned ALWAYS_RUN = 0x00000100;
+    inline constexpr unsigned HIGHDPI = 0x00002000;
 } // namespace window_flag
 
 namespace texture_filter {
@@ -125,6 +126,7 @@ void end_second_screen();
 Texture load_texture(const char* path);
 Texture load_texture_from_image(Image image, bool mipmaps = false);
 void unload_texture(Texture tex);
+int live_texture_count(); // -1 where the backend cannot tell
 void set_texture_filter(Texture tex, int filter);
 void set_texture_wrap(Texture tex, int wrap);
 Texture load_texture_mipmapped(const char* path, int filter = texture_filter::TRILINEAR);

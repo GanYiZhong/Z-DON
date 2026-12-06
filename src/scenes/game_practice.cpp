@@ -81,16 +81,16 @@ void PracticeGameScreen::on_screen_start() {
     global_data.zdon_loop = {}; // Z-DON: no section loop carried over from the last practice
     init_practice_textures();
     menu.init_textures();
-    pause_don_anim = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(67, true));
-    pause_kat_anim = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(67, true));
-    resume_don_anim = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(67, true));
-    skip_l_kat_anim = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(67, true));
-    skip_r_kat_anim = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(67, true));
-    menu_don_anim = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(67, true));
-    speed_l_kat_anim = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(67, true));
-    speed_r_kat_anim = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(67, true));
-    mark_action_anim = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(67, true));
-    mark_finish_anim = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(67, true));
+    pause_don_anim = tex.require_animation<TextureResizeAnimation>(67, true);
+    pause_kat_anim = tex.require_animation<TextureResizeAnimation>(67, true);
+    resume_don_anim = tex.require_animation<TextureResizeAnimation>(67, true);
+    skip_l_kat_anim = tex.require_animation<TextureResizeAnimation>(67, true);
+    skip_r_kat_anim = tex.require_animation<TextureResizeAnimation>(67, true);
+    menu_don_anim = tex.require_animation<TextureResizeAnimation>(67, true);
+    speed_l_kat_anim = tex.require_animation<TextureResizeAnimation>(67, true);
+    speed_r_kat_anim = tex.require_animation<TextureResizeAnimation>(67, true);
+    mark_action_anim = tex.require_animation<TextureResizeAnimation>(67, true);
+    mark_finish_anim = tex.require_animation<TextureResizeAnimation>(67, true);
     PracticeTimer::begin_session(get_frame_ms());
     hide_cursor();                // Hide cursor when entering practice mode
     set_touch_drum_enabled(true); // Enable touch drum (input + drawing) when entering practice mode
@@ -602,8 +602,9 @@ static Rect get_practice_button_rect(TextureObject* tex_obj, int index, float sc
     // Convert from virtual coordinates to screen coordinates
     int screen_x = virtual_to_screen_x(x);
     int screen_y = virtual_to_screen_y(y);
-    const float screen_scale = std::min(static_cast<float>(get_screen_width()) / tex.screen_width,
-                                        static_cast<float>(get_screen_height()) / tex.screen_height);
+    const auto width_scale = static_cast<float>(get_render_width()) / tex.screen_width;
+    const auto height_scale = static_cast<float>(get_render_height()) / tex.screen_height;
+    const auto screen_scale = std::min(width_scale, height_scale);
     int screen_w = static_cast<int>(w * screen_scale);
     int screen_h = static_cast<int>(h * screen_scale);
 

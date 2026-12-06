@@ -77,8 +77,12 @@ std::optional<int> ValueDropdown::pick(Vec2 world) const {
     return row;
 }
 
-void ValueDropdown::scroll_by(float dy) {
-    scroll = std::clamp(scroll - dy, 0.0f, max_scroll());
+bool ValueDropdown::scroll_by(float dy) {
+    if (open) {
+        scroll = std::clamp(scroll - dy, 0.0f, max_scroll());
+    }
+
+    return open;
 }
 
 void ValueDropdown::reveal(int index) {
@@ -123,6 +127,37 @@ static std::vector<std::string> list_labels(const List& list) {
         out.push_back(label);
     }
     return out;
+}
+
+struct ChoiceTap {
+    OptionTap action;
+    std::optional<int> row;
+};
+
+template<class List>
+static ChoiceTap tap_choices(ValueDropdown& dropdown, const List& choices, int current, const TextureObject* button,
+                             Vec2 world, bool& highlighted) {
+    if (dropdown.open) {
+        const auto row = dropdown.pick(world);
+        dropdown.open = false;
+        highlighted = false;
+        return {OptionTap::Handled, row};
+    }
+
+    if (!texture_hit(button, 2, world)) {
+        return {OptionTap::None, std::nullopt};
+    }
+
+    if (choices.empty()) {
+        return {OptionTap::Select, std::nullopt};
+    }
+
+    dropdown.show(list_labels(choices), current,
+                  {static_cast<float>(button->x[2]), static_cast<float>(button->y[2]),
+                   static_cast<float>(button->x2[2]), static_cast<float>(button->y2[2])});
+
+    highlighted = true;
+    return {OptionTap::Handled, std::nullopt};
 }
 
 BaseOptionBox::BaseOptionBox(const std::string& name, const std::string& description, const std::string& path)
@@ -582,45 +617,30 @@ void BoolOptionBox::draw() {
     draw_centered(*on_text, 1);
 }
 
-static std::string int_display(int v) {
-    return std::to_string(v);
-}
-
 IntOptionBox::IntOptionBox(const std::string& name, const std::string& description, const std::string& path,
                            const std::map<std::string, std::string>& values)
-    : BaseOptionBox(name, description, path), value(config_ref.get_int()), value_text(nullptr),
-      flicker_fade(make_flicker()) {
-    if (!values.empty()) {
-        for (auto& [k, v] : values) {
-            try {
-                value_list.emplace_back(std::stoi(k), v);
-            } catch (const std::exception&) {
-                continue;
-            }
-        }
-
-        std::ranges::sort(value_list, [](const auto& a, const auto& b) { return a.first < b.first; });
-
-        if (!value_list.empty()) {
-            bool matched = false;
-            for (int i = 0; i < std::ssize(value_list); i++) {
-                if (value_list[i].first == value) {
-                    value_index = i;
-                    matched = true;
-                    break;
-                }
-            }
-            if (!matched) {
-                value_index = 0;
-                value = value_list[0].first;
-            }
+    : BaseOptionBox(name, description, path), value(config_ref.get_int()), flicker_fade(make_flicker()) {
+    for (const auto& [key, label] : values) {
+        try {
+            value_list.emplace_back(std::stoi(key), label);
+        } catch (const std::exception&) {
+            continue;
         }
     }
+
+    std::ranges::sort(value_list, {}, [](const auto& choice) { return choice.first; });
+
+    if (!value_list.empty()) {
+        const auto choice = std::ranges::find(value_list, value, [](const auto& entry) { return entry.first; });
+        value_index = choice == value_list.end() ? 0 : static_cast<int>(choice - value_list.begin());
+        value = value_list[value_index].first;
+    }
+
     rebuild_text();
 }
 
 void IntOptionBox::rebuild_text() {
-    std::string label = value_list.empty() ? int_display(value) : value_list[value_index].second;
+    std::string label = value_list.empty() ? std::to_string(value) : value_list[value_index].second;
     value_text = std::make_unique<OutlinedText>(label, option_font_size(), Color::WHITE, Color::BLACK, false, 4, -4);
 }
 
@@ -629,30 +649,19 @@ void IntOptionBox::confirm() {
 }
 
 OptionTap IntOptionBox::tap(Vec2 world) {
-    if (dropdown.open) {
-        if (const auto row = dropdown.pick(world)) {
-            value_index = *row;
-            value = value_list[value_index].first;
-            rebuild_text();
-            confirm();
-        }
-        dropdown.open = false;
-        is_highlighted = false;
-        return OptionTap::Handled;
+    const auto result = tap_choices(dropdown, value_list, value_index, t_button_on, world, is_highlighted);
+    if (result.row) {
+        value_index = *result.row;
+        value = value_list[value_index].first;
+        rebuild_text();
+        confirm();
     }
-    if (value_list.empty() || !texture_hit(t_button_on, 2, world)) {
-        return BaseOptionBox::tap(world);
-    }
-    dropdown.show(list_labels(value_list), value_index, button_rect(2));
-    is_highlighted = true;
-    return OptionTap::Handled;
+
+    return result.action;
 }
 
 bool IntOptionBox::scroll(float dy) {
-    if (dropdown.open) {
-        dropdown.scroll_by(dy);
-    }
-    return dropdown.open;
+    return dropdown.scroll_by(dy);
 }
 
 void IntOptionBox::draw_overlay() {
@@ -706,25 +715,14 @@ void IntOptionBox::draw() {
 
 StrOptionBox::StrOptionBox(const std::string& name, const std::string& description, const std::string& path,
                            const std::map<std::string, std::string>& values)
-    : BaseOptionBox(name, description, path), value(config_ref.get_str()), input_string(value), value_text(nullptr),
-      flicker_fade(make_flicker()) {
-    if (!values.empty()) {
-        for (auto& [k, v] : values) {
-            value_list.emplace_back(k, v);
-        }
-        bool matched = false;
-        for (int i = 0; i < std::ssize(value_list); i++) {
-            if (value_list[i].first == value) {
-                value_index = i;
-                matched = true;
-                break;
-            }
-        }
-        if (!matched) {
-            value_index = 0;
-            value = value_list[0].first;
-        }
+    : BaseOptionBox(name, description, path), value(config_ref.get_str()), input_string(value),
+      flicker_fade(make_flicker()), value_list(values.begin(), values.end()) {
+    if (!value_list.empty()) {
+        const auto choice = std::ranges::find(value_list, value, [](const auto& entry) { return entry.first; });
+        value_index = choice == value_list.end() ? 0 : static_cast<int>(choice - value_list.begin());
+        value = value_list[value_index].first;
     }
+
     rebuild_text();
 }
 
@@ -742,30 +740,19 @@ bool StrOptionBox::needs_text_input() const {
 }
 
 OptionTap StrOptionBox::tap(Vec2 world) {
-    if (dropdown.open) {
-        if (const auto row = dropdown.pick(world)) {
-            value_index = *row;
-            value = value_list[value_index].first;
-            rebuild_text();
-            confirm();
-        }
-        dropdown.open = false;
-        is_highlighted = false;
-        return OptionTap::Handled;
+    const auto result = tap_choices(dropdown, value_list, value_index, t_button_on, world, is_highlighted);
+    if (result.row) {
+        value_index = *result.row;
+        value = value_list[value_index].first;
+        rebuild_text();
+        confirm();
     }
-    if (value_list.empty() || !texture_hit(t_button_on, 2, world)) {
-        return BaseOptionBox::tap(world);
-    }
-    dropdown.show(list_labels(value_list), value_index, button_rect(2));
-    is_highlighted = true;
-    return OptionTap::Handled;
+
+    return result.action;
 }
 
 bool StrOptionBox::scroll(float dy) {
-    if (dropdown.open) {
-        dropdown.scroll_by(dy);
-    }
-    return dropdown.open;
+    return dropdown.scroll_by(dy);
 }
 
 void StrOptionBox::draw_overlay() {
@@ -828,8 +815,7 @@ void StrOptionBox::move_right() {
 void StrOptionBox::draw() {
     draw_base();
     if (is_highlighted && value_list.empty()) {
-        ime_ui_set_field({static_cast<float>(t_button_on->x[2]), static_cast<float>(t_button_on->y[2]),
-                          static_cast<float>(t_button_on->x2[2]), static_cast<float>(t_button_on->y2[2])});
+        ime_ui_set_field(button_rect(2));
     }
 
     draw_value_box(*value_text, *flicker_fade);
@@ -983,10 +969,7 @@ OptionTap AccountOptionBox::tap(Vec2 world) {
 }
 
 bool AccountOptionBox::scroll(float dy) {
-    if (dropdown.open) {
-        dropdown.scroll_by(dy);
-    }
-    return dropdown.open;
+    return dropdown.scroll_by(dy);
 }
 
 void AccountOptionBox::update(double current_time) {

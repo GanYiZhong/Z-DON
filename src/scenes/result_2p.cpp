@@ -14,8 +14,9 @@ void Result2PScreen::on_screen_start() {
     }
     background.emplace(PlayerNum::TWO_PLAYER, tex.screen_width);
     fade_in.emplace(PlayerNum::TWO_PLAYER);
-    player_1.emplace(PlayerNum::P1, true, false);
-    player_2.emplace(PlayerNum::P2, true, true);
+    players.clear();
+    players.emplace_back(PlayerNum::P1, true, false);
+    players.emplace_back(PlayerNum::P2, true, true);
     // Z-DON AI battle: this song joins the credit's (the play-all summary)
     if (global_data.zdon_ai.active && global_data.zdon_ai.finished) {
         const auto& b = global_data.zdon_ai;
@@ -62,15 +63,6 @@ void Result2PScreen::on_screen_start() {
     }
 }
 
-double Result2PScreen::reveal_end_ms() {
-    double a = player_1.has_value() ? player_1->reveal_end_ms() : 0.0;
-    double b = player_2.has_value() ? player_2->reveal_end_ms() : 0.0;
-    if (a == 0 || b == 0) {
-        return 0.0;
-    }
-    return std::max(a, b);
-}
-
 std::optional<Screens> Result2PScreen::update() {
     Screen::update();
     double current_time = get_current_ms();
@@ -106,12 +98,7 @@ std::optional<Screens> Result2PScreen::update() {
             skipped_time = current_time;
         }
     }
-    if (player_1.has_value()) {
-        player_1->update(current_time, fade_in.has_value() && fade_in->is_finished(), skipped_time > 0);
-    }
-    if (player_2.has_value()) {
-        player_2->update(current_time, fade_in.has_value() && fade_in->is_finished(), skipped_time > 0);
-    }
+    update_players(current_time);
 
     update_input_and_timeout(current_time);
 
@@ -155,12 +142,7 @@ void Result2PScreen::draw() {
         background->draw();
     }
     draw_song_info();
-    if (player_1.has_value()) {
-        player_1->draw();
-    }
-    if (player_2.has_value()) {
-        player_2->draw();
-    }
+    draw_players();
     draw_online_result();
     draw_overlay();
 }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <deque>
+
 #include "../libs/gfx/text.h"
 #include "../libs/screen.h"
 #include "../objects/game/song_info.h"
@@ -37,7 +39,7 @@ protected:
     static constexpr double kFastInputDelayMs = 250.0;
     static constexpr double kAutoNextSceneMs = 3600 * kFrameMs;
     double skip_enabled_ms = 0;
-    std::optional<ResultPlayer> player_1;
+    std::deque<ResultPlayer> players;
     std::optional<FadeIn> fade_in;
 
     virtual void handle_input(double current_ms);
@@ -52,6 +54,8 @@ protected:
     virtual double reveal_end_ms();
     void update_input_and_timeout(double current_ms);
 
+    void update_players(double current_ms);
+    void draw_players();
     void draw_overlay();
     void draw_unsaved_note() const; // Z-DON
     bool zdon_hist_open[3] = {};

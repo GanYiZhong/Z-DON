@@ -1,7 +1,9 @@
 #pragma once
 
+#include <optional>
 #include <variant>
 
+#include "../../libs/file/config_fields.h"
 #include "../../libs/file/scores.h"
 #include "../../libs/global_data.h"
 
@@ -97,93 +99,37 @@ inline ConfigRef get_config_ref(const std::string& path) {
     if (!c) {
         throw std::runtime_error("Config not initialized");
     }
-    // general
-    if (path == "general/fps_counter") {
-        return &c->general.fps_counter;
-    }
-    if (path == "general/audio_offset") {
-        return &c->general.audio_offset;
-    }
-    if (path == "general/visual_offset") {
-        return &c->general.visual_offset;
-    }
+    // Z-DON: the language is the settings' own choice ("auto" too, applied when the settings close)
     if (path == "general/language") {
-        return &c->general.zdon_language_choice; // Z-DON: "auto" too, applied when the settings close
+        return &c->general.zdon_language_choice;
     }
-    if (path == "general/song_timer") {
-        return &c->general.song_timer;
+
+    std::optional<ConfigRef> ordinary;
+    const auto slash = path.find('/');
+    const std::string_view section = std::string_view(path).substr(0, slash);
+    const std::string_view key =
+        slash == std::string::npos ? std::string_view{} : std::string_view(path).substr(slash + 1);
+
+    visit_config_fields(*c, [&](std::string_view name, std::string_view field, auto& value, bool setting) {
+        if (setting && section == name && key == field) {
+            ordinary.emplace(&value);
+        }
+    });
+
+    if (ordinary) {
+        return *ordinary;
     }
-    if (path == "general/judge_counter") {
-        return &c->general.judge_counter;
-    }
-    if (path == "general/show_timing_offset") {
-        return &c->general.show_timing_offset;
-    }
-    if (path == "general/zdon_hit_timing") {
-        return &c->general.zdon_hit_timing;
-    }
-    if (path == "general/zdon_song_progress") {
-        return &c->general.zdon_song_progress;
-    }
-    if (path == "general/zdon_hit_timing_show") {
-        return &c->general.zdon_hit_timing_show;
-    }
-    if (path == "general/zdon_sort_filter") {
-        return &c->general.zdon_sort_filter;
-    }
-    if (path == "general/zdon_practice_loop") {
-        return &c->general.zdon_practice_loop;
-    }
-    if (path == "general/zdon_ai_level") {
-        return &c->general.zdon_ai_level;
-    }
-    if (path == "general/practice_mode_bar_delay") {
-        return &c->general.practice_mode_bar_delay;
-    }
-    if (path == "general/log_level") {
-        return &c->general.log_level;
-    }
-    if (path == "general/score_method") {
-        return &c->general.score_method;
-    }
-    if (path == "general/display_bpm") {
-        return &c->general.display_bpm;
-    }
-    if (path == "general/touch_input") {
-        return &c->general.touch_input;
-    }
-    if (path == "general/touch_drum_size") {
-        return &c->general.touch_drum_size;
-    }
-    // limits
-    if (path == "limits/timer_frozen") {
-        return &c->limits.timer_frozen;
-    }
-    if (path == "limits/song_limit") {
-        return &c->limits.song_limit;
-    }
-    if (path == "limits/practice_time_limit") {
-        return &c->limits.practice_time_limit;
-    }
+
     // paths
     if (path == "paths/skin") {
         return &c->paths.skin;
     }
     // network
-    if (path == "network/online_play") {
-        return &c->network.online_play;
-    }
     if (path == "network/access_code_1") {
         return &c->network.access_code_1;
     }
     if (path == "network/access_code_2") {
         return &c->network.access_code_2;
-    }
-    if (path == "network/sync_scores") {
-        return &c->network.sync_scores;
-    }
-    if (path == "network/guest_mode") {
-        return &c->network.guest_mode;
     }
     // nameplate_1p → player 1 data cache
     if (path.starts_with("nameplate_") && !_scores_manager_ptr) {
@@ -307,82 +253,9 @@ inline ConfigRef get_config_ref(const std::string& path) {
     if (path == "midi/notes") {
         return &c->midi.notes;
     }
-    // Z-DON: the 3D view (settings' 3D box)
-    if (path == "general/zdon_lane3d") {
-        return &c->general.zdon_lane3d;
-    }
-    if (path == "general/zdon_remember_difficulty") {
-        return &c->general.zdon_remember_difficulty;
-    }
-    if (path == "general/zdon_practice_metronome") {
-        return &c->general.zdon_practice_metronome;
-    }
-    if (path == "general/zdon_hist_auto_open") {
-        return &c->general.zdon_hist_auto_open;
-    }
-    if (path == "general/zdon_target_score") {
-        return &c->general.zdon_target_score;
-    }
-    if (path == "general/zdon_ka_mark") {
-        return &c->general.zdon_ka_mark;
-    }
-    if (path == "general/zdon_new_best_chip") {
-        return &c->general.zdon_new_best_chip;
-    }
-    if (path == "general/zdon_hit_error_bar") {
-        return &c->general.zdon_hit_error_bar;
-    }
-    if (path == "general/zdon_lane3d_preset") {
-        return &c->general.zdon_lane3d_preset;
-    }
     // Z-DON: USIO (settings' USIO box)
     if (path == "usio/enabled") {
         return &c->usio.enabled;
-    }
-    // audio
-    if (path == "audio/device_type") {
-        return &c->audio.device_type;
-    }
-    if (path == "audio/device") {
-        return &c->audio.device;
-    }
-    if (path == "audio/sample_rate") {
-        return &c->audio.sample_rate;
-    }
-    if (path == "audio/buffer_size") {
-        return &c->audio.buffer_size;
-    }
-    // volume
-    if (path == "volume/sound") {
-        return &c->volume.sound;
-    }
-    if (path == "volume/music") {
-        return &c->volume.music;
-    }
-    if (path == "volume/voice") {
-        return &c->volume.voice;
-    }
-    if (path == "volume/hitsound") {
-        return &c->volume.hitsound;
-    }
-    if (path == "volume/attract_mode") {
-        return &c->volume.attract_mode;
-    }
-    // video
-    if (path == "video/fullscreen") {
-        return &c->video.fullscreen;
-    }
-    if (path == "video/borderless") {
-        return &c->video.borderless;
-    }
-    if (path == "video/target_fps") {
-        return &c->video.target_fps;
-    }
-    if (path == "video/vsync") {
-        return &c->video.vsync;
-    }
-    if (path == "video/renderer") {
-        return &c->video.renderer;
     }
 
     throw std::runtime_error("Unknown config path: " + path);

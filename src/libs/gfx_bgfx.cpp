@@ -1536,6 +1536,10 @@ void unload_texture(Texture tex) {
     }
 }
 
+int live_texture_count() {
+    return bgfx::getStats()->numTextures;
+}
+
 bool is_texture_valid(Texture tex) {
     return texture_slot(tex.id) != nullptr;
 }

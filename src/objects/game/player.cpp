@@ -16,6 +16,7 @@
 #include "../../libs/gfx/text.h"
 #include "../../libs/input/early_hit.h"
 #include "../../libs/input/input.h"
+#include "objects/global/chara_3d.h"
 #include "zdon_ai.h"
 #include "zdon_lane3d.h"
 
@@ -224,7 +225,11 @@ AnimIndex Player::rest_anim() const {
 void Player::on_miss() {
     miss_streak++;
     if (!is_gogo_time && miss_streak <= MISS_STREAK_TINT) {
-        chara->set_anim(miss_streak == MISS_STREAK_TINT ? AnimIndex::DON_MISS6 : AnimIndex::DON_MISS_NORMAL);
+        if (miss_streak == MISS_STREAK_TINT) {
+            chara->set_anim(AnimIndex::DON_MISS6);
+        } else if ((miss_streak > 0) && (chara->get_animindex() != AnimIndex::DON_MISS_NORMAL)) {
+            chara->set_anim(AnimIndex::DON_MISS);
+        }
     }
 }
 
@@ -242,14 +247,14 @@ void Player::spawn_ending_anim(Background* background) {
     bool is_clear = active->get_is_clear();
     const char* kind;
     if (!is_clear) {
-        ending_anim = EndingAnimation("FailAnimation", "fail_animation", is_2p);
+        ending_anim.emplace("FailAnimation", "fail_animation", is_2p);
         kind = "fail";
     } else if (bad_count == 0) {
-        ending_anim = EndingAnimation("FCAnimation", "fc_animation", is_2p, ok_count == 0);
+        ending_anim.emplace("FCAnimation", "fc_animation", is_2p, ok_count == 0, kusudama_partner != nullptr);
         kind = (ok_count == 0) ? "donderful" : "full_combo";
         chara->set_anim(AnimIndex::DON_FULL_COMBO);
     } else {
-        ending_anim = EndingAnimation("ClearAnimation", "clear_animation", is_2p);
+        ending_anim.emplace("ClearAnimation", "clear_animation", is_2p);
         kind = "clear";
     }
     if (ending_background && ending_background->wants_handle_ending()) {
@@ -522,9 +527,9 @@ void Player::evaluate_branch(double current_ms) {
                 branch_e.pop_front();
                 if (branch_indicator.has_value() and branch_indicator->difficulty != BranchDifficulty::EXPERT) {
                     if (branch_indicator->difficulty == BranchDifficulty::MASTER) {
-                        branch_indicator->level_down(BranchDifficulty::EXPERT);
+                        branch_indicator->change_level(BranchDifficulty::EXPERT, BranchIndicator::Direction::DOWN);
                     } else {
-                        branch_indicator->level_up(BranchDifficulty::EXPERT);
+                        branch_indicator->change_level(BranchDifficulty::EXPERT, BranchIndicator::Direction::UP);
                     }
                 }
             }
@@ -539,7 +544,7 @@ void Player::evaluate_branch(double current_ms) {
                 merge_branch_section(branch_m.front(), current_ms);
                 branch_m.pop_front();
                 if (branch_indicator.has_value() and branch_indicator->difficulty != BranchDifficulty::MASTER) {
-                    branch_indicator->level_up(BranchDifficulty::MASTER);
+                    branch_indicator->change_level(BranchDifficulty::MASTER, BranchIndicator::Direction::UP);
                 }
             }
             if (!branch_n.empty()) {
@@ -553,7 +558,7 @@ void Player::evaluate_branch(double current_ms) {
                 merge_branch_section(branch_n.front(), current_ms);
                 branch_n.erase(branch_n.begin());
                 if (branch_indicator.has_value() and branch_indicator->difficulty != BranchDifficulty::NORMAL) {
-                    branch_indicator->level_down(BranchDifficulty::NORMAL);
+                    branch_indicator->change_level(BranchDifficulty::NORMAL, BranchIndicator::Direction::DOWN);
                 }
             }
             if (!branch_m.empty()) {
@@ -854,7 +859,7 @@ void Player::draw(double ms_from_start, float x, float y) {
         }
     }
     if (target_layer || notes_layer) { // the notes in NOTES, their captions in TARGET (draw_notes)
-        int scissor_x = virtual_to_screen_x(lane_cover_tex_id->scissor_right());
+        int scissor_x = get_scissor_x();
         int win_w = get_render_width();
         begin_scissor_mode(scissor_x, 0, win_w - scissor_x, get_render_height());
         draw_notes(ms_from_start, y);
@@ -924,7 +929,7 @@ void Player::draw_practice(double ms_from_start, float x, float y, bool draw_not
     }
 
     if (draw_notes_on && (draws(Layer::TARGET) || draws(Layer::NOTES))) {
-        int scissor_x = virtual_to_screen_x(lane_cover_tex_id->scissor_right());
+        int scissor_x = get_scissor_x();
         int win_w = get_render_width();
         begin_scissor_mode(scissor_x, 0, win_w - scissor_x, get_render_height());
         draw_notes(ms_from_start, y);
@@ -1321,15 +1326,18 @@ void Player::handle_gogotime(double ms_from_start, const TimelineObject& timelin
     if (is_gogo_time) {
         gogo_time = GogoTime();
         fireworks = Fireworks();
-        chara->set_anim(AnimIndex::DON_SABI);
-        chara->set_anim(AnimIndex::DON_SABI_START);
+        if (chara->get_animindex() != AnimIndex::DON_BALLOON_FAILURE ||
+            chara->get_animindex() != AnimIndex::DON_BALLOON_SUCCESS) {
+            chara->set_anim(AnimIndex::DON_SABI);
+            chara->set_anim(AnimIndex::DON_SABI_START);
+        }
     } else {
         gogo_time.reset();
         if (0 < miss_streak && miss_streak < MISS_STREAK_TINT) {
             chara->set_anim(AnimIndex::DON_MISS);
         } else if (0 < miss_streak) {
             chara->set_anim(AnimIndex::DON_MISS6);
-        } else {
+        } else if (chara->get_animindex() != AnimIndex::DON_MISS_NORMAL) {
             chara->set_anim(rest_anim());
         }
     }
@@ -1634,6 +1642,7 @@ void Player::play_note_manager(double current_ms, std::optional<Background>& bac
         } else if (note.type == NoteType::BALLOON_HEAD || note.type == NoteType::KUSUDAMA) {
             if (!is_balloon) { // should not set animation DON_BALLOON_NOBEAT here
                 balloon_idle = true;
+                balloon_popped = false;
             }
             is_balloon = true;
         } else if (note.type == NoteType::TAIL) {
@@ -1723,7 +1732,12 @@ void Player::note_manager(double current_ms, std::optional<Background>& backgrou
 }
 
 void Player::note_correct(const Note& note, double current_ms) {
-    miss_streak = 0;
+    // upstream 2026-12-01 (3D Don animations on misses): rest unless a combo / miss / gogo-start animation is on, and
+    // the combo one only when this hit ends a miss streak; miss_streak is cleared at the end
+    if (chara->get_animindex() != AnimIndex::DON_COMBO && chara->get_animindex() != AnimIndex::DON_MISS_NORMAL &&
+        chara->get_animindex() != AnimIndex::DON_SABI_START) {
+        chara->set_anim(rest_anim());
+    }
     if (!don_notes.empty() && don_notes[0] == note) {
         don_notes.pop_front();
     } else if (!kat_notes.empty() && kat_notes[0] == note) {
@@ -1738,7 +1752,7 @@ void Player::note_correct(const Note& note, double current_ms) {
 
     if (note.type < NoteType::BALLOON_HEAD) {
         combo++;
-        if (combo % 10 == 0 && !is_gogo_time) {
+        if ((miss_streak > 0 && combo % 10 == 0) && !is_gogo_time) {
             chara->set_anim(AnimIndex::DON_COMBO);
         }
         if (combo % 100 == 0) {
@@ -1768,6 +1782,7 @@ void Player::note_correct(const Note& note, double current_ms) {
     if (it != draw_note_buffer.end() && *it == note) {
         draw_note_buffer.erase(it);
     }
+    miss_streak = 0;
 }
 
 void Player::check_drumroll(double current_ms, DrumType drum_type, std::optional<Background>& background) {
@@ -2125,6 +2140,9 @@ void Player::balloon_counter_manager(double current_ms) {
                 score_counter.add_popup(5000);
             }
             balloon_counter.reset();
+        }
+        if (!balloon_popped && balloon_counter.has_value() && balloon_counter->has_popped()) {
+            balloon_popped = true;
             chara->set_anim(rest_anim());
             chara->set_anim(AnimIndex::DON_BALLOON_SUCCESS);
         }
@@ -2191,7 +2209,7 @@ void Player::allow_papamama() {
     auto it = courses.find(difficulty);
     if (it != courses.end() && it->second.papamama) {
         input_player = PlayerNum::ALL;
-        papamama_popup.emplace();
+        papamama_popup.emplace("Papamama", "papamama");
     }
 }
 

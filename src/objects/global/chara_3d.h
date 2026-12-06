@@ -216,6 +216,8 @@ private:
     void spin_rotors(double current_ms);
 
     std::vector<Texture> face_textures;
+    // per part: the face material's own texture, which face_textures frames overwrite
+    std::vector<Texture> part_face_texture;
     std::vector<std::vector<int>> anim_faces;
     void apply_anim_face();
     int current_face_index = -1;
@@ -348,6 +350,8 @@ public:
     void update(double current_ms);
 
     void draw(float x, float y, float scale_mul = 1.0f);
+
+    AnimIndex get_animindex();
 };
 
 // Unloads the model parts kept for the next Don (skin change, shutdown: needs the GL context).

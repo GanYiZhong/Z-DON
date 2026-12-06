@@ -262,7 +262,7 @@ namespace zdon_os {
         clear();
 #if defined(_WIN32)
         // FILE_SHARE_DELETE: the file can still be renamed while mapped (the skin updater moves it aside to
-        // put a new version in place: skin_updater.cpp write_atomically)
+        // put a new version in place: updater.cpp, the install step of Updater::update)
         HANDLE f = CreateFileW(path.wstring().c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (f != INVALID_HANDLE_VALUE) {

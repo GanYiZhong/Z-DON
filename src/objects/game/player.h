@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "../../libs/file/scripted_animation.h"
 #include "../../libs/gfx/text.h"
 #include "../../libs/index_map.h"
 #include "../../libs/network/network.h"
@@ -20,7 +21,6 @@
 #include "combo_announce.h"
 #include "drum_hit_effect.h"
 #include "drumroll_counter.h"
-#include "ending_animation.h"
 #include "fireworks.h"
 #include "gauge.h"
 #include "gauge_hit_effect.h"
@@ -30,7 +30,6 @@
 #include "kusudama_counter.h"
 #include "lane_hit_effect.h"
 #include "note_arc.h"
-#include "papamama.h"
 #include "score_counter.h"
 
 namespace JudgePos {
@@ -323,6 +322,7 @@ private:
     void on_miss();
     Side autoplay_hit_side{Side::LEFT};
     int last_subdivision{-1};
+    bool balloon_popped = false;
 
     std::deque<Note> don_notes;
     std::deque<Note> kat_notes;
@@ -438,9 +438,9 @@ private:
     std::vector<std::optional<std::pair<float, float>>> note_positions;
     std::optional<double> audio_end_ms;
     std::optional<ComboAnnounce> combo_announce;
-    std::optional<PapamamaPopup> papamama_popup;
+    std::optional<ScriptedAnimation> papamama_popup;
     std::optional<BranchIndicator> branch_indicator;
-    std::optional<EndingAnimation> ending_anim;
+    std::optional<ScriptedAnimation> ending_anim;
 
     void get_load_time(Note& note);
 

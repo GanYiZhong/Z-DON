@@ -48,12 +48,12 @@ ResultPlayer::ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p)
     const bool ai_plate = global_data.zdon_ai.active && player_num == PlayerNum::P2; // Z-DON AI battle
     nameplate = Nameplate(pd ? pd->username : "", pd ? pd->title : "", ai_plate ? PlayerNum::AI : player_num,
                           pd ? pd->dan : -1, pd ? pd->gold : false, pd ? pd->rainbow : false, pd ? pd->title_bg : 0);
-    update_list = {{"good", sd.result_data.good},
+    update_list = {{"score", sd.result_data.score},
+                   {"good", sd.result_data.good},
                    {"ok", sd.result_data.ok},
                    {"bad", sd.result_data.bad},
                    {"total_drumroll", sd.result_data.total_drumroll},
-                   {"max_combo", sd.result_data.max_combo},
-                   {"score", sd.result_data.score}};
+                   {"max_combo", sd.result_data.max_combo}};
     score_animator = ScoreAnimator(std::get<1>(update_list[0]));
 
     CrownType crown_type;

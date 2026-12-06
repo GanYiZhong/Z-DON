@@ -12,7 +12,7 @@
 #include "../libs/global_data.h"
 #include "../libs/input/input.h"
 #include "../libs/network/online_songs.h"
-#include "../libs/network/skin_updater.h"
+#include "../libs/network/updater.h"
 #include "../libs/network/zdon_update.h"
 
 namespace {
@@ -238,7 +238,7 @@ void OnboardingScreen::begin_download() {
         error = "Select at least one skin";
         return;
     }
-    if (!SkinUpdater::available()) {
+    if (!Updater::available()) {
         for (int i = 0; i < skin_total(); ++i) {
             if (selected[i] && !installed[i]) {
                 error = "Install selected skins in " + fs::absolute("Skins").string() + " first";
@@ -350,7 +350,7 @@ std::optional<Screens> OnboardingScreen::update() {
             if (skin_updater.in_progress()) {
                 return std::nullopt;
             }
-            std::vector<SkinUpdater::Request> requests;
+            std::vector<Updater::Request> requests;
             for (int i = 0; i < skin_total(); i++) {
                 if (selected[i] && !installed[i]) {
                     requests.push_back({skins()[i].name, skins()[i].url, skins()[i].branch});
@@ -360,7 +360,7 @@ std::optional<Screens> OnboardingScreen::update() {
             download_started = true;
             return std::nullopt;
         }
-        const SkinUpdater::Status st = skin_updater.snapshot();
+        const Updater::Status st = skin_updater.snapshot();
         if (st.running) {
             return std::nullopt;
         }
@@ -435,7 +435,7 @@ void OnboardingScreen::draw() {
     draw_line("Welcome to YataiDON", 50 * s, static_cast<int>(52 * s), Color::WHITE);
 
     if (downloading) {
-        const SkinUpdater::Status st = skin_updater.snapshot();
+        const Updater::Status st = skin_updater.snapshot();
         if (!download_started) {
             draw_line("Waiting for the skin updater...", 300 * s, static_cast<int>(34 * s), Color::LIGHTGRAY);
         } else {

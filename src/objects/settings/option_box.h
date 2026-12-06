@@ -40,7 +40,7 @@ public:
     void show(const std::vector<std::string>& texts, int current, Rect button);
     // Row under the point, or nullopt outside the list.
     std::optional<int> pick(Vec2 world) const;
-    void scroll_by(float dy);
+    bool scroll_by(float dy);
     void reveal(int index);
     void draw(int current) const;
 };

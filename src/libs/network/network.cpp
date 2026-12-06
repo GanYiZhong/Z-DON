@@ -29,13 +29,6 @@
 #include "android_ca.h"
 #include "zdon_update.h"
 
-#if defined(NETWORK_ENABLED) && defined(__ANDROID__)
-#include <jni.h>
-#include <vector>
-
-#include "../gfx/sdl_compat.h"
-#endif
-
 #ifdef GetObject
 #undef GetObject
 #endif
@@ -174,29 +167,6 @@ namespace {
 
 #if defined(__ANDROID__)
 #define NETWORK_CA_OPT , android_ca()
-
-    void install_apk(const std::string& path) {
-        JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
-        jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
-        if (!env || !activity) {
-            spdlog::error("Update: could not get JNI env/activity");
-            return;
-        }
-        jclass clazz = env->GetObjectClass(activity);
-        jmethodID mid = env->GetMethodID(clazz, "installApk", "(Ljava/lang/String;)V");
-        if (!mid) {
-            spdlog::error("Update: YataiDONActivity.installApk(String) not found");
-            env->ExceptionClear();
-            env->DeleteLocalRef(clazz);
-            env->DeleteLocalRef(activity);
-            return;
-        }
-        jstring jpath = env->NewStringUTF(path.c_str());
-        env->CallVoidMethod(activity, mid, jpath);
-        env->DeleteLocalRef(jpath);
-        env->DeleteLocalRef(clazz);
-        env->DeleteLocalRef(activity);
-    }
 #else
 #define NETWORK_CA_OPT
 #endif
@@ -504,6 +474,10 @@ std::optional<RemoteUser> NetworkClient::fetch_user(const std::string& access_co
 }
 
 #if defined(__ANDROID__)
+#include <jni.h>
+
+#include "../gfx/sdl_compat.h"
+
 namespace {
     // Z-DON: the APK comes from the Z-DON server's update/android channel (server/zdon_server.py publish-github),
     // not upstream's release (a different signing key: it would never install over this one). The build's own
@@ -519,6 +493,31 @@ namespace {
     constexpr char kUpdateMarkerPath[] = "update_apk.sha256";
     constexpr char kUpdateApkPath[] = "/sdcard/YataiDON/update.apk";
     constexpr char kUpdateApkTmpPath[] = "/sdcard/YataiDON/update.apk.part";
+
+    // hands the APK to the system installer (upstream moved its own copy into updater.cpp with its release updater,
+    // which Z-DON does not run)
+    void install_apk(const std::string& path) {
+        JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+        jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+        if (!env || !activity) {
+            spdlog::error("Update: could not get JNI env/activity");
+            return;
+        }
+        jclass clazz = env->GetObjectClass(activity);
+        jmethodID mid = env->GetMethodID(clazz, "installApk", "(Ljava/lang/String;)V");
+        if (!mid) {
+            spdlog::error("Update: YataiDONActivity.installApk(String) not found");
+            env->ExceptionClear();
+            env->DeleteLocalRef(clazz);
+            env->DeleteLocalRef(activity);
+            return;
+        }
+        jstring jpath = env->NewStringUTF(path.c_str());
+        env->CallVoidMethod(activity, mid, jpath);
+        env->DeleteLocalRef(jpath);
+        env->DeleteLocalRef(clazz);
+        env->DeleteLocalRef(activity);
+    }
 
     std::optional<std::string> sha256_of_file(const fs::path& path) {
         std::ifstream in(path, std::ios::binary);
@@ -1644,6 +1643,7 @@ void NetworkClient::update(double current_ms) {
             spdlog::warn("Network: server unreachable (HTTP {}), skipping profile sync", response.status_code);
         }
         probing_ = false;
+        news_.clear();
         if (online != was_online) {
             spdlog::info("hiroba heartbeat: {}", online ? "online" : "offline");
         }
@@ -1667,6 +1667,9 @@ void NetworkClient::update(double current_ms) {
                         campaigns.emplace_back(campaign.GetString());
                     }
                 }
+            }
+            if (!doc.HasParseError() && doc.IsObject() && doc.HasMember("news") && doc["news"].IsString()) {
+                news_ = doc["news"].GetString();
             }
             kinotake_leader_ = -1;
             if (!doc.HasParseError() && doc.IsObject() && doc.HasMember("kinotake") && doc["kinotake"].IsObject()) {
@@ -2048,7 +2051,8 @@ void NetworkClient::update(double current_ms) {
                 for (const auto& row : doc["ranking"].GetArray()) {
                     if (row.IsObject() && row.HasMember("username") && row["username"].IsString() &&
                         row.HasMember("score") && row["score"].IsInt()) {
-                        entries.push_back({row["username"].GetString(), row["score"].GetInt()});
+                        const int crown = row.HasMember("crown") && row["crown"].IsInt() ? row["crown"].GetInt() : 0;
+                        entries.push_back({row["username"].GetString(), row["score"].GetInt(), crown});
                     }
                 }
             }
@@ -2193,6 +2197,24 @@ void NetworkClient::shutdown() {
         pending_update_apk.reset();
     }
 #endif
+    if (pending_replay_fetch.has_value()) {
+        pending_replay_fetch->wait();
+        pending_replay_fetch.reset();
+    }
+    if (pending_leaderboard.has_value()) {
+        pending_leaderboard->wait();
+        pending_leaderboard.reset();
+    }
+    if (pending_popular.has_value()) {
+        pending_popular->wait();
+        pending_popular.reset();
+    }
+    for (auto* pending : {&pending_top_players, &pending_new_songs}) {
+        if (pending->has_value()) {
+            (*pending)->wait();
+            pending->reset();
+        }
+    }
     if (pending_score_submit.has_value()) {
         cpr::Response response = pending_score_submit->get();
         pending_score_submit.reset();
@@ -2232,7 +2254,6 @@ bool NetworkClient::fetch_costume(const std::string&, int&, int&, int&, bool&) {
 std::optional<RemoteUser> NetworkClient::fetch_user(const std::string&) {
     return std::nullopt;
 }
-void NetworkClient::check_for_client_update() {}
 void NetworkClient::update_costume(const std::string&, int, int, int, bool) {}
 std::vector<RemoteScore> NetworkClient::fetch_scores(const std::string&) {
     return {};

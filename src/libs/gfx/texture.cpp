@@ -819,6 +819,7 @@ bool TextureWrapper::read_screen_animations(const std::string& screen_name, Docu
 void TextureWrapper::load_animations(const std::string& screen_name) {
     PROFILE_SCOPE();
     PROFILE_ZONE_TEXT(screen_name);
+    animations_screen = screen_name;
     Document anim_config;
     if (read_screen_animations(screen_name, anim_config)) {
         AnimationParser parser;

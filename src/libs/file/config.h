@@ -20,7 +20,7 @@ struct GeneralConfig {
     bool fps_counter = false;
     int audio_offset = 0;
     int visual_offset = 0;
-    std::string language;
+    std::string language = "en";
     // Z-DON: the language follows the system's (detect_system_language) on every start; `language` keeps
     // what it resolved to, so upstream builds still read a language they know
     bool zdon_language_auto = false;
@@ -43,14 +43,15 @@ struct GeneralConfig {
     bool zdon_coin_mode = false;
     int zdon_coin_credits = 0;
     int zdon_ai_wins = 0; // Z-DON AI battle: matches won so far
-    std::string log_level;
-    int practice_mode_bar_delay = 0;
-    std::string score_method;
+    std::string log_level = "info";
+    int practice_mode_bar_delay = 1;
+    std::string score_method = "shinuchi";
     bool display_bpm = false;
     int webcam_number = -1;
     bool touch_input = false;
     float touch_drum_size = 1.0f;
     bool skin_updater = true;
+    bool auto_update = true;
     bool fast_transitions = false;
     bool pause_menu = true;             // Z-DON: Escape / Space open a pause menu during a song (false: Escape leaves)
     bool zdon_early_hitsound = false;   // Z-DON: the input thread plays the hit sound (libs/input/early_hit.h)
@@ -71,15 +72,15 @@ struct GeneralConfig {
 };
 
 struct LimitsConfig {
-    bool timer_frozen = false;
+    bool timer_frozen = true;
     int song_limit = 0;
-    int practice_time_limit = 0; // seconds, 0 = unlimited
+    int practice_time_limit = 120; // seconds, 0 = unlimited
 };
 
 struct CardReaderConfig {
     std::string backend = "serial";
     std::string device;
-    bool enabled = true;
+    bool enabled = false;
     std::string port = "/dev/ttyUSB0";
     int baudrate = 38400;
 };
@@ -89,7 +90,7 @@ struct NetworkConfig {
     std::string access_code_2;
     bool online_play = false;
     bool sync_scores = false;
-    bool auto_login = false;
+    bool auto_login = true;
     bool guest_mode = false; // seats joined without a card play as guests: nothing is saved
     // Z-DON: a self-hosted server (server/zdon_server.py); empty = the compiled-in one, if any
     std::string zdon_server_url;
@@ -155,7 +156,7 @@ struct AudioConfig {
     int device_type = 0;
     std::string device; // Output device name (empty = system default)
     int sample_rate = 44100;
-    int buffer_size = 512;
+    int buffer_size = 128;
     std::vector<int> asio_channel;
     bool operator==(const AudioConfig&) const = default;
 };
@@ -163,7 +164,7 @@ struct AudioConfig {
 struct VolumeConfig {
     float global = 1.0f;
     float sound = 1.0f;
-    float music = 1.0f;
+    float music = 0.8f;
     float voice = 1.0f;
     float hitsound = 1.0f;
     float attract_mode = 1.0f;
@@ -173,8 +174,8 @@ struct VolumeConfig {
 struct VideoConfig {
     bool fullscreen = false;
     bool borderless = false;
-    int target_fps = 60;
-    bool vsync = true;
+    int target_fps = -1;
+    bool vsync = false;
     std::string renderer = "auto";
     bool zdon_texture_compression = true; // Z-DON: skin textures as BC7 (texture_bc7.h)
     // Z-DON (Windows, raylib): borderless is a window one pixel taller than the monitor, which keeps DWM composing

@@ -29,7 +29,7 @@
 #include "libs/input/zdon_usio.h"
 #include "libs/math/animation.h"
 #include "libs/network/network.h"
-#include "libs/network/skin_updater.h"
+#include "libs/network/updater.h"
 #include "libs/network/zdon_update.h"
 #include "libs/parsers/song_parser.h"
 #include "libs/profiler.h"
@@ -137,7 +137,7 @@ static inline void zdon_spin_pause() {
 }
 
 static void draw_skin_update_status() {
-    const SkinUpdater::Status st = skin_updater.snapshot();
+    const Updater::Status st = skin_updater.snapshot();
     if (!st.running) {
         return;
     }
@@ -186,7 +186,7 @@ static void draw_zdon_update_notice(Screens screen) {
 
 static void notify_skin_update_finished() {
     static bool was_running = false;
-    const SkinUpdater::Status st = skin_updater.snapshot();
+    const Updater::Status st = skin_updater.snapshot();
     if (was_running && !st.running && st.any_updated && st.failed.empty()) {
         notify("Skin updates installed");
     }
@@ -1067,7 +1067,8 @@ static void run_frame() {
     }
 
     if (next_screen.has_value()) {
-        spdlog::info("Screen changed from {} to {}", L.current_screen, next_screen.value());
+        spdlog::info("Screen changed from {} to {} ({} textures)", L.current_screen, next_screen.value(),
+                     live_texture_count());
         clear_input_buffers();
         if (tex.get_skin_config(SC::SCREEN_FADE_MS) && screen_fade_applies(L.current_screen, next_screen.value()) &&
             !density::freeze_handoff_active()) {
@@ -1503,6 +1504,8 @@ static int game_main(int argc, char* argv[]) {
 #ifdef PLATFORM_ANDROID
     network.check_for_client_update();
 #endif
+    // Z-DON updates the game from its own server (zdon_update::start_check below), never from upstream's release:
+    // game_updater.start_game() is not started here.
     // YATAIDON_FIXED_STEP_MS: no skin update (a network job whose progress text shows on screen)
     if (global_data.config->general.skin_updater && !fixed_step::on()) {
         skin_updater.start();
@@ -1610,6 +1613,7 @@ static int game_main(int argc, char* argv[]) {
     network.shutdown();
     skin_updater.shutdown();
     zdon_update::shutdown();
+    game_updater.shutdown();
     shutdown_sdl_joysticks();
     delete g_loop;
     g_loop = nullptr;

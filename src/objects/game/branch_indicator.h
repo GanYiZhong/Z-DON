@@ -8,6 +8,12 @@
 #include "../enums.h"
 
 class BranchIndicator {
+public:
+    enum class Direction {
+        DOWN,
+        UP
+    };
+
 private:
     BranchDifficulty diff_2{BranchDifficulty::NORMAL};
     MoveAnimation* diff_down;
@@ -15,10 +21,9 @@ private:
     FadeAnimation* diff_fade;
     FadeAnimation* level_fade;
     TextureResizeAnimation* level_scale;
-    int direction{1};
+    Direction direction{Direction::UP};
     TextureObject* t_expert_bg = nullptr;
     TextureObject* t_master_bg = nullptr;
-    void change_level(BranchDifficulty difficulty, int new_direction);
     TextureObject* t_level_up = nullptr;
     TextureObject* t_level_down = nullptr;
     TextureObject* t_diff[3] = {}; // indexed by BranchDifficulty
@@ -33,7 +38,6 @@ public:
     BranchIndicator();
 
     void update(double current_ms);
-    void level_up(BranchDifficulty difficulty);
-    void level_down(BranchDifficulty difficulty);
+    void change_level(BranchDifficulty difficulty, Direction direction);
     void draw(float y);
 };

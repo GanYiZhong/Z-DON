@@ -1,6 +1,6 @@
 # Z-DON roadmap
 
-狀態：2026-11-30。上游同步到 `56d28a25`。所有項目都用確定性證據驗證（見「驗證工具」），數字是當時這台機器量的。
+狀態：2026-12-07。上游同步到 `da3b849a`。所有項目都用確定性證據驗證（見「驗證工具」），數字是當時這台機器量的。
 
 ## 2026-12-05 跳幀：送出的那一幀提早開始
 
@@ -43,6 +43,23 @@
 ## 2026-11-30 排行榜共用一條連線
 
 選曲停在一首歌上抓 `/song_ranking`（一次一個難度，依序抓）每次都開新連線，TCP＋TLS 交握要重做。現在排行榜用同一個 `cpr::Session`。同樣的 cpr 呼叫打 zdon.taiko.ac：每次開新連線 620–990 ms → 第二次起 336–379 ms；閒置超過 libcurl 的 118 s 會重新連線、不出錯。遊戲接本機假伺服器：改前 3 個請求用 3 條連線，改後 1 條，榜單照常顯示。目前只有 PyTaikoGreen 的選曲畫面顯示這個榜。
+
+## 合併上游 da3b849a（2026-12-07：設定欄位表、Updater、ScriptedAnimation、結算玩家集合、iOS 原生解析度）
+
+- 上游 34 個 commit：Lauri Niskanen 的重構系列（設定讀寫與設定畫面查詢共用一張欄位表、Lua 動畫包裝合併成 `ScriptedAnimation`、`tex.require_animation<T>()`、結算畫面玩家集合、分歧指示器 `change_level(difficulty, Direction)`、段位評分共用統計、選項畫面共用選項互動、進入選單資料化）、SkinUpdater 改成 `Updater`（也能更新遊戲本體，`auto_update`）、iOS 原生解析度／120 Hz／HiDPI 滑鼠縮放、3D 咚動畫修正（未命中循環、風船、連擊；進入／選曲循環快 1.2 倍）、結算「出現順序」修正、新聞跑馬燈、獎勵商店化妝、排行榜皇冠，刪掉 `update.ps1/.bat/.sh`（Z-DON 用自己的 `zdon_update.*`，不受影響）。
+- Z-DON 的對應：
+  - **設定**：Z-DON 的欄位放新檔 `src/libs/file/zdon_config_fields.h`（`visit_zdon_config_fields`），由上游 `config_fields.h` 結尾呼叫，所以讀、存、設定畫面的路徑查詢都一起走；欄位後的旗標同上游（true＝設定畫面可用路徑取得）。`general/language`（設定畫面存 `zdon_language_choice`，含 "auto"）、MIDI 裝置／音符、USIO 開關、按鍵、路徑仍在 `config.cpp`／`config_ref.h` 直接處理。載入後 clamp（目標分數、3D 預設、投幣、AI 等級）和「`online_play` 預設隨內建伺服器」留在 `get_config`。**新增 Z-DON 設定欄位只改 `zdon_config_fields.h`**，不要動上游那張表。平台預設（iOS vsync、觸控、Android 緩衝）改由上游的 `platform_config_defaults` 管。
+  - **Updater**：`skin_updater.*` → `updater.*`（git 認得是改名）。Z-DON 的 `.zdon-old` 先改名再換檔、壓縮檔優先安裝、32 條連線、Z-DON 伺服器的 skin 清單都套回；`game_updater` 物件在，但 `start_game()` 不啟動（遊戲本體由 `zdon_update` 更新）。Android 從 Z-DON 伺服器頻道更新 APK 的程式（`install_apk`）留在 `network.cpp`。
+  - **動畫**：`ScriptedAnimation` 取代上游的 clear/fail/fc 動畫、papamama 和 Z-DON 的 `EndingAnimation`（Z-DON 的刪掉）；Z-DON 的 `TextureWrapper` 多存 `animations_screen`（`require_animation` 的錯誤訊息用）。
+  - **結算**：`ResultScreen::players`（`std::deque`）＋`update_players()`／`draw_players()`；Z-DON 的 2P 結算（AI、線上對戰）和平分數板、上線結果那行照舊，`Result2PScreen::draw` 在歌名和兩塊板子之間畫勝負。
+  - 沒採用：上游 JudgeCore（Player 維持 Z-DON 版，上游 `note_correct` 的小改動手動搬了）、上游 `SongBox` 預備雜湊參數。
+- 驗證（隱藏、靜音、獨立副本；固定步長 5 ms；合併前的 exe 對合併後的 exe，RGB 逐位元組）：
+  - 逐像素相同：title、遊玩（Nijiiro 9 張中 8 張、PyTaikoGreen 9 張）、暫停、設定（兩種按鍵順序，含改值，三個 skin）、段位選擇、1P 結算（Nijiiro 全部；PyTaikoGreen 只有 27000–29000 幀的數字出現順序不同＝上游「Fix appearing order」，之後相同）。
+  - 差異只在 3D 咚那一塊：選曲、進入、練習選擇、練習 900 ms、遊玩最後一幀＝上游改了進入／選曲循環速度與 3D 動畫。
+  - AI 對戰：同一個舊 exe 同一個 `ZDON_AI_SEED` 跑兩次也不一樣（`zdon_ai_condition()` 與配音挑選用沒有種子的 `static std::mt19937`，所以每次的「狀態」不同），沒辦法逐像素比。挑兩邊抽到同一個狀態的組合：遊玩畫面只差上方 3D 角色那一塊，2P 結算（VS 面板）畫面相同。
+  - 設定存檔：舊／新 exe 對同一份 config.toml 存出來的內容相同，新版只多一行 `auto_update = true`。
+  - clang-tidy（專案 `.clang-tidy` 全部檢查）在這次合併改到的行上 0 個警告；clang-format 23.1.3。
+- **沒驗證**：Linux／macOS／iOS／Android 沒在本機編譯（交給 GitHub CI）；`auto_update`（上游遊戲自更新）在 Z-DON 不會執行；段位遊玩、2P 對戰、AI 對戰結算的數字沒做逐像素比對。
 
 ## 合併上游 56d28a25（2026-11-30：版本 1.1.1、名字登錄流程、大咔收起資料夾、多難度排行、重構）
 

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <map>
 #include <memory>
 #include <optional>
@@ -216,6 +217,7 @@ inline std::vector<DrawLogEntry> debug_draw_log_prev;
 class TextureWrapper {
 private:
     std::unordered_map<int, std::unique_ptr<BaseAnimation>> animations;
+    std::string animations_screen; // the screen `animations` were loaded for (named in require_animation's error)
     std::vector<std::unique_ptr<BaseAnimation>> copied_animations;
     std::unordered_map<std::string, std::unordered_map<int, std::unique_ptr<BaseAnimation>>> screen_animations;
     fs::path graphics_path;
@@ -357,6 +359,16 @@ public:
     bool has_animation(const int id) const { return animations.contains(id); }
     BaseAnimation* get_animation(const int id, bool is_copy = false);
     BaseAnimation* get_animation(const int id, const std::string& screen_name);
+
+    template<class T>
+    T* require_animation(int id, bool is_copy = false) {
+        auto* animation = dynamic_cast<T*>(get_animation(id, is_copy));
+        if (!animation) {
+            throw std::runtime_error(
+                std::format("Animation {} in screen {} has an unexpected type", id, animations_screen));
+        }
+        return animation;
+    }
 
     // density > 1: a texture of this skin with density (texture_density); default_size_scale (< 0: scale) scales the
     // default x2 / y2 (the texture's own size)

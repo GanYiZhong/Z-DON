@@ -1288,6 +1288,7 @@ void ScriptManager::register_lua_bindings() {
         }
         return out;
     });
+    network_tbl.set_function("news", [] -> std::string { return network.news(); });
     lua["network"] = network_tbl;
 
     register_zdon_lua_bindings(tex);
