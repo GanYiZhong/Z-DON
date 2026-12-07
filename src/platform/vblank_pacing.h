@@ -11,7 +11,8 @@
 // as many as are expected to finish in time. Input is still handled at frame times, so fewer
 // frames mean coarser input steps (at 165 Hz with ~2.5 ms frames: about one frame per refresh).
 // The frame clock of a frame that woke on time is its grid time, so the shown frames advance by
-// exactly one refresh period.
+// exactly one refresh period. The lead is also how late the picture is against that clock, so the
+// notes are drawn that much ahead (display_lead_ms).
 //
 // On by default, with vsync on too (one frame per refresh, see init()). ZDON_VBLANK_PACING=0 turns it off,
 // =<n> allows at most n frames per refresh (unset or =auto: automatic).
@@ -46,6 +47,9 @@ namespace vblank_pacing {
     double refresh_period_ms();
     // the frame clock for a frame that starts at `now_ms` (get_current_ms timebase)
     double frame_ms(double now_ms);
+    // how long after this frame's clock its picture reaches the screen: the time to the refresh it is presented
+    // for, 0 unless the grid presents only the shown frames. For drawing what moves; never for judging or sound.
+    double display_lead_ms();
     // after present: sleeps until the next frame's grid time
     void wait_next();
     // tear-free mode: whether the frame now running is the one shown at the coming refresh (true when
@@ -72,6 +76,9 @@ namespace vblank_pacing {
     }
     inline double frame_ms(double now_ms) {
         return now_ms;
+    }
+    inline double display_lead_ms() {
+        return 0.0;
     }
     inline void wait_next() {}
     inline bool present_this_frame() {

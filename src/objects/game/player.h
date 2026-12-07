@@ -504,8 +504,11 @@ private:
 protected:
     virtual void spawn_hit_effects(DrumType drum_type, Side side);
     virtual void handle_input(double ms_from_start, double current_ms, std::optional<Background>& background);
+    // Z-DON: true while the notes do not move (practice stopped on a bar)
+    virtual bool zdon_notes_still() const { return false; }
 
 private:
+    double zdon_note_draw_offset() const; // Z-DON: what the notes are drawn ahead of the chart's time
     void draw_bar(double current_ms, float y, const Note& bar);
 
     void draw_drumroll(double current_ms, float y, const Note& head, int current_eighth, bool moji_pass);

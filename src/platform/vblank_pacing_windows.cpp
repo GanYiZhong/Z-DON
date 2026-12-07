@@ -104,10 +104,11 @@ namespace vblank_pacing {
             double shown_vblank_ms = 0.0; // the vblank whose shown frame was scheduled last
             double wake_ms = 0.0;
             double last_frame_ms = 0.0;
-            bool tear_free = true;     // ZDON_PACING_TEARFREE=0: present every frame, without vsync
-            bool next_shown = true;    // the frame wait_next scheduled is the refresh's shown frame
-            bool cur_shown = true;     // ... for the frame now running
-            double work_end_ms = -1.0; // before_present() of the frame now ending
+            double display_lead_ms = 0.0; // of the last shown frame (see display_lead_ms())
+            bool tear_free = true;        // ZDON_PACING_TEARFREE=0: present every frame, without vsync
+            bool next_shown = true;       // the frame wait_next scheduled is the refresh's shown frame
+            bool cur_shown = true;        // ... for the frame now running
+            double work_end_ms = -1.0;    // before_present() of the frame now ending
             FILE* log = nullptr;
         } S;
 
@@ -517,7 +518,17 @@ namespace vblank_pacing {
             t = S.scheduled_ms;
         }
         S.last_frame_ms = t;
+        if (!S.active || !S.grid || !S.tear_free) {
+            S.display_lead_ms = 0.0;
+        } else if (const double left = S.shown_vblank_ms - t; S.cur_shown && left > 0.0 && left <= S.period_ms) {
+            // an extra frame is not presented: it keeps the shown frame's value, so what is drawn never steps back
+            S.display_lead_ms = left;
+        }
         return t;
+    }
+
+    double display_lead_ms() {
+        return S.display_lead_ms;
     }
 
     void wait_next() {
@@ -526,10 +537,12 @@ namespace vblank_pacing {
         }
         const double now = get_current_ms();
         if (S.log) {
-            // the last two: when the frame was ready to present (-1: not presented) and the vblank it was meant for;
-            // ready after that vblank, the previous picture stayed one refresh longer (a skip on screen)
-            std::println(S.log, "f,{:.4f},{:.4f},{:.4f},{:.4f},{},{:.4f},{:.4f}", S.last_frame_ms, S.wake_ms, now,
-                         S.scheduled_ms, present_this_frame() ? 1 : 0, S.work_end_ms, S.shown_vblank_ms);
+            // the last three: when the frame was ready to present (-1: not presented), the vblank it was meant for
+            // (ready after it, the previous picture stayed one refresh longer: a skip on screen) and how far ahead
+            // of the frame clock it was drawn
+            std::println(S.log, "f,{:.4f},{:.4f},{:.4f},{:.4f},{},{:.4f},{:.4f},{:.4f}", S.last_frame_ms, S.wake_ms,
+                         now, S.scheduled_ms, present_this_frame() ? 1 : 0, S.work_end_ms, S.shown_vblank_ms,
+                         S.display_lead_ms);
         }
         if (now - S.last_query_ms > 500.0) {
             query_grid(now);

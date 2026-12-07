@@ -57,6 +57,8 @@ public:
         judge_counter = JudgeCounter();
     }
 
+    bool zdon_notes_still() const override { return paused; }
+
     void handle_input(double ms_from_start, double current_ms, std::optional<Background>& background) override {
         if (paused) {
             return;

@@ -16,6 +16,7 @@
 #include "../../libs/gfx/text.h"
 #include "../../libs/input/early_hit.h"
 #include "../../libs/input/input.h"
+#include "../../platform/vblank_pacing.h"
 #include "objects/global/chara_3d.h"
 #include "zdon_ai.h"
 #include "zdon_lane3d.h"
@@ -1672,8 +1673,14 @@ void Player::play_note_manager(double current_ms, std::optional<Background>& bac
     }
 }
 
+double Player::zdon_note_draw_offset() const {
+    // visual_offset, plus how late this frame's picture reaches the screen (not for notes standing still: they
+    // are shown where they are whenever the picture arrives)
+    return visual_offset + (zdon_notes_still() ? 0.0 : vblank_pacing::display_lead_ms());
+}
+
 void Player::draw_note_manager(double current_ms) {
-    current_ms += visual_offset;
+    current_ms += zdon_note_draw_offset();
     while (!draw_note_list.empty() && current_ms >= draw_note_list.front().load_ms) {
         Note current_note = draw_note_list.front();
         draw_note_list.pop_front();
@@ -2529,7 +2536,7 @@ void Player::draw_kusudama_stars(double current_ms, float cx, float cy) {
 }
 
 void Player::draw_notes(double current_ms, float y) {
-    current_ms += visual_offset;
+    current_ms += zdon_note_draw_offset();
     // Z-DON 3D view: the notes and bar lines are the NOTES layer, the captions under them the TARGET layer
     const bool notes_layer = zdon_lane3d::draws(zdon_lane3d::Layer::NOTES);
     const bool captions_layer = zdon_lane3d::draws(zdon_lane3d::Layer::TARGET);
