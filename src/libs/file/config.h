@@ -106,6 +106,7 @@ struct NetworkConfig {
 struct PathsConfig {
     std::vector<fs::path> tja_path;
     online_songs::Manifests song_manifests; // tja_path entries that are manifest URLs, and the mirror each became
+    std::vector<fs::path> listed_plain; // Z-DON: tja_path entries written as plain folders, kept as written when saved
     fs::path start_path; // box folder song select opens in: absolute or relative to a tja_path; empty for the roots
     fs::path skin;
 };

@@ -418,6 +418,9 @@ Config get_config() {
     // Parse paths
     config.paths.tja_path = parsePathArrayOrDefault(config_file, "paths", "tja_path", {fs::path("Songs")});
     for (fs::path& path : config.paths.tja_path) {
+        if (!online_songs::is_manifest_url(path.string())) {
+            config.paths.listed_plain.push_back(path);
+        }
         if (online_songs::is_manifest_url(path.string())) {
             config.paths.song_manifests.emplace_back(path.string(), online_songs::mirror_dir(path.string()));
             path = config.paths.song_manifests.back().second;
@@ -556,22 +559,30 @@ void save_config(const Config& config) {
     // Paths
     toml::array tja_path_array;
     {
+        // Z-DON: a folder written by itself stays in the file even when a manifest URL stores its songs there
         std::vector<std::string> entries;
-        for (const auto& path : config.paths.tja_path) {
-            auto manifest =
-                std::ranges::find(config.paths.song_manifests, path, &online_songs::Manifests::value_type::second);
-            entries.push_back(manifest != config.paths.song_manifests.end() ? manifest->first : path.string());
-        }
-        // Z-DON: a manifest's folder (Songs) may be the same as a plain entry; every URL is written once
-        for (const auto& m : config.paths.song_manifests) {
-            if (!std::ranges::contains(entries, m.first)) {
-                entries.push_back(m.first);
+        auto add = [&](const std::string& e) {
+            if (!std::ranges::contains(entries, e)) {
+                entries.push_back(e);
             }
+        };
+        for (const auto& path : config.paths.tja_path) {
+            const bool is_manifest_dir =
+                std::ranges::contains(config.paths.song_manifests, path, &online_songs::Manifests::value_type::second);
+            if (!is_manifest_dir || std::ranges::contains(config.paths.listed_plain, path)) {
+                add(path.string());
+            }
+            for (const auto& [url, dir] : config.paths.song_manifests) {
+                if (dir == path) {
+                    add(url);
+                }
+            }
+        }
+        for (const auto& m : config.paths.song_manifests) {
+            add(m.first);
         }
         for (const std::string& e : entries) {
-            if (!std::ranges::contains(tja_path_array, e, [](const auto& n) { return n.value_or(std::string()); })) {
-                tja_path_array.push_back(e);
-            }
+            tja_path_array.push_back(e);
         }
     }
 

@@ -5,11 +5,13 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <ranges>
 #include <rapidjson/document.h>
 #include <spdlog/spdlog.h>
 #include <sstream>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "../notify.h"
 
@@ -66,6 +68,9 @@ namespace online_songs {
             std::unordered_map<std::string, std::string> files;
             std::unordered_map<std::string, std::array<std::string, 5>> hashes;
             std::unordered_map<std::string, std::string> local;
+            // Z-DON: files that were already in the folder (the player's own copy): kept as they are, never fetched,
+            // overwritten or removed
+            std::unordered_set<std::string> adopted;
         };
 
         struct State {
@@ -185,6 +190,9 @@ namespace online_songs {
         }
 
         bool has_current(const Mirror& m, const std::string& rel, const std::string& blob) {
+            if (m.adopted.contains(rel)) {
+                return true;
+            }
             auto it = m.local.find(rel);
             return it != m.local.end() && it->second == blob && on_disk(m, rel);
         }
@@ -325,6 +333,12 @@ namespace online_songs {
             }
             load_downloaded(*m);
 
+            for (const auto& rel : m->files | std::views::keys) {
+                if (!m->local.contains(rel) && on_disk(*m, rel)) {
+                    m->adopted.insert(rel);
+                }
+            }
+
             int removed = 0;
             for (auto it = m->local.begin(); it != m->local.end();) {
                 auto listed = m->files.find(it->first);
@@ -346,7 +360,7 @@ namespace online_songs {
             for (const auto& s : doc["stubs"].GetObject()) {
                 const std::string rel = s.name.GetString();
                 auto blob = m->files.find(rel);
-                if (blob == m->files.end() || !s.value.IsString()) {
+                if (blob == m->files.end() || !s.value.IsString() || m->adopted.contains(rel)) {
                     continue;
                 }
                 // a box.def comes whole; a chart is a stub until fetch_song brings the real one
@@ -367,7 +381,7 @@ namespace online_songs {
             std::vector<std::pair<std::string, std::string>> jobs;
             for (const auto& [rel, blob] : m->files) {
                 const fs::path ext = utf8_path(rel).extension();
-                if ((ext == ".tja" || ext == ".def") && !m->local.contains(rel)) {
+                if ((ext == ".tja" || ext == ".def") && !m->local.contains(rel) && !m->adopted.contains(rel)) {
                     jobs.emplace_back(rel, blob);
                 }
             }
