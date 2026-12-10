@@ -21,12 +21,19 @@ namespace online_songs {
         return entry.starts_with("http://") || entry.starts_with("https://");
     }
 
-    fs::path mirror_dir(const std::string& url) {
-        std::string host = url.substr(url.find("://") + 3);
-        host = host.substr(0, host.find_first_of("/?#"));
-        std::ranges::replace(host, ':', '_');
-        return fs::path("cache") / "songs" / host;
+    // Z-DON: the songs go straight into Songs (upstream keeps them in cache/songs/<host>)
+    fs::path mirror_dir(const std::string&) {
+        return fs::path("Songs");
     }
+
+    namespace {
+        fs::path legacy_dir(const std::string& url) {
+            std::string host = url.substr(url.find("://") + 3);
+            host = host.substr(0, host.find_first_of("/?#"));
+            std::ranges::replace(host, ':', '_');
+            return fs::path("cache") / "songs" / host;
+        }
+    } // namespace
 
 } // namespace online_songs
 
@@ -45,9 +52,17 @@ namespace online_songs {
 
     namespace {
 
+        // a git server holding the manifest's commit; files are fetched from all of them at once
+        struct Source {
+            explicit Source(std::string u) : url(std::move(u)) {}
+            std::string url;
+            std::atomic<int> failures{
+                0}; // in a row; a server that keeps failing is only tried when nothing else is left
+        };
+
         struct Mirror {
             fs::path dir;
-            std::string files_url;
+            std::vector<std::unique_ptr<Source>> sources;
             std::unordered_map<std::string, std::string> files;
             std::unordered_map<std::string, std::array<std::string, 5>> hashes;
             std::unordered_map<std::string, std::string> local;
@@ -174,6 +189,34 @@ namespace online_songs {
             return it != m.local.end() && it->second == blob && on_disk(m, rel);
         }
 
+        // one file from the servers of the manifest: job `i` starts at the (i % alive)-th server that is not failing,
+        // the others take over when it does not answer
+        bool download_any(Mirror& m, cpr::Session& session, size_t i, const std::string& rel, const fs::path& target) {
+            constexpr int kGiveUp = 6;
+            std::vector<Source*> order;
+            for (const auto& src : m.sources) {
+                if (src->failures < kGiveUp) {
+                    order.push_back(src.get());
+                }
+            }
+            if (!order.empty()) {
+                std::ranges::rotate(order, order.begin() + static_cast<std::ptrdiff_t>(i % order.size()));
+            }
+            for (const auto& src : m.sources) { // the failing ones last: a server may be back
+                if (src->failures >= kGiveUp) {
+                    order.push_back(src.get());
+                }
+            }
+            for (Source* src : order) {
+                if (download(session, src->url + url_encode(rel), target)) {
+                    src->failures = 0;
+                    return true;
+                }
+                src->failures++;
+            }
+            return false;
+        }
+
         // false if any file failed
         template<typename OnDone>
         bool fetch_files(Mirror& m, const std::vector<std::pair<std::string, std::string>>& jobs, OnDone on_done) {
@@ -185,7 +228,7 @@ namespace online_songs {
                 init_session(session);
                 for (size_t i = next++; i < jobs.size(); i = next++) {
                     const auto& [rel, blob] = jobs[i];
-                    if (download(session, m.files_url + url_encode(rel), m.dir / utf8_path(rel))) {
+                    if (download_any(m, session, i, rel, m.dir / utf8_path(rel))) {
                         std::scoped_lock lock(result_mutex);
                         m.local[rel] = blob;
                     } else {
@@ -217,7 +260,8 @@ namespace online_songs {
             return {nullptr, {}};
         }
 
-        void sync_one(const std::string& url, const fs::path& dir, std::atomic<float>& progress) {
+        // true when files in dir were written or removed
+        bool sync_one(const std::string& url, const fs::path& dir, std::atomic<float>& progress) {
             rapidjson::Document cached;
             const std::string cached_text = read_file(dir / ".manifest");
             cached.Parse(cached_text.c_str());
@@ -241,7 +285,7 @@ namespace online_songs {
                 write_file(dir / ".manifest", r.text);
             } else if (!have_cached) {
                 spdlog::warn("Online songs: no manifest for {} (HTTP {})", url, r.status_code);
-                return;
+                return false;
             } else if (!fresh.IsObject() || !fresh.HasMember("version")) {
                 spdlog::warn("Online songs: could not fetch {} (HTTP {}), using the last copy", url, r.status_code);
             }
@@ -249,12 +293,23 @@ namespace online_songs {
             if (!doc["commit"].IsString() || !doc["repo"].IsString() || !doc["files"].IsObject() ||
                 !doc["stubs"].IsObject() || !doc["hashes"].IsObject()) {
                 spdlog::warn("Online songs: malformed manifest for {}", url);
-                return;
+                return false;
             }
 
             auto m = std::make_unique<Mirror>();
             m->dir = dir;
-            m->files_url = std::string(doc["repo"].GetString()) + "/media/commit/" + doc["commit"].GetString() + "/";
+            // "mirrors": git servers that all hold the commit (Z-DON's manifest); "repo" alone is upstream's form
+            const std::string commit_path = std::string("/media/commit/") + doc["commit"].GetString() + "/";
+            if (doc.HasMember("mirrors") && doc["mirrors"].IsArray()) {
+                for (const auto& u : doc["mirrors"].GetArray()) {
+                    if (u.IsString() && is_manifest_url(u.GetString())) {
+                        m->sources.push_back(std::make_unique<Source>(std::string(u.GetString()) + commit_path));
+                    }
+                }
+            }
+            if (m->sources.empty()) {
+                m->sources.push_back(std::make_unique<Source>(std::string(doc["repo"].GetString()) + commit_path));
+            }
             for (const auto& f : doc["files"].GetObject()) {
                 if (f.value.IsString() && safe_relative(f.name.GetString())) {
                     m->files.emplace(f.name.GetString(), f.value.GetString());
@@ -321,23 +376,53 @@ namespace online_songs {
             spdlog::info("Online songs ({}): {} files listed, {} stubs written, {} downloaded, {} removed", url,
                          m->files.size(), stubs, jobs.size(), removed);
             state().mirrors.push_back(std::move(m));
+            return stubs > 0 || !jobs.empty() || removed > 0;
+        }
+
+        // files from the old place (cache/songs/<host>) moved into the new one, nothing overwritten
+        void move_tree(const fs::path& from, const fs::path& to) {
+            std::error_code ec;
+            for (const auto& e : fs::directory_iterator(from, ec)) {
+                const fs::path target = to / e.path().filename();
+                if (e.is_directory(ec) && fs::is_directory(target, ec)) {
+                    move_tree(e.path(), target);
+                } else if (!fs::exists(target, ec)) {
+                    fs::create_directories(to, ec);
+                    fs::rename(e.path(), target, ec);
+                }
+            }
+            fs::remove(from, ec); // only when empty
+        }
+
+        void migrate_legacy(const std::string& url, const fs::path& dir) {
+            std::error_code ec;
+            const fs::path old = legacy_dir(url);
+            if (old == dir || !fs::is_directory(old, ec)) {
+                return;
+            }
+            spdlog::info("Online songs: moving {} into {}", old.string(), dir.string());
+            move_tree(old, dir);
+            fs::remove(old.parent_path(), ec);
         }
 
     } // namespace
 
-    void sync(const Manifests& manifests, std::atomic<float>& progress) {
+    bool sync(const Manifests& manifests, std::atomic<float>& progress) {
         std::scoped_lock lock(state().mutex);
+        bool changed = false;
         for (const auto& [url, dir] : manifests) {
             if (std::ranges::contains(state().mirrors, dir, &Mirror::dir)) {
                 continue;
             }
             progress = 0.0f;
             try {
-                sync_one(url, dir, progress);
+                migrate_legacy(url, dir);
+                changed |= sync_one(url, dir, progress);
             } catch (const std::exception& e) {
                 spdlog::error("Online songs ({}): {}", url, e.what());
             }
         }
+        return changed;
     }
 
     std::optional<std::array<std::string, 5>> chart_hashes(const fs::path& chart) {
@@ -379,7 +464,9 @@ namespace online_songs {
 
 namespace online_songs {
 
-    void sync(const Manifests&, std::atomic<float>&) {}
+    bool sync(const Manifests&, std::atomic<float>&) {
+        return false;
+    }
 
     std::optional<std::array<std::string, 5>> chart_hashes(const fs::path&) {
         return std::nullopt;

@@ -118,10 +118,25 @@ namespace {
         return static_cast<int>(skins().size());
     }
 
-    constexpr const char* kSongManifest = "https://yataidon-hiroba.tjadataba.se/song_manifest";
+    // Z-DON: the song list of our own server (the compiled-in one), upstream's when the build has none
+    const std::string& song_manifest_url() {
+        static const std::string url = [] {
+#if defined(NETWORK_URL)
+            std::string base = NETWORK_URL;
+            while (!base.empty() && base.back() == '/') {
+                base.pop_back();
+            }
+            if (!base.empty()) {
+                return base + "/song_manifest";
+            }
+#endif
+            return std::string("https://yataidon-hiroba.tjadataba.se/song_manifest");
+        }();
+        return url;
+    }
 
     bool has_song_manifest(const Config& cfg) {
-        return std::ranges::contains(cfg.paths.song_manifests, kSongManifest,
+        return std::ranges::contains(cfg.paths.song_manifests, song_manifest_url(),
                                      &online_songs::Manifests::value_type::first);
     }
 
@@ -130,13 +145,15 @@ namespace {
         if (on == has_song_manifest(cfg)) {
             return false;
         }
-        const fs::path dir = online_songs::mirror_dir(kSongManifest);
+        const fs::path dir = online_songs::mirror_dir(song_manifest_url());
         if (on) {
-            cfg.paths.song_manifests.emplace_back(kSongManifest, dir);
-            cfg.paths.tja_path.push_back(dir);
+            cfg.paths.song_manifests.emplace_back(song_manifest_url(), dir);
+            if (!std::ranges::contains(cfg.paths.tja_path, dir)) {
+                cfg.paths.tja_path.push_back(dir);
+            }
         } else {
-            std::erase_if(cfg.paths.song_manifests, [](const auto& m) { return m.first == kSongManifest; });
-            std::erase(cfg.paths.tja_path, dir);
+            std::erase_if(cfg.paths.song_manifests, [](const auto& m) { return m.first == song_manifest_url(); });
+            // the folder stays listed: it is Songs, which holds the player's own songs too
         }
         return on;
     }

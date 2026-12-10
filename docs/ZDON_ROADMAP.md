@@ -2,6 +2,13 @@
 
 狀態：2026-12-07。上游同步到 `da3b849a`。所有項目都用確定性證據驗證（見「驗證工具」），數字是當時這台機器量的。
 
+## 2026-12-11 線上歌曲：Z-DON 自己的 manifest、三個 git 同時下載、直接存進 Songs
+
+- 清單網址改成編進去的伺服器（`NETWORK_URL` + `/song_manifest`，沒編進去才用上游的 yataidon-hiroba），首次設定畫面的「線上歌曲」指到 zdon.taiko.ac。
+- manifest 多一個 `mirrors`：同時存有該 commit 的 git 伺服器（git.taiko.ac、git2.taiko.ac、ese.tjadataba.se，三邊抽 4 首 ogg 逐位元相同）；舊遊戲只看 `repo`，照舊能用。遊戲第 i 個檔從第 i % 可用伺服器數 個開始下，沒回應換下一個，連續失敗 6 次的伺服器排到最後。`server/zdon_git_publish.py mirror ESE` 預設寫入這三個（`--mirror-url` 可改）。
+- 歌曲直接存進 `Songs/`（以前是 `cache/songs/<host>`）：`.manifest`／`.downloaded` 也在那裡；啟動時把舊的 cache 資料夾搬進來（不覆蓋已有檔案）。設定檔裡 `Songs` 和 manifest 網址同時存在時合併成一條，存檔時網址只寫一次；關掉線上歌曲不再把 `Songs` 從路徑拿掉。
+- 假伺服器測試（3 個埠，1 個回 500）：60 首全部落在 Songs、cache 沒有歌；壞的伺服器只被試 7–8 次就停用，其餘兩個分到 34／26；舊 cache 的一首被搬過來沒重抓。
+
 ## 2026-12-07 同步上游 skin（12/5–12/6）
 
 YataiDONNijiiro `b3f266ab` → `f2ad6143`、PyTaikoGreen `5f74d795` → `f588cb4a`：公告跑馬燈、活動／大會橫幅、長歌名與稱號改成只壓扁寬度、名牌文字不蓋到 1P 標、獎勵商店妝容。逐檔三方合併（base＝上次同步點），只有 Green 的 `global/nameplate.lua` 衝突：保留 Z-DON「名牌超出左緣時文字留在畫面內」。改前的檔在 `skin_backup_20261207-1630`。固定步進截圖（長歌名，兩個 skin＋SimpleStyle 的標題／選曲／結算）只有名牌與歌名處不同，SimpleStyle 全同。已 `publish-skin`＋`zdon_git_publish.py skin`。沒驗證：跑馬燈與橫幅要伺服器送公告／活動才會出現。

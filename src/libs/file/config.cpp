@@ -423,6 +423,16 @@ Config get_config() {
             path = config.paths.song_manifests.back().second;
         }
     }
+    // Z-DON: the online songs live in Songs, which may also be listed by itself
+    {
+        std::vector<fs::path> unique;
+        for (const fs::path& path : config.paths.tja_path) {
+            if (!std::ranges::contains(unique, path)) {
+                unique.push_back(path);
+            }
+        }
+        config.paths.tja_path = std::move(unique);
+    }
     config.paths.start_path = fs::path(config_file["paths"]["start_path"].value_or(""));
     config.paths.skin = fs::path(config_file["paths"]["skin"].value_or(""));
 
@@ -545,11 +555,24 @@ void save_config(const Config& config) {
 
     // Paths
     toml::array tja_path_array;
-    for (const auto& path : config.paths.tja_path) {
-        auto manifest =
-            std::ranges::find(config.paths.song_manifests, path, &online_songs::Manifests::value_type::second);
-
-        tja_path_array.push_back(manifest != config.paths.song_manifests.end() ? manifest->first : path.string());
+    {
+        std::vector<std::string> entries;
+        for (const auto& path : config.paths.tja_path) {
+            auto manifest =
+                std::ranges::find(config.paths.song_manifests, path, &online_songs::Manifests::value_type::second);
+            entries.push_back(manifest != config.paths.song_manifests.end() ? manifest->first : path.string());
+        }
+        // Z-DON: a manifest's folder (Songs) may be the same as a plain entry; every URL is written once
+        for (const auto& m : config.paths.song_manifests) {
+            if (!std::ranges::contains(entries, m.first)) {
+                entries.push_back(m.first);
+            }
+        }
+        for (const std::string& e : entries) {
+            if (!std::ranges::contains(tja_path_array, e, [](const auto& n) { return n.value_or(std::string()); })) {
+                tja_path_array.push_back(e);
+            }
+        }
     }
 
     config_table.insert("paths", toml::table{{"tja_path", tja_path_array},

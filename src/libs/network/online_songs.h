@@ -16,7 +16,8 @@ namespace online_songs {
 
     std::filesystem::path mirror_dir(const std::string& url);
 
-    void sync(const Manifests& manifests, std::atomic<float>& progress);
+    // true when any mirror folder changed on disk (a library walked before it is out of date)
+    bool sync(const Manifests& manifests, std::atomic<float>& progress);
 
     std::optional<std::array<std::string, 5>> chart_hashes(const std::filesystem::path& chart);
 
