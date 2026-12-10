@@ -48,6 +48,7 @@ void visit_zdon_config_fields(ConfigType& config, Visitor&& visit) {
         field("zdon_server_key", &NetworkConfig::zdon_server_key, false);
         field("zdon_update_url", &NetworkConfig::zdon_update_url, false);
         field("zdon_update_check", &NetworkConfig::zdon_update_check, false);
+        field("zdon_manifest_offered", &NetworkConfig::zdon_manifest_offered, false);
         field("forge_token", &NetworkConfig::forge_token, false);
         field("forge_email", &NetworkConfig::forge_email, false);
     });

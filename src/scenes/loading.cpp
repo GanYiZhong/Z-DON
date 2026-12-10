@@ -104,7 +104,23 @@ void LoadingScreen::load_song_hashes() {
     const bool populate_library = get_song_library().begin_loading();
     try {
         // merge 4917fdc8 (upstream fd2e4c08): the online song roots are brought up to date first
-        const bool online_changed = online_songs::sync(global_data.config->paths.song_manifests, progress);
+        // Z-DON: charts already in the library (from an earlier run, wherever the player keeps them) are not fetched
+        // again; the library cache is read once for both this and the parse below
+        const std::unordered_map<std::string, SongCacheEntry> cache = scores_manager.load_song_cache();
+        std::unordered_set<std::string> known_hashes;
+        if (!global_data.config->paths.song_manifests.empty()) {
+            for (const auto& [path, entry] : cache) {
+                std::error_code ec;
+                if (std::ranges::all_of(entry.hashes, [](const std::string& h) { return h.empty(); }) ||
+                    !fs::exists(fs::path(std::u8string(path.begin(), path.end())), ec)) {
+                    continue;
+                }
+                known_hashes.insert(entry.hashes.begin(), entry.hashes.end());
+            }
+            known_hashes.erase("");
+        }
+        const bool online_changed =
+            online_songs::sync(global_data.config->paths.song_manifests, progress, known_hashes);
         progress = 0.0f;
         // Listed here, not in on_screen_start: the screen keeps drawing while a large library is walked
         std::shared_ptr<const LibraryIndex> index;
@@ -133,7 +149,6 @@ void LoadingScreen::load_song_hashes() {
 
         // Files whose size and modification time match the cache are not parsed again; the
         // workers only read `cache`, new or changed entries are written after they finish.
-        const std::unordered_map<std::string, SongCacheEntry> cache = scores_manager.load_song_cache();
         std::vector<std::pair<std::string, SongCacheEntry>> fresh;
         std::vector<std::pair<fs::path, SongMetadata>> library_entries; // added in the background, see below
         std::vector<std::pair<std::string, int64_t>> ft_backfill;       // rows that only had mtime

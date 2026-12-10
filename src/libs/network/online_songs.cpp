@@ -110,6 +110,11 @@ namespace online_songs {
             curl_easy_setopt(session.GetCurlHolder()->handle, CURLOPT_ACCEPT_ENCODING, "");
         }
 
+        std::string parent_of(const std::string& rel) {
+            const auto u8 = utf8_path(rel).parent_path().generic_u8string();
+            return {u8.begin(), u8.end()};
+        }
+
         bool safe_relative(const std::string& rel) {
             const fs::path p = utf8_path(rel).lexically_normal();
             return !rel.empty() && p.is_relative() && *p.begin() != ".." && !p.filename().string().starts_with('.');
@@ -269,7 +274,8 @@ namespace online_songs {
         }
 
         // true when files in dir were written or removed
-        bool sync_one(const std::string& url, const fs::path& dir, std::atomic<float>& progress) {
+        bool sync_one(const std::string& url, const fs::path& dir, std::atomic<float>& progress,
+                      const std::unordered_set<std::string>& known_hashes) {
             rapidjson::Document cached;
             const std::string cached_text = read_file(dir / ".manifest");
             cached.Parse(cached_text.c_str());
@@ -339,6 +345,37 @@ namespace online_songs {
                 }
             }
 
+            // charts of the manifest that the player already has somewhere else (a renamed folder, another layout)
+            std::unordered_set<std::string> elsewhere;
+            std::unordered_set<std::string> elsewhere_dirs; // folders whose box.def the player has replaced
+            if (!known_hashes.empty()) {
+                std::unordered_map<std::string, std::pair<int, int>> counts; // folder -> {charts, of them elsewhere}
+                for (const auto& [rel, hashes] : m->hashes) {
+                    if (!m->files.contains(rel)) {
+                        continue;
+                    }
+                    const bool away = !on_disk(*m, rel) && std::ranges::any_of(hashes, [&](const std::string& h) {
+                        return !h.empty() && known_hashes.contains(h);
+                    });
+                    if (away) {
+                        elsewhere.insert(rel);
+                    }
+                    for (fs::path d = utf8_path(rel).parent_path(); !d.empty(); d = d.parent_path()) {
+                        const auto u8 = d.generic_u8string();
+                        auto& c = counts[std::string(u8.begin(), u8.end())];
+                        c.first++;
+                        c.second += away ? 1 : 0;
+                    }
+                }
+                // a folder whose charts are mostly the player's own elsewhere keeps the player's layout: its
+                // box.def is not written again
+                for (const auto& [folder, c] : counts) {
+                    if (c.second * 2 > c.first) {
+                        elsewhere_dirs.insert(folder);
+                    }
+                }
+            }
+
             int removed = 0;
             for (auto it = m->local.begin(); it != m->local.end();) {
                 auto listed = m->files.find(it->first);
@@ -360,8 +397,14 @@ namespace online_songs {
             for (const auto& s : doc["stubs"].GetObject()) {
                 const std::string rel = s.name.GetString();
                 auto blob = m->files.find(rel);
-                if (blob == m->files.end() || !s.value.IsString() || m->adopted.contains(rel)) {
+                if (blob == m->files.end() || !s.value.IsString() || m->adopted.contains(rel) ||
+                    elsewhere.contains(rel)) {
                     continue;
+                }
+                if (utf8_path(rel).extension() == ".def" && !on_disk(*m, rel)) {
+                    if (elsewhere_dirs.contains(parent_of(rel))) {
+                        continue; // the player's own folder holds this one's songs
+                    }
                 }
                 // a box.def comes whole; a chart is a stub until fetch_song brings the real one
                 const bool chart = utf8_path(rel).extension() == ".tja" && m->hashes.contains(rel);
@@ -381,7 +424,8 @@ namespace online_songs {
             std::vector<std::pair<std::string, std::string>> jobs;
             for (const auto& [rel, blob] : m->files) {
                 const fs::path ext = utf8_path(rel).extension();
-                if ((ext == ".tja" || ext == ".def") && !m->local.contains(rel) && !m->adopted.contains(rel)) {
+                if ((ext == ".tja" || ext == ".def") && !m->local.contains(rel) && !m->adopted.contains(rel) &&
+                    !elsewhere.contains(rel) && !(ext == ".def" && elsewhere_dirs.contains(parent_of(rel)))) {
                     jobs.emplace_back(rel, blob);
                 }
             }
@@ -421,7 +465,8 @@ namespace online_songs {
 
     } // namespace
 
-    bool sync(const Manifests& manifests, std::atomic<float>& progress) {
+    bool sync(const Manifests& manifests, std::atomic<float>& progress,
+              const std::unordered_set<std::string>& known_hashes) {
         std::scoped_lock lock(state().mutex);
         bool changed = false;
         for (const auto& [url, dir] : manifests) {
@@ -431,7 +476,7 @@ namespace online_songs {
             progress = 0.0f;
             try {
                 migrate_legacy(url, dir);
-                changed |= sync_one(url, dir, progress);
+                changed |= sync_one(url, dir, progress, known_hashes);
             } catch (const std::exception& e) {
                 spdlog::error("Online songs ({}): {}", url, e.what());
             }
@@ -478,7 +523,7 @@ namespace online_songs {
 
 namespace online_songs {
 
-    bool sync(const Manifests&, std::atomic<float>&) {
+    bool sync(const Manifests&, std::atomic<float>&, const std::unordered_set<std::string>&) {
         return false;
     }
 

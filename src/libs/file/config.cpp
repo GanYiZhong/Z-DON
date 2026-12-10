@@ -436,6 +436,25 @@ Config get_config() {
         }
         config.paths.tja_path = std::move(unique);
     }
+    // Z-DON: an existing config.toml gets the build's own song list once (not for a new install: its first-run
+    // screen asks); the folder is Songs, so nothing the player has there is touched
+#if defined(NETWORK_URL)
+    if (kCompiledServer && !config_file.empty() && !config.network.zdon_manifest_offered) {
+        std::string base = NETWORK_URL;
+        while (!base.empty() && base.back() == '/') {
+            base.pop_back();
+        }
+        const std::string url = base + "/song_manifest";
+        if (!std::ranges::contains(config.paths.song_manifests, url, &online_songs::Manifests::value_type::first)) {
+            const fs::path dir = online_songs::mirror_dir(url);
+            config.paths.song_manifests.emplace_back(url, dir);
+            if (!std::ranges::contains(config.paths.tja_path, dir)) {
+                config.paths.tja_path.push_back(dir);
+            }
+        }
+        config.network.zdon_manifest_offered = true;
+    }
+#endif
     config.paths.start_path = fs::path(config_file["paths"]["start_path"].value_or(""));
     config.paths.skin = fs::path(config_file["paths"]["skin"].value_or(""));
 

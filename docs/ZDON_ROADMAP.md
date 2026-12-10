@@ -8,6 +8,9 @@
 - manifest 多一個 `mirrors`：同時存有該 commit 的 git 伺服器（git.taiko.ac、git2.taiko.ac、ese.tjadataba.se，三邊抽 4 首 ogg 逐位元相同）；舊遊戲只看 `repo`，照舊能用。遊戲第 i 個檔從第 i % 可用伺服器數 個開始下，沒回應換下一個，連續失敗 6 次的伺服器排到最後。`server/zdon_git_publish.py mirror ESE` 預設寫入這三個（`--mirror-url` 可改）。
 - 歌曲直接存進 `Songs/`（以前是 `cache/songs/<host>`）：`.manifest`／`.downloaded` 也在那裡；啟動時把舊的 cache 資料夾搬進來（不覆蓋已有檔案）。設定檔裡 `Songs` 和 manifest 網址同時存在時合併成一條，存檔時網址只寫一次；關掉線上歌曲不再把 `Songs` 從路徑拿掉。
 - 假伺服器測試（3 個埠，1 個回 500）：60 首全部落在 Songs、cache 沒有歌；壞的伺服器只被試 7–8 次就停用，其餘兩個分到 34／26；舊 cache 的一首被搬過來沒重抓。
+- 已有 `config.toml` 的玩家：啟動時自動把這個版本編進去的清單網址加進 `tja_path`，只加一次（`[network] zdon_manifest_offered`，玩家之後自己拿掉就不會再加）；新安裝照首次設定畫面。
+- 歌曲已經在遊戲裡就不重抓：載入畫面先用上次的曲庫快取（路徑還在的）取得所有譜面的 hash，清單裡 hash 對得上、而該路徑沒有檔案的譜面不寫簡化版也不下載，玩家改過資料夾名稱或整理過位置都一樣。一個資料夾的譜面超過一半是玩家自己放在別處的，就不再寫那個資料夾的 box.def。路徑相同的檔案本來就視為已有。
+- 假伺服器測：玩家的歌放在 `MyPop/TH/th.tja`，清單的 `01 Test/Song 00` 同 hash → 沒下載、box.def 也沒寫，其餘 59 首照下。
 
 ## 2026-12-07 同步上游 skin（12/5–12/6）
 
