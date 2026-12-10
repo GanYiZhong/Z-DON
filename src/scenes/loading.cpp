@@ -104,12 +104,19 @@ void LoadingScreen::load_song_hashes() {
     const bool populate_library = get_song_library().begin_loading();
     try {
         // merge 4917fdc8 (upstream fd2e4c08): the online song roots are brought up to date first
-        online_songs::sync(global_data.config->paths.song_manifests, progress);
+        const bool online_changed = online_songs::sync(global_data.config->paths.song_manifests, progress);
         progress = 0.0f;
         // Listed here, not in on_screen_start: the screen keeps drawing while a large library is walked
         std::shared_ptr<const LibraryIndex> index;
-        if (g_early_walk) { // walked while main loaded the skin
-            std::unique_ptr<std::future<LibraryWalk>> early(std::exchange(g_early_walk, nullptr));
+        std::unique_ptr<std::future<LibraryWalk>> early(std::exchange(g_early_walk, nullptr));
+        if (early && online_changed) {
+            // Z-DON: the early walk ran while the sync wrote the mirror folders, so it may have missed (or half
+            // seen) the new songs; walk again rather than list them only from the next launch
+            early->wait();
+            early.reset();
+            spdlog::info("Online songs changed on disk, walking the library again");
+        }
+        if (early) { // walked while main loaded the skin
             LibraryWalk w = early->get();
             songs = std::move(w.songs);
             song_stamps = std::move(w.stamps);

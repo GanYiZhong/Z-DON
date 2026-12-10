@@ -42,7 +42,9 @@
 #include "libs/video/webcam.h"
 #include "libs/zdon_gpu_timer.h"
 #include "libs/zdon_os.h"
+#include "libs/zdon_quit.h"
 #include "libs/zdon_record.h"
+#include "libs/zdon_song_hashes.h"
 #include "objects/global/chara_3d.h"
 #include "platform/platform.h"
 #include "platform/platform_emscripten.h"
@@ -1409,6 +1411,10 @@ static int game_main(int argc, char* argv[]) {
     set_working_directory_to_executable();
     const bool had_config = std::filesystem::exists("config.toml");
     global_data.config = new Config(get_config());
+    // Z-DON: --song-hashes <folder> <out.json> (absolute paths): the song manifest's chart hashes, no window
+    if (const int rc = zdon_song_hashes::run(argc, argv); rc >= 0) {
+        return rc;
+    }
     const bool gen3 = global_data.config->general.score_method == ScoreMethod::GEN3;
     global_data.needs_onboarding = !had_config || !std::filesystem::exists(gen3 ? "scores_gen3.db" : "scores.db");
 
@@ -1592,7 +1598,7 @@ static int game_main(int argc, char* argv[]) {
         zdon_usio::start(settings, std::move(sinks));
     }
 
-    while (!window_should_close() && !g_dump_screen_done && !g_quit_for_update) {
+    while (!window_should_close() && !g_dump_screen_done && !g_quit_for_update && !zdon_quit_requested) {
         process_midi_events();
         zdon_usio_frame();
 

@@ -9,6 +9,7 @@
 #include "../libs/input/input.h"
 #include "../libs/network/network.h"
 #include "../libs/network/updater.h"
+#include "../libs/zdon_quit.h"
 
 #ifdef CARD_READER_ENABLED
 #include "../libs/optional/card_reader.h"
@@ -278,6 +279,12 @@ std::optional<Screens> TitleScreen::update() {
         }
     }
 #endif
+
+    // Z-DON: the back key (Esc) on the title screen quits, like the quit key
+    if (!fade_out->is_started && check_key_pressed(global_data.config->keys.back_key)) {
+        zdon_quit_requested = true;
+        return std::nullopt;
+    }
 
     scene_manager(current_ms);
     if (!update_gacha(current_ms) && menu_confirm_pressed()) {
