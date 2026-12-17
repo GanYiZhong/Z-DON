@@ -301,7 +301,8 @@ namespace {
                     hashes[i] = list[i].IsString() ? list[i].GetString() : "";
                 }
             }
-            auto song = std::make_unique<SongBox>(path, def, std::move(parser), std::move(hashes));
+            auto song = std::make_unique<SongBox>(path, def, std::move(parser));
+            song->hashes = hashes;
             song->song_genre_index =
                 GenreIndex(read_int(doc, "song_genre_index", 0, last_genre, static_cast<int>(song->genre_index)));
             song->song_genre_label = read_string(doc, "song_genre_label");
@@ -344,14 +345,14 @@ namespace {
     }
 } // namespace
 
-void OnlineSongSelectScreen::on_screen_start() {
+void UpstreamOnlineSongSelectScreen::on_screen_start() {
     navigator.online_shared.clear();
     navigator.end_remote();
     SongSelectScreen::on_screen_start();
     search();
 }
 
-void OnlineSongSelectScreen::search() {
+void UpstreamOnlineSongSelectScreen::search() {
     online = {};
     fetching_song = false;
     choosing_since_ms = -1.0;
@@ -370,14 +371,14 @@ void OnlineSongSelectScreen::search() {
     match_socket.send(hello_message());
 }
 
-void OnlineSongSelectScreen::reset_sent_view() {
+void UpstreamOnlineSongSelectScreen::reset_sent_view() {
     sent_boxes.clear();
     sent_cursor = -1;
     sent_diff.reset();
     sent_folder_open = false;
 }
 
-void OnlineSongSelectScreen::pass_pick() {
+void UpstreamOnlineSongSelectScreen::pass_pick() {
     match_socket.send(R"({"type":"pass"})");
     online.host = false;
     choosing_since_ms = -1.0;
@@ -385,7 +386,7 @@ void OnlineSongSelectScreen::pass_pick() {
     reset_sent_view();
 }
 
-void OnlineSongSelectScreen::set_status(const char* label) {
+void UpstreamOnlineSongSelectScreen::set_status(const char* label) {
     if (label == shown_status) {
         return;
     }
@@ -397,7 +398,7 @@ void OnlineSongSelectScreen::set_status(const char* label) {
     }
 }
 
-void OnlineSongSelectScreen::show_opponent() {
+void UpstreamOnlineSongSelectScreen::show_opponent() {
     const PlayerData& pd = online.opponent;
     const PlayerNum seat = global_data.player_num == PlayerNum::P1 ? PlayerNum::P2 : PlayerNum::P1;
     opponent_nameplate.emplace(pd.username, pd.title, seat, pd.dan, pd.gold, pd.rainbow, pd.title_bg);
@@ -407,7 +408,7 @@ void OnlineSongSelectScreen::show_opponent() {
     opponent_chara->set_anim(AnimIndex::DON_SELECT_LOOP);
 }
 
-Screens OnlineSongSelectScreen::on_screen_end(Screens next_screen) {
+Screens UpstreamOnlineSongSelectScreen::on_screen_end(Screens next_screen) {
     if (next_screen != Screens::ONLINE_GAME) {
         match_socket.close();
     }
@@ -419,7 +420,7 @@ Screens OnlineSongSelectScreen::on_screen_end(Screens next_screen) {
     return next;
 }
 
-void OnlineSongSelectScreen::send_view() {
+void UpstreamOnlineSongSelectScreen::send_view() {
     if (sent_folder_open && navigator.folder_closing()) {
         sent_folder_open = false;
         match_socket.send(R"({"type":"view","close":true})");
@@ -486,7 +487,7 @@ void OnlineSongSelectScreen::send_view() {
     }
 }
 
-void OnlineSongSelectScreen::apply_view(const rapidjson::Document& view) {
+void UpstreamOnlineSongSelectScreen::apply_view(const rapidjson::Document& view) {
     if (view.HasMember("list") && view["list"].IsArray()) {
         std::vector<std::unique_ptr<BaseBox>> boxes;
         for (const auto& box : view["list"].GetArray()) {
@@ -550,7 +551,7 @@ void OnlineSongSelectScreen::apply_view(const rapidjson::Document& view) {
     }
 }
 
-std::optional<Screens> OnlineSongSelectScreen::update() {
+std::optional<Screens> UpstreamOnlineSongSelectScreen::update() {
     if (auto next = SongSelectScreen::update()) {
         return next;
     }
@@ -647,22 +648,22 @@ std::optional<Screens> OnlineSongSelectScreen::update() {
     return std::nullopt;
 }
 
-void OnlineSongSelectScreen::handle_input(double current_ms) {
+void UpstreamOnlineSongSelectScreen::handle_input(double current_ms) {
     if (online.matched && online.host) {
         SongSelectScreen::handle_input(current_ms);
     }
 }
 
-void OnlineSongSelectScreen::on_select_timeout() {}
+void UpstreamOnlineSongSelectScreen::on_select_timeout() {}
 
 // the guest is already on its way to the game, so the host cannot just pick again
-std::optional<Screens> OnlineSongSelectScreen::on_download_failed() {
+std::optional<Screens> UpstreamOnlineSongSelectScreen::on_download_failed() {
     spdlog::error("Online: song download failed, leaving the match");
     notify("Song download failed");
     return on_screen_end(Screens::ENTRY);
 }
 
-void OnlineSongSelectScreen::select_song(SongBox* song) {
+void UpstreamOnlineSongSelectScreen::select_song(SongBox* song) {
     if (!online.host) {
         return; // the guest's screen only mirrors the host's; the diff select timer must not pick
     }
@@ -694,7 +695,7 @@ void OnlineSongSelectScreen::select_song(SongBox* song) {
     match_socket.send(buffer.GetString());
 }
 
-void OnlineSongSelectScreen::draw_overlays() {
+void UpstreamOnlineSongSelectScreen::draw_overlays() {
     if (opponent_chara) {
         const bool p1 = global_data.player_num == PlayerNum::P1;
         auto [nx, ny] = tex.nameplate_xy(p1 ? "song_select_2p" : "song_select_1p");
@@ -834,7 +835,7 @@ void OnlineGameScreen::on_match_over() {
     online_result.stars = std::clamp(course == courses.end() ? 1 : static_cast<int>(course->second.level), 1, 10);
 
     const std::string log = input_log_to_json(human()->input_log);
-    const std::string params = judge_params_to_json(human()->judge_params());
+    const std::string params = judge_params_to_json(human()->judge_params().value_or(JudgeParams{}));
     rapidjson::StringBuffer buffer;
     rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
     writer.StartObject();

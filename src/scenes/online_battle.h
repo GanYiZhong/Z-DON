@@ -11,7 +11,7 @@
 #include "section_battle.h"
 #include "song_select.h"
 
-class OnlineSongSelectScreen : public SongSelectScreen {
+class UpstreamOnlineSongSelectScreen : public SongSelectScreen {
     NetworkMsg network_msg;
     const char* shown_status = nullptr;
     bool fetching_song = false;
