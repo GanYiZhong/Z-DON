@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <iterator>
+#include <string_view>
 #include <thread>
 
 #include "gfx/han_fold_table.h"
@@ -48,7 +49,7 @@ static uint32_t han_search_key(uint32_t cp) {
     return han_fold(cp);
 }
 
-static std::string search_fold(const std::string& s) {
+static std::string search_fold_mode(const std::string& s, bool homophone) {
     std::string out;
     out.reserve(s.size());
     size_t i = 0;
@@ -85,7 +86,7 @@ static std::string search_fold(const std::string& s) {
             out += static_cast<char>(std::tolower(static_cast<int>(cp)));
             continue;
         }
-        cp = han_search_key(cp);
+        cp = homophone ? han_search_key(cp) : han_fold(cp);
         if (cp < 0x800) {
             out += static_cast<char>(0xC0 | (cp >> 6));
             out += static_cast<char>(0x80 | (cp & 0x3F));
@@ -101,6 +102,32 @@ static std::string search_fold(const std::string& s) {
         }
     }
     return out;
+}
+
+// The stored search text is "<script-folded>\x01<homophone-folded>"; a query is folded both ways the same
+// way. search_rank: 0 when the plain text matches (the characters typed), 1 when only a homophone does, -1 when
+// nothing does, so a search lists the songs that really contain 古 before the ones that merely sound like it.
+static std::string search_fold(const std::string& s) {
+    return search_fold_mode(s, false) + '\x01' + search_fold_mode(s, true);
+}
+
+struct SearchQuery {
+    std::string plain, homophone;
+};
+
+static SearchQuery search_query(const std::string& s) {
+    return {search_fold_mode(s, false), search_fold_mode(s, true)};
+}
+
+static int search_rank(const std::string& text, const SearchQuery& q) {
+    const size_t cut = text.find('\x01');
+    if (cut == std::string::npos) {
+        return text.contains(q.homophone) ? 1 : -1;
+    }
+    if (std::string_view(text).substr(0, cut).contains(q.plain)) {
+        return 0;
+    }
+    return std::string_view(text).substr(cut + 1).contains(q.homophone) ? 1 : -1;
 }
 
 static std::string normalize_title(std::string s) {
@@ -213,8 +240,8 @@ std::vector<fs::path> SongIndex::search(const std::string& query, const std::ato
         return {};
     }
 
-    const std::string folded = search_fold(query);
-    std::vector<fs::path> hits;
+    const SearchQuery folded = search_query(query);
+    std::vector<std::pair<int, fs::path>> ranked;
     for (const auto& [key, path] : song_files) {
         if (cancel && cancel->load()) {
             break;
@@ -222,11 +249,17 @@ std::vector<fs::path> SongIndex::search(const std::string& query, const std::ato
 
         auto it = song_search_text.find(path.string());
         const std::string& text = it != song_search_text.end() ? it->second : search_fold(key.first);
-        if (text.contains(folded)) {
-            hits.push_back(path);
+        if (const int rank = search_rank(text, folded); rank >= 0) {
+            ranked.emplace_back(rank, path);
         }
     }
 
+    std::ranges::stable_sort(ranked, {}, &std::pair<int, fs::path>::first);
+    std::vector<fs::path> hits;
+    hits.reserve(ranked.size());
+    for (auto& entry : ranked) {
+        hits.push_back(std::move(entry.second));
+    }
     return hits;
 }
 

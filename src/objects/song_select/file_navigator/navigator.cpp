@@ -38,6 +38,7 @@
 #include <random>
 #include <ranges>
 #include <sstream>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -102,7 +103,7 @@ static std::string favorite_key(const SongBox& song) {
     return en_or_first(song.parser.metadata.title) + "|" + en_or_first(song.parser.metadata.subtitle);
 }
 
-static std::string search_fold(const std::string& s) {
+static std::string search_fold_mode(const std::string& s, bool homophone) {
     std::string out;
     out.reserve(s.size());
     size_t i = 0;
@@ -139,7 +140,7 @@ static std::string search_fold(const std::string& s) {
             out += static_cast<char>(std::tolower(static_cast<int>(cp)));
             continue;
         }
-        cp = han_search_key(cp);
+        cp = homophone ? han_search_key(cp) : han_fold(cp);
         if (cp < 0x800) {
             out += static_cast<char>(0xC0 | (cp >> 6));
             out += static_cast<char>(0x80 | (cp & 0x3F));
@@ -155,6 +156,32 @@ static std::string search_fold(const std::string& s) {
         }
     }
     return out;
+}
+
+// The stored search text is "<script-folded>\x01<homophone-folded>"; a query is folded both ways the same
+// way. search_rank: 0 when the plain text matches (the characters typed), 1 when only a homophone does, -1 when
+// nothing does, so a search lists the songs that really contain 古 before the ones that merely sound like it.
+static std::string search_fold(const std::string& s) {
+    return search_fold_mode(s, false) + '\x01' + search_fold_mode(s, true);
+}
+
+struct SearchQuery {
+    std::string plain, homophone;
+};
+
+static SearchQuery search_query(const std::string& s) {
+    return {search_fold_mode(s, false), search_fold_mode(s, true)};
+}
+
+static int search_rank(const std::string& text, const SearchQuery& q) {
+    const size_t cut = text.find('\x01');
+    if (cut == std::string::npos) {
+        return text.contains(q.homophone) ? 1 : -1;
+    }
+    if (std::string_view(text).substr(0, cut).contains(q.plain)) {
+        return 0;
+    }
+    return std::string_view(text).substr(cut + 1).contains(q.homophone) ? 1 : -1;
 }
 
 static std::unique_ptr<SongBox> make_song_box(const fs::path& path, const BoxDef& box_def, SongParser parser) {
@@ -1865,19 +1892,26 @@ void Navigator::load_collection_search(const fs::path& path, const BoxDef& box_d
     if (current_search.empty()) {
         return;
     }
-    const std::string query = search_fold(current_search);
+    const SearchQuery query = search_query(current_search);
     // Match any title / subtitle in any language (the box key is the English pair only), then
     // parse the hits in parallel: a short query can match hundreds of songs
-    std::vector<fs::path> hits;
+    std::vector<std::pair<int, fs::path>> ranked;
     for (const auto& [key, song_path] : song_files) {
         if (abort_loading) {
             break;
         }
         auto st = song_search_text.find(song_path.string());
         const std::string& text = (st != song_search_text.end()) ? st->second : search_fold(key.first);
-        if (text.contains(query)) {
-            hits.push_back(song_path);
+        if (const int rank = search_rank(text, query); rank >= 0) {
+            ranked.emplace_back(rank, song_path);
         }
+    }
+    // the songs that contain what was typed come before the ones that only sound like it
+    std::ranges::stable_sort(ranked, {}, &std::pair<int, fs::path>::first);
+    std::vector<fs::path> hits;
+    hits.reserve(ranked.size());
+    for (auto& entry : ranked) {
+        hits.push_back(std::move(entry.second));
     }
     auto preparsed = parse_songs_parallel(hits, abort_loading);
 
@@ -4012,13 +4046,16 @@ std::vector<fs::path> Navigator::zdon_search(const std::string& query, const std
     if (!song_files_ready) {
         return hits;
     }
-    const std::string q = search_fold(query);
+    const SearchQuery q = search_query(query);
+    std::vector<std::pair<int, fs::path>> ranked;
     for (const auto& [key, song_path] : song_files) {
         const std::string p = song_path.string();
-        if (!q.empty()) {
+        int rank = 0;
+        if (!q.plain.empty()) {
             auto st = song_search_text.find(p);
             const std::string& text = (st != song_search_text.end()) ? st->second : search_fold(key.first);
-            if (!text.contains(q)) {
+            rank = search_rank(text, q);
+            if (rank < 0) {
                 continue;
             }
         }
@@ -4039,9 +4076,11 @@ std::vector<fs::path> Navigator::zdon_search(const std::string& query, const std
             continue;
         }
         total++;
-        if (hits.size() < limit) {
-            hits.push_back(song_path);
-        }
+        ranked.emplace_back(rank, song_path);
+    }
+    std::ranges::stable_sort(ranked, {}, &std::pair<int, fs::path>::first);
+    for (size_t i = 0; i < ranked.size() && i < limit; ++i) {
+        hits.push_back(std::move(ranked[i].second));
     }
     return hits;
 }
