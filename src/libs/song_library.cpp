@@ -8,6 +8,7 @@
 #include <thread>
 
 #include "gfx/han_fold_table.h"
+#include "gfx/han_homophone_table.h"
 
 namespace fs = std::filesystem;
 
@@ -26,6 +27,25 @@ static uint32_t han_fold(uint32_t cp) {
         }
     }
     return (lo < HAN_FOLD_TABLE_SIZE && HAN_FOLD_TABLE[lo].from == cp) ? HAN_FOLD_TABLE[lo].to : cp;
+}
+
+// A Han character becomes one representative of its toneless Mandarin reading (han_homophone_table.h), so a
+// homophone finds the title: 太古 finds 太鼓. A character with no reading (kana, Japanese-only kanji) is only
+// folded between scripts.
+static uint32_t han_search_key(uint32_t cp) {
+    size_t lo = 0, hi = HAN_HOMOPHONE_TABLE_SIZE;
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        if (HAN_HOMOPHONE_TABLE[mid].from < cp) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo < HAN_HOMOPHONE_TABLE_SIZE && HAN_HOMOPHONE_TABLE[lo].from == cp) {
+        return HAN_HOMOPHONE_TABLE[lo].to;
+    }
+    return han_fold(cp);
 }
 
 static std::string search_fold(const std::string& s) {
@@ -65,7 +85,7 @@ static std::string search_fold(const std::string& s) {
             out += static_cast<char>(std::tolower(static_cast<int>(cp)));
             continue;
         }
-        cp = han_fold(cp);
+        cp = han_search_key(cp);
         if (cp < 0x800) {
             out += static_cast<char>(0xC0 | (cp >> 6));
             out += static_cast<char>(0x80 | (cp & 0x3F));
