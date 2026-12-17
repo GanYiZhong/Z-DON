@@ -420,12 +420,12 @@ std::optional<Screens> LoadingScreen::update() {
         if (!global_data.cli_dan.empty()) {
             return on_screen_end(Screens::DAN_SELECT); // `--dan`
         }
-        if (global_data.needs_onboarding) {
-            return on_screen_end(Screens::ONBOARDING);
-        }
 #ifdef __EMSCRIPTEN__
         return on_screen_end(Screens::ENTRY);
 #else
+        if (global_data.needs_onboarding) {
+            return on_screen_end(Screens::ONBOARDING);
+        }
         return on_screen_end(Screens::ZDON_LOGIN); // Z-DON: on to the title at once unless the server wants a login
 #endif
     }

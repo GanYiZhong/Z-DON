@@ -32,6 +32,7 @@ void visit_config_fields(ConfigType& config, Visitor&& visit) {
         field("auto_update", &GeneralConfig::auto_update, false);
         field("fast_transitions", &GeneralConfig::fast_transitions, false);
         field("ignore_account_appearance", &GeneralConfig::ignore_account_appearance, false);
+        field("discord_rpc", &GeneralConfig::discord_rpc);
     });
 
     section("limits", config.limits, [](auto field) {
@@ -84,6 +85,7 @@ void visit_config_fields(ConfigType& config, Visitor&& visit) {
         field("target_fps", &VideoConfig::target_fps);
         field("vsync", &VideoConfig::vsync);
         field("renderer", &VideoConfig::renderer);
+        field("song_videos", &VideoConfig::song_videos);
     });
 
     visit_zdon_config_fields(config, visit); // Z-DON: its own fields (zdon_config_fields.h)

@@ -66,6 +66,7 @@ void Result2PScreen::on_screen_start() {
 std::optional<Screens> Result2PScreen::update() {
     Screen::update();
     double current_time = get_current_ms();
+    allnet_indicator.update(current_time);
     if (zdon_bgm_pending && current_time >= zdon_bgm_at_ms) {
         zdon_bgm_pending = false;
         audio.play_sound("ai_bgm", VolumePreset::MUSIC);

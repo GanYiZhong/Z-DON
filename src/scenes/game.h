@@ -51,6 +51,7 @@ protected:
     virtual PlayerNum restart_player_num() const { return global_data.player_num; }
     virtual Screens select_screen() const { return Screens::SONG_SELECT; }
     virtual Screens result_screen() const { return Screens::RESULT; }
+    virtual bool is_online_battle() const { return false; }
 
     // Z-DON: the pause menu (pause_menu.h); screens that handle Escape themselves turn it off
     PauseMenu pause_menu;
@@ -58,9 +59,15 @@ protected:
     bool window_was_focused = true;
     virtual bool pause_menu_allowed() const { return true; }
     bool can_pause() const;
-    void open_pause_menu();
+    virtual void open_pause_menu();
+    // the countdown after Resume has run out: the song goes on (the practice screen resumes its own way)
+    virtual void close_pause_menu();
+    virtual void restart_from_pause() { restart_song(); }
     // a frame while the menu or its countdown is up (everything else is frozen); back: where Back goes
     std::optional<Screens> update_pause_menu(Screens back);
+    std::optional<Screens> update_pause_menu(); // Back goes to select_screen()
+    // upstream's mode switcher: the other game modes this song could be played in
+    std::vector<PauseMenu::Mode> switchable_modes() const;
     // the focus left the window since the last call (not in test runs, whose window is hidden)
     bool focus_lost();
 
@@ -141,6 +148,7 @@ public:
     bool skipped = false;
     std::optional<std::pair<int, bool>> skip_pushed; // (count, skipped) last given to handle_skip
     std::unique_ptr<OutlinedText> skip_text;
+    sol::table skip_state, dan_state; // Lua background payloads, refilled every frame
     void init_skip();
     void update_skip();
     void poll_skip();
@@ -152,7 +160,7 @@ public:
     bool zdon_sudden_over = false;
     void zdon_sudden_death_check();
 
-    std::optional<Screens> global_keys();
+    virtual std::optional<Screens> global_keys();
 
     void update_background(double current_ms);
 

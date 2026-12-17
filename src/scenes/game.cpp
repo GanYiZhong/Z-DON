@@ -93,6 +93,7 @@ void GameScreen::on_screen_start() {
         }
     }
 
+    global_data.mode_switch = false;
     platform_trim_heap();
 }
 
@@ -104,6 +105,8 @@ Screens GameScreen::on_screen_end(Screens next_screen) {
     pause_menu = PauseMenu();
     background.reset();
     transition.reset();
+    skip_state = sol::table(); // never outlive the Lua state across a skin reload
+    dan_state = sol::table();
     global_data.camera = CameraConfig(); // TJA camera commands must not leak out of the song
 
     return Screen::on_screen_end(next_screen);
@@ -214,8 +217,10 @@ void GameScreen::initialize_chart(const fs::path& song) {
 }
 
 void GameScreen::initialize_song_movie() {
-    // merge 0ed42ec: upstream's empty / not-a-file guard, Z-DON's async open_movie
-    if (!parser->metadata.bgmovie.empty() && fs::is_regular_file(parser->metadata.bgmovie)) {
+    // merge 0ed42ec: upstream's empty / not-a-file guard, Z-DON's async open_movie; upstream's [video] song_videos
+    // switch
+    if (global_data.config->video.song_videos && !parser->metadata.bgmovie.empty() &&
+        fs::is_regular_file(parser->metadata.bgmovie)) {
         open_movie(parser->metadata.bgmovie);
     }
 }
@@ -228,6 +233,8 @@ void GameScreen::set_session_song_info(PlayerNum player_num) {
     session.song_title = localized_text(metadata.title, lang, LocalizedTextFallback::ENGLISH_OR_FIRST);
     session.song_subtitle = localized_text(metadata.subtitle, lang, LocalizedTextFallback::NONE);
     session.song_subtitle_full_display = metadata.subtitle_full_display;
+    const auto course = metadata.course_data.find(session.selected_difficulty);
+    session.song_level = course != metadata.course_data.end() ? static_cast<int>(course->second.level) : 0;
 }
 
 void GameScreen::apply_personal_best(Player& player) {
@@ -425,6 +432,54 @@ void GameScreen::toggle_pause() {
     }
 }
 
+std::vector<PauseMenu::Mode> GameScreen::switchable_modes() const {
+    struct Def {
+        Screens screen;
+        const char* label_key;
+        const char* required_script;
+        std::optional<SCO> disable_option;
+    };
+    static constexpr Def defs[] = {
+        {Screens::GAME, "entry_game", nullptr, std::nullopt},
+        {Screens::BATTLE_GAME, "entry_enso_battle", "enso_battle", SCO::DISABLE_ENSO_BATTLE},
+        {Screens::AI_GAME, "entry_ai_battle", "ai_support_menu", std::nullopt},
+        {Screens::GAME_PRACTICE, "entry_practice", nullptr, std::nullopt},
+    };
+    Screens current;
+    switch (select_screen()) {
+    case Screens::SONG_SELECT:
+    case Screens::SONG_SELECT_2P:
+        current = Screens::GAME;
+        break;
+    case Screens::BATTLE_SELECT:
+        current = Screens::BATTLE_GAME;
+        break;
+    case Screens::AI_SELECT:
+        current = Screens::AI_GAME;
+        break;
+    case Screens::PRACTICE_SELECT:
+        current = Screens::GAME_PRACTICE;
+        break;
+    default:
+        return {};
+    }
+    const bool solo = select_screen() != Screens::SONG_SELECT_2P && !global_data.credit.guest;
+    std::vector<PauseMenu::Mode> modes;
+    for (const Def& d : defs) {
+        if (d.screen == current || (d.disable_option && tex.options[*d.disable_option]) ||
+            (d.required_script && !script_manager.has_lua_script(d.required_script)) ||
+            font_manager.get_text_label(d.label_key).empty()) {
+            continue;
+        }
+        bool enabled = d.screen == Screens::GAME || solo;
+        if (d.screen == Screens::GAME_PRACTICE) {
+            enabled = enabled && global_data.credit.bncoin >= PRACTICE_BNCOIN_COST;
+        }
+        modes.push_back({d.screen, d.label_key, enabled});
+    }
+    return modes;
+}
+
 void GameScreen::restart_song() {
     pause_menu.reset();
     tex.cancel_predecode("result");
@@ -485,7 +540,7 @@ bool GameScreen::can_pause() const {
 void GameScreen::open_pause_menu() {
     pause_playback();
     pause_used = true;
-    pause_menu.open_menu(get_current_ms());
+    pause_menu.open_menu(get_current_ms(), switchable_modes());
     spdlog::info("Pause menu opened at {:.1f} ms", clock.position());
 }
 
@@ -499,6 +554,17 @@ bool GameScreen::focus_lost() {
     return lost;
 }
 
+// the countdown is over (or the practice screen's own resume): the song goes on
+void GameScreen::close_pause_menu() {
+    pause_menu.reset();
+    clear_input_buffers(); // nothing pressed while paused or counting down reaches the notes
+    resume_playback();
+}
+
+std::optional<Screens> GameScreen::update_pause_menu() {
+    return update_pause_menu(select_screen());
+}
+
 std::optional<Screens> GameScreen::update_pause_menu(Screens back) {
     const double now = get_current_ms();
     window_was_focused = zdon_test_mode() || is_window_focused();
@@ -509,9 +575,7 @@ std::optional<Screens> GameScreen::update_pause_menu(Screens back) {
     switch (action) {
     case PauseMenu::Action::RESUME: {
         const double held = pause_menu.paused_ms(now);
-        pause_menu.reset();
-        clear_input_buffers(); // nothing pressed while paused or counting down reaches the notes
-        resume_playback();
+        close_pause_menu();
         if (movie) {
             movie->delay(held);
         }
@@ -521,9 +585,17 @@ std::optional<Screens> GameScreen::update_pause_menu(Screens back) {
     case PauseMenu::Action::RESTART:
         pause_menu.reset();
         clear_input_buffers();
-        restart_song();
+        restart_from_pause();
         spdlog::info("Pause menu: restart");
         break;
+    case PauseMenu::Action::SWITCH_MODE: // upstream's mode switcher: leave for the chosen mode's game screen
+        pause_menu.reset();
+        if (pause_menu.chosen_mode == Screens::GAME_PRACTICE) {
+            global_data.credit.bncoin -= PRACTICE_BNCOIN_COST;
+        }
+        global_data.mode_switch = true;
+        spdlog::info("Pause menu: switch mode");
+        return on_screen_end(pause_menu.chosen_mode);
     case PauseMenu::Action::BACK:
         pause_menu.reset();
         spdlog::info("Pause menu: back");
@@ -663,7 +735,7 @@ void GameScreen::reward_score(const Player& player, const RemoteScoreSubmission&
     const auto& sd = global_data.session_data[static_cast<int>(player.player_num)];
     global_data.credit.songs[seat]++;
     network.submit_don_points(seat, submission.access_code, submission.gauge, sd.song_title);
-    network.submit_medals(seat, submission.access_code);
+    network.submit_medals(seat, submission.access_code, is_online_battle());
 
     if (global_data.campaign.kinotake_team[seat] >= 0) {
         const bool duet = std::ranges::count_if(
@@ -774,8 +846,10 @@ void GameScreen::push_skip_state() {
     }
     skip_pushed = std::pair{skip_count, skipped};
 
-    sol::state& lua = *script_manager.lua;
-    sol::table st = lua.create_table();
+    if (!skip_state.valid()) {
+        skip_state = script_manager.lua->create_table();
+    }
+    sol::table& st = skip_state;
     st["count"] = skip_count;
     st["total"] = SKIP_HITS;
     st["remaining"] = SKIP_HITS - skip_count;

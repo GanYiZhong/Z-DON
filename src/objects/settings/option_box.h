@@ -81,6 +81,8 @@ public:
     bool capture_done{false};
     // Z-DON: set when this option rewrote other options' config values (reset to defaults).
     bool reload_siblings{false};
+    bool wants_screen_change = false;
+    Screens pending_screen = Screens::INPUT_CALI;
 
     BaseOptionBox(const std::string& name, const std::string& description, const std::string& path);
 
@@ -315,7 +317,6 @@ public:
 
 private:
     Screens calibrate_screen;
-    bool wants_screen_change = false;
     std::unique_ptr<OutlinedText> button_text;
     std::unique_ptr<FadeAnimation> flicker_fade;
 };
@@ -378,3 +379,16 @@ std::optional<std::vector<int>> default_binding(const std::string& path);
 
 // Z-DON: localized built-in label for the rows above ("en" fallback).
 std::string settings_builtin_text(const std::string& key);
+
+class ScreenOptionBox : public BaseOptionBox {
+public:
+    ScreenOptionBox(const std::string& name, const std::string& description, const std::string& path,
+                    const std::string& label, Screens screen);
+
+    void confirm() override;
+    void draw() override;
+
+private:
+    Screens screen;
+    std::unique_ptr<OutlinedText> label_text;
+};

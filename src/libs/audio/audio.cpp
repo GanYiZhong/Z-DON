@@ -2790,6 +2790,10 @@ uint64_t AudioEngine::sound_play_count(const std::string& name) {
 }
 
 void AudioEngine::play_sound(const std::string& name, VolumePreset volume_preset, float gain) {
+    if (const int muted = muted_player.load(std::memory_order_relaxed);
+        muted != 0 && muted == PlayerSoundScope::player() && volume_preset != VolumePreset::MUSIC) {
+        return; // upstream: this player's sounds are dropped (mute_player_sounds)
+    }
     load_lazy_sound(name);
     if (fixed_step::on() && has_sound(name)) {
         fixed_step::audio_play(name, false);
@@ -2803,6 +2807,10 @@ void AudioEngine::play_sound(const std::string& name, VolumePreset volume_preset
 }
 
 void AudioEngine::play_sound(SoundId id, VolumePreset volume_preset, float gain) {
+    if (const int muted = muted_player.load(std::memory_order_relaxed);
+        muted != 0 && muted == PlayerSoundScope::player() && volume_preset != VolumePreset::MUSIC) {
+        return; // upstream: this player's sounds are dropped (mute_player_sounds)
+    }
     if (id == kNoSound) {
         return;
     }

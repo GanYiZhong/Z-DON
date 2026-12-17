@@ -616,8 +616,9 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
     if (zdon_stream) { // judged only as far as the opponent's hits have come; drawn at the music's time
         play_note_manager(zdon_judge_ms(ms_from_start), background);
         draw_note_manager(ms_from_start);
-    } else {
-        note_manager(ms_from_start, background);
+    } else { // upstream's live replay (online battle): notes past live_through_ms wait at the line instead of missing
+        play_note_manager(std::min(ms_from_start, live_through_ms), background);
+        draw_note_manager(ms_from_start);
     }
     combo_display.update(current_ms, combo);
     if (combo_announce.has_value()) {
@@ -753,7 +754,7 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
     }
 
     if (is_branch) {
-        evaluate_branch(zdon_stream ? zdon_judge_ms(ms_from_start) : ms_from_start);
+        evaluate_branch(zdon_stream ? zdon_judge_ms(ms_from_start) : std::min(ms_from_start, live_through_ms));
     }
     // Z-DON sudden death: the first 不可 (option 1) or 可 / 不可 (option 2) of the run; the AI lane never has it
     if (modifiers.zdon_sudden_death > 0 && !zdon_ai && !skipped_run && !sudden_failed &&
@@ -1602,7 +1603,7 @@ void Player::update_camera(double ms_from_start) {
 }
 
 double Player::zdon_judge_ms(double ms_from_start) const {
-    double t = std::min(ms_from_start, zdon_judge_limit_ms);
+    double t = std::min({ms_from_start, zdon_judge_limit_ms, live_through_ms});
     if (replay_cursor < replay_log.size()) { // a hit not played yet: nothing past it is missed before it
         t = std::min(t, replay_log[replay_cursor].first);
     }
@@ -2866,9 +2867,9 @@ void Player::use_lane_cover(const std::string& name) {
     }
 }
 
-void Player::use_ai_lane() {
+void Player::use_ai_lane(bool show_name) {
     ai_lane = true;
-    show_lane_name = false;
+    show_lane_name = show_name;
     if (tex.has_texture("lane/ai_lane_cover")) {
         lane_cover_tex_id = tex.get_texture("lane/ai_lane_cover");
     }

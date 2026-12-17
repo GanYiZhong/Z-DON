@@ -35,6 +35,7 @@ protected:
     }
     void handle_input_selecting() override;
     void select_song(SongBox* song) override;
+    std::optional<Screens> on_download_failed() override;
 
 public:
     void on_screen_start() override;
@@ -95,6 +96,7 @@ class BattleResultScreen : public ResultScreen {
     double opened_ms = 0;
 
 protected:
+    bool owns_back_key() const override { return board.has_value(); }
     Screens select_screen() const override { return Screens::BATTLE_SELECT; }
     bool run_failed() const override { return false; }
     double reveal_end_ms() override { return board ? 0.0 : ResultScreen::reveal_end_ms(); }

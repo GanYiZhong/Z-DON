@@ -50,6 +50,10 @@ std::unique_ptr<BaseOptionBox> SettingsBox::make_option_box(const rapidjson::Val
         values_map["auto"] = it != auto_label.end() ? it->second : auto_label.at("en");
     }
 
+    if (type == "songfiles") {
+        return std::make_unique<ScreenOptionBox>(
+            name, desc, path, values_map.contains("open") ? values_map["open"] : "Open", Screens::SONG_FILES);
+    }
     if (type == "audiooffset") {
         return std::make_unique<AudioOffsetOptionBox>(name, desc, path);
     }
@@ -156,6 +160,11 @@ SettingsBox::SettingsBox(std::string name, const std::string& label_text, const 
                 !platform_offers_setting(opt["path"].GetString(), "")) {
                 continue;
             }
+#ifndef YATAIDON_HAS_DISCORD
+            if (opt.IsObject() && opt.HasMember("path") && opt["path"] == "general/discord_rpc") {
+                continue;
+            }
+#endif
             try {
                 const auto t0 = std::chrono::steady_clock::now();
                 options.push_back(make_option_box(it->value));
@@ -350,6 +359,10 @@ std::optional<Screens> SettingsBox::pending_screen_change() {
     for (auto& opt : options) {
         if (auto screen = opt->take_screen_change()) {
             return screen;
+        }
+        if (opt->wants_screen_change) {
+            opt->wants_screen_change = false;
+            return opt->pending_screen;
         }
     }
     return std::nullopt;

@@ -182,6 +182,7 @@ std::optional<Screens> Game2PScreen::update() {
     }
 
     double current_time = get_current_ms();
+    allnet_indicator.update(current_time);
     if (pause_menu.active()) {
         return update_pause_menu(select_screen()); // Z-DON: pause menu (pause_menu.h)
     }

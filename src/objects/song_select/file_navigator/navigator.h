@@ -61,6 +61,7 @@ private:
     bool built_waiwai = false;
     bool built_is_2p = false;
     bool built_ai_assigned = false;
+    std::vector<fs::path> built_online_shared;
 
     std::optional<InlineState> inline_state;
     std::optional<fs::path> pending_inline_path;
@@ -154,7 +155,9 @@ private:
     void enqueue_inline_box(std::unique_ptr<BaseBox> box);
     void parse_song_list(const fs::path& path, const BoxDef& box_def, bool inline_mode);
     void load_current_directory_async(const fs::path path);
-    void clear_directory_state(); // merge 0ed42ec: upstream's split of load_all_roots
+    void clear_directory_state(bool keep_genre_bg = false); // merge 0ed42ec: upstream's split of load_all_roots
+    void add_online_boxes(); // online battle host: the shared songs and opponent picks folders
+    void load_collection_online_shared(const fs::path& path, const BoxDef& box_def);
     void load_all_roots();
     void load_collection_difficulty(const fs::path& path, const BoxDef& box_def, int course, int level, int order = 1);
     void load_from_song_list(const fs::path& path, const BoxDef& box_def, bool mark_favorite);
@@ -186,8 +189,10 @@ public:
 
     std::atomic<bool> is_processing{false};
     bool hide_dan = false;
-    bool hide_collections = false; // guests only: no collection folders, favorites or recent
-    bool ai_assigned = false;      // AI battle rank 10: show the assigned songs folder
+    bool hide_collections = false;       // guests only: no collection folders, favorites or recent
+    bool ai_assigned = false;            // AI battle rank 10: show the assigned songs folder
+    std::vector<fs::path> online_shared; // online battle host: songs both players own
+    bool remote = false;                 // online battle guest: boxes built from the host's view, not from disk
     bool waiwai = false;
     bool is_2p = false;
     bool inline_streaming = false;
@@ -211,6 +216,8 @@ public:
     void release_text();
 
     void reset_for_skin_reload();
+    // The song folders changed on disk: the next init() rescans everything.
+    void reset_library();
     void add_to_recent(const SongBox* song);
     void toggle_favorite(SongBox* song);
     void refresh_scores();
@@ -224,6 +231,16 @@ public:
     void cancel_diff_sort();
     void load_current_directory(fs::path path);
     bool close_folder(); // false: not inside one
+    // folder: the inline-open folder whose songs are boxes[first, first + count), drawn inside its genre frame
+    void show_remote(std::vector<std::unique_ptr<BaseBox>> boxes, int cursor,
+                     std::unique_ptr<FolderBox> folder = nullptr, int first = 0, int count = 0);
+    void end_remote();
+    const std::vector<std::unique_ptr<BaseBox>>& boxes() const { return items; }
+    int cursor() const { return open_index; }
+    bool folder_closing() const { return inline_state && inline_state->fading_out; }
+    const InlineState* open_folder() const {
+        return inline_state && !inline_state->fading_out ? &*inline_state : nullptr;
+    }
     bool jump_to_song(const std::string& hash);
     bool jump_to_song_path(const fs::path& song_path);
     // defer_box (Green AI select, skin key zdon_ai_card_hold_ms): the other boxes leave now, the card widens later

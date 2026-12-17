@@ -69,6 +69,7 @@ struct GeneralConfig {
     int zdon_lane3d_preset = 0;            // the view each song starts in: 0 flat, 1 tilt, 2 highway, 3 angle
     bool zdon_lane3d_hint_shown = false;   // the controls' hint was shown once
     bool ignore_account_appearance = true;
+    bool discord_rpc = true;
 };
 
 struct LimitsConfig {
@@ -183,6 +184,7 @@ struct VideoConfig {
     bool zdon_texture_compression = true; // Z-DON: skin textures as BC7 (texture_bc7.h)
     // Z-DON (Windows, raylib): borderless is a window one pixel taller than the monitor, which keeps DWM composing
     bool zdon_composited_fullscreen = false;
+    bool song_videos = true;
 };
 
 struct Config {

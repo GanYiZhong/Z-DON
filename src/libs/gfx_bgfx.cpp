@@ -51,6 +51,23 @@
 #include "shaders/dxbc/vs_outline_skin.sc.bin.h"
 #include "shaders/dxbc/vs_sprite.sc.bin.h"
 #endif
+#ifdef __APPLE__
+#include "shaders/metal/fs_2d.sc.bin.h"
+#include "shaders/metal/fs_colortransform.sc.bin.h"
+#include "shaders/metal/fs_cutout.sc.bin.h"
+#include "shaders/metal/fs_face.sc.bin.h"
+#include "shaders/metal/fs_mesh.sc.bin.h"
+#include "shaders/metal/fs_null.sc.bin.h"
+#include "shaders/metal/fs_outline.sc.bin.h"
+#include "shaders/metal/fs_outline_fxaa.sc.bin.h"
+#include "shaders/metal/fs_sprite.sc.bin.h"
+#include "shaders/metal/vs_2d.sc.bin.h"
+#include "shaders/metal/vs_mesh.sc.bin.h"
+#include "shaders/metal/vs_mesh_skin.sc.bin.h"
+#include "shaders/metal/vs_outline.sc.bin.h"
+#include "shaders/metal/vs_outline_skin.sc.bin.h"
+#include "shaders/metal/vs_sprite.sc.bin.h"
+#endif
 #include "shaders/essl/fs_2d.sc.bin.h"
 #include "shaders/essl/fs_colortransform.sc.bin.h"
 #include "shaders/essl/fs_cutout.sc.bin.h"
@@ -345,6 +362,7 @@ namespace {
         bgfx::TextureHandle handle = BGFX_INVALID_HANDLE;
         int filter = FILTER_POINT; // raylib's defaults
         int wrap = WRAP_REPEAT;
+        std::vector<uint8_t> cpu_rgba;
     };
 
     struct ProgramSlot {
@@ -381,6 +399,9 @@ namespace {
     };
 
     SDL_Window* window = nullptr;
+#ifdef __APPLE__
+    SDL_MetalView metal_view = nullptr;
+#endif
     unsigned window_flags = 0;
     bool should_close = false;
     std::string renderer_preference = "auto";
@@ -843,8 +864,8 @@ namespace {
 
     // Shader binaries per backend family; the active renderer picks one at program creation.
     struct Bin {
-        const uint8_t *spv, *glsl, *essl, *dxbc;
-        uint32_t spv_size, glsl_size, essl_size, dxbc_size;
+        const uint8_t *spv, *glsl, *essl, *dxbc, *mtl;
+        uint32_t spv_size, glsl_size, essl_size, dxbc_size, mtl_size;
 
         std::pair<const uint8_t*, uint32_t> pick() const {
             switch (bgfx::getRendererType()) {
@@ -855,6 +876,8 @@ namespace {
             case bgfx::RendererType::Direct3D11:
             case bgfx::RendererType::Direct3D12:
                 return {dxbc, dxbc_size};
+            case bgfx::RendererType::Metal:
+                return {mtl, mtl_size};
             default:
                 return {spv, spv_size};
             }
@@ -867,10 +890,17 @@ namespace {
 #define BIN_DXBC(name) nullptr
 #define BIN_DXBC_SIZE(name) 0u
 #endif
+#ifdef __APPLE__
+#define BIN_MTL(name) name##_mtl
+#define BIN_MTL_SIZE(name) sizeof(name##_mtl)
+#else
+#define BIN_MTL(name) nullptr
+#define BIN_MTL_SIZE(name) 0u
+#endif
 #define BIN(name)                                                                                                      \
     Bin {                                                                                                              \
-        name##_spv, name##_glsl, name##_essl, BIN_DXBC(name), sizeof(name##_spv), sizeof(name##_glsl),                 \
-            sizeof(name##_essl), BIN_DXBC_SIZE(name)                                                                   \
+        name##_spv, name##_glsl, name##_essl, BIN_DXBC(name), BIN_MTL(name), sizeof(name##_spv), sizeof(name##_glsl),  \
+            sizeof(name##_essl), BIN_DXBC_SIZE(name), BIN_MTL_SIZE(name)                                               \
     }
 
     bgfx::ShaderHandle make_shader(const Bin& bin) {
@@ -909,6 +939,17 @@ namespace {
         type = bgfx::NativeWindowHandleType::Default;
         return;
 #endif
+#ifdef __APPLE__
+        // bgfx's Metal renderer draws into a CAMetalLayer handed over as the window handle.
+        (void)props;
+        if (!metal_view) {
+            metal_view = SDL_Metal_CreateView(window);
+        }
+        ndt = nullptr;
+        nwh = metal_view ? SDL_Metal_GetLayer(metal_view) : nullptr;
+        type = bgfx::NativeWindowHandleType::Default;
+        return;
+#endif
         if (std::strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0) {
             ndt = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nullptr);
             nwh = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr);
@@ -928,18 +969,22 @@ namespace {
             static constexpr std::pair<const char*, bgfx::RendererType::Enum> known[] = {
                 {"vulkan", bgfx::RendererType::Vulkan},         {"opengl", bgfx::RendererType::OpenGL},
                 {"opengles", bgfx::RendererType::OpenGLES},     {"direct3d11", bgfx::RendererType::Direct3D11},
-                {"direct3d12", bgfx::RendererType::Direct3D12},
+                {"direct3d12", bgfx::RendererType::Direct3D12}, {"metal", bgfx::RendererType::Metal},
             };
             for (const auto& [key, type] : known) {
                 if (SDL_strcasecmp(name, key) == 0) {
                     return {type};
                 }
             }
-            spdlog::warn("bgfx: unknown renderer '{}' (vulkan, opengl, opengles, direct3d11, direct3d12), using the "
-                         "default order",
+            spdlog::warn("bgfx: unknown renderer '{}' (vulkan, opengl, opengles, direct3d11, direct3d12, metal), "
+                         "using the default order",
                          name);
         }
+#ifdef __APPLE__
+        return {bgfx::RendererType::Metal};
+#else
         return {bgfx::RendererType::OpenGL, bgfx::RendererType::Vulkan, bgfx::RendererType::OpenGLES};
+#endif
     }
 
     void reset_backbuffer() {
@@ -1099,7 +1144,14 @@ void init_window(int width, int height, const char* title) {
     window = SDL_CreateWindow(title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width, height,
                               (window_flags & window_flag::RESIZABLE) ? SDL_WINDOW_RESIZABLE : 0);
 #else
-    window = SDL_CreateWindow(title, width, height, (window_flags & window_flag::RESIZABLE) ? SDL_WINDOW_RESIZABLE : 0);
+    SDL_WindowFlags sdl_flags = (window_flags & window_flag::RESIZABLE) ? SDL_WINDOW_RESIZABLE : 0;
+    if (window_flags & window_flag::HIGHDPI) {
+        sdl_flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    }
+#ifdef __APPLE__
+    sdl_flags |= SDL_WINDOW_METAL;
+#endif
+    window = SDL_CreateWindow(title, width, height, sdl_flags);
 #endif
     if (!window) {
         spdlog::critical("SDL_CreateWindow failed: {}", SDL_GetError());
@@ -1224,6 +1276,12 @@ void close_window() {
     bgfx::destroy(s_tex_color);
     bgfx::shutdown();
     palette_frames.clear();
+#ifdef __APPLE__
+    if (metal_view) {
+        SDL_Metal_DestroyView(metal_view);
+        metal_view = nullptr;
+    }
+#endif
     SDL_DestroyWindow(window);
     window = nullptr;
 }
@@ -1533,6 +1591,7 @@ void unload_texture(Texture tex) {
         }
         bgfx::destroy(t->handle);
         t->handle = BGFX_INVALID_HANDLE;
+        t->cpu_rgba = {};
     }
 }
 
@@ -1589,10 +1648,27 @@ void update_texture(Texture tex, const void* pixels) {
     }
 }
 
+void retain_texture_pixels(Texture tex, Image image) {
+    TextureSlot* t = texture_slot(tex.id);
+    if (!t || !image.data) {
+        return;
+    }
+    Image rgba = image_copy(image);
+    image_format(&rgba, pixel_format::RGBA8);
+    t->cpu_rgba.assign(static_cast<uint8_t*>(rgba.data),
+                       static_cast<uint8_t*>(rgba.data) + rgba.width * rgba.height * 4);
+    unload_image(rgba);
+}
+
 Image load_image_from_texture(Texture tex) {
     const TextureSlot* t = texture_slot(tex.id);
     if (!t) {
         return {};
+    }
+    if (!t->cpu_rgba.empty()) {
+        Image img = gen_image_color(tex.width, tex.height, Color::BLANK);
+        std::memcpy(img.data, t->cpu_rgba.data(), t->cpu_rgba.size());
+        return img;
     }
     flush();
     // Blit mip 0 into a CPU-readable copy and run frames until it arrives. Those are FLUSH frames
@@ -2815,6 +2891,7 @@ Model load_model(const char* path) {
             Image img = load_gltf_image(pbr.base_color_texture.texture->image, dir);
             if (img.data) {
                 mat.maps[material_map::DIFFUSE].texture = load_texture_from_image(img);
+                retain_texture_pixels(mat.maps[material_map::DIFFUSE].texture, img);
                 unload_image(img);
             }
         }

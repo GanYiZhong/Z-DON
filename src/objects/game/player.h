@@ -2,6 +2,7 @@
 
 #include <array>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
@@ -127,7 +128,7 @@ public:
     void use_upai_lane();
     // AI battle: the AI lane's cover and background, no course mark and no plate (the skin draws the AI's)
     void use_lane_cover(const std::string& name);
-    void use_ai_lane();
+    void use_ai_lane(bool show_name = false);
     void draw_shared_kusudama() {
         if (kusudama_counter.has_value() && kusudama_partner != nullptr) {
             kusudama_counter->draw();
@@ -186,6 +187,16 @@ public:
     double zdon_judge_limit_ms = 1e18;
     bool zdon_silent_replay = false; // Z-DON online battle: the opponent's hits make no sound here
     double zdon_judge_ms(double ms_from_start) const;
+    // a replay still arriving: notes past live_through_ms wait at the line instead of missing
+    void start_live_replay() {
+        load_replay({});
+        live_through_ms = -std::numeric_limits<double>::infinity();
+    }
+    void append_replay(const InputLog& more, double through_ms) {
+        replay_log.insert(replay_log.end(), more.begin(), more.end());
+        live_through_ms = std::max(live_through_ms, through_ms);
+    }
+    void end_live_replay() { live_through_ms = std::numeric_limits<double>::infinity(); }
     void apply_replay_appearance(const PlayerData& pd);
     void use_costume(int cos_index);
     bool is_skip_enabled() const { return modifiers.skip; }
@@ -276,6 +287,7 @@ private:
     bool replay_active = false;
     InputLog replay_log;
     size_t replay_cursor = 0;
+    double live_through_ms = std::numeric_limits<double>::infinity();
     bool is_dan{false};
     int difficulty;
     int visual_offset;

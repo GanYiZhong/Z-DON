@@ -335,7 +335,6 @@ void EntryScreen::finish_login(RemoteLogin remote) {
         }
         if (u.import_requested) {
             scores_manager.export_to_hiroba(code, code);
-            network.clear_import_flag(code);
         }
         set_user_appearance(u.settings.contains("skin") ? u.settings.at("skin") : std::string(),
                             u.settings.contains("language") ? u.settings.at("language") : std::string());
@@ -559,7 +558,6 @@ Screens EntryScreen::on_screen_end(Screens next_screen) {
 
 bool EntryScreen::join_by_drum() {
     static constexpr std::array seats{PlayerNum::P1, PlayerNum::P2};
-    // NOLINTNEXTLINE(readability-qualified-auto): the iterator is a pointer only in libstdc++
     const auto hit = std::ranges::find_if(seats, [this](PlayerNum seat) {
         return !seat_joined(seat) && (is_l_don_pressed(seat) || is_r_don_pressed(seat));
     });
@@ -957,7 +955,7 @@ std::optional<Screens> EntryScreen::update() {
         bncoin_popup_->update(current_time);
         if (bncoin_popup_->is_done()) {
             if (bncoin_popup_->paid()) {
-                global_data.credit.bncoin -= BNCOIN_PRACTICE_COST;
+                global_data.credit.bncoin -= PRACTICE_BNCOIN_COST;
             }
             const bool paid = bncoin_popup_->paid();
             bncoin_popup_.reset();
@@ -1055,9 +1053,9 @@ void EntryScreen::open_reward_shop() {
 void EntryScreen::open_bncoin_popup() {
     const bool two_players = !box_manager->selection_allowed();
     const char* kind = two_players                                        ? "onlyplay"
-                       : global_data.credit.bncoin < BNCOIN_PRACTICE_COST ? "shortage"
+                       : global_data.credit.bncoin < PRACTICE_BNCOIN_COST ? "shortage"
                                                                           : "practice";
-    auto popup = std::make_unique<BanaCoinPopup>(kind, global_data.credit.bncoin, BNCOIN_PRACTICE_COST);
+    auto popup = std::make_unique<BanaCoinPopup>(kind, global_data.credit.bncoin, PRACTICE_BNCOIN_COST);
     if (popup->unavailable()) { // skin without the popups: practice as before
         if (two_players) {
             audio.play_sound("kat", VolumePreset::HITSOUND);

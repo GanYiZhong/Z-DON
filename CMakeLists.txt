@@ -143,7 +143,7 @@ elseif(APPLE AND NOT IOS)
 elseif(IOS)
     file(GLOB PLATFORM_SOURCES src/platform/*_ios.mm src/platform/*_ios.cpp src/platform/platform_mobile.cpp)
 elseif(EMSCRIPTEN)
-    file(GLOB PLATFORM_SOURCES src/platform/*_emscripten.cpp src/platform/platform_desktop.cpp)
+    file(GLOB PLATFORM_SOURCES src/platform/*_emscripten.cpp)
 elseif(UNIX)
     file(GLOB PLATFORM_SOURCES src/platform/*_linux.cpp src/platform/platform_posix.cpp
         src/platform/platform_desktop.cpp)
@@ -199,6 +199,13 @@ endif()
 
 if(YATAIDON_LIBNFC STREQUAL "ON" AND NOT CARD_READER_ENABLED)
   message(FATAL_ERROR "libnfc requires networking and a supported desktop platform")
+endif()
+
+# Discord Rich Presence talks to the desktop client over local IPC
+if(WIN32 OR (UNIX AND NOT ANDROID AND NOT IOS AND NOT EMSCRIPTEN))
+  set(DISCORD_ENABLED ON)
+  file(GLOB DISCORD_SOURCES src/libs/optional/discord_rpc.cpp)
+  list(APPEND CppFiles ${DISCORD_SOURCES})
 endif()
 
 list(APPEND CppFiles ${PLATFORM_SOURCES})
@@ -322,6 +329,24 @@ add_custom_command(
 )
 target_sources(${PROJECT_NAME} PRIVATE ${_default_font_cpp})
 
+# Executable icon: Windows embeds it in the .exe; Linux/macOS binaries cannot, so the window sets it
+if(WIN32)
+  enable_language(RC)
+  target_sources(${PROJECT_NAME} PRIVATE platform/desktop/icon.rc)
+elseif(UNIX AND NOT ANDROID AND NOT IOS AND NOT EMSCRIPTEN AND NOT YATAIDON_USE_SDL2)
+  set(_icon ${CMAKE_SOURCE_DIR}/platform/desktop/icon.png)
+  set(_icon_cpp ${CMAKE_BINARY_DIR}/generated/window_icon_png.cpp)
+  add_custom_command(
+    OUTPUT ${_icon_cpp}
+    COMMAND ${CMAKE_COMMAND} -DIN=${_icon} -DOUT=${_icon_cpp} -DNAME=window_icon_png
+            -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+    DEPENDS ${_icon} ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+    VERBATIM
+  )
+  target_sources(${PROJECT_NAME} PRIVATE ${_icon_cpp})
+  target_compile_definitions(${PROJECT_NAME} PRIVATE YATAIDON_HAS_WINDOW_ICON)
+endif()
+
 if(YATAIDON_GFX_BACKEND STREQUAL "raylib")
   target_link_libraries(${PROJECT_NAME} PRIVATE raylib)
 else()
@@ -333,6 +358,9 @@ else()
   set(_shader_profiles spirv 430 300_es)
   if(WIN32)
     list(APPEND _shader_profiles s_5_0) # Direct3D 11 and 12 both load DXBC
+  endif()
+  if(APPLE)
+    list(APPEND _shader_profiles metal)
   endif()
   foreach(_type VERTEX FRAGMENT)
     string(SUBSTRING ${_type} 0 1 _prefix)
@@ -405,6 +433,10 @@ endif()
 if(YATAIDON_LIBNFC_TARGET)
   target_link_libraries(${PROJECT_NAME} PRIVATE ${YATAIDON_LIBNFC_TARGET})
   target_compile_definitions(${PROJECT_NAME} PRIVATE YATAIDON_HAS_LIBNFC)
+endif()
+
+if(DISCORD_ENABLED)
+  target_compile_definitions(${PROJECT_NAME} PRIVATE YATAIDON_HAS_DISCORD)
 endif()
 
 if(CARD_READER_ENABLED)

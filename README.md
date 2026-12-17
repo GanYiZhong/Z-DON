@@ -430,7 +430,7 @@ problems with YataiDON itself belong in [YataiDON's Issues](https://github.com/Y
 
 Z-DON is built on the work of [YataiDON](https://github.com/Yonokid/YataiDON) and all its contributors:
 IID, mc08, QBaraki, KabanFriends, DragonRatTiger, Komi, sumandrew, WallK, dpkgluci, Ape, chuchy (osu parser),
-churrochef (vertical scroll), cainan (3D don chan), RyutoSetsujin, Nyannurs, fehpizza (logo), Radix, Thonktheta,
+churrochef (vertical scroll), cainan (3D don chan), RyutoSetsujin, Nyannurs, fehpizza (logo), WilliamDavi (icon), Radix, Thonktheta,
 SomehowScarlet, SunnyDeez. The website's difficulty table data comes from
 [YataiDON-Syakai](https://github.com/Yonokid/YataiDON-Syakai). The practice mode is modelled on PaulSimulator's
 training mode; some hit timing ideas come from GuminTaiko, and the TJA / osu!taiko additions follow OpenTaiko,

@@ -260,6 +260,8 @@ public:
     void play_player_sound(const std::string& name, PlayerNum player, VolumePreset preset = VolumePreset::NONE,
                            float gain = 1.0f);
     void set_two_player_mode(bool enabled);
+    // sounds played for this player (PlayerSoundScope) are dropped; 0 mutes nobody
+    void mute_player_sounds(int player) { muted_player.store(player, std::memory_order_relaxed); }
     bool has_sound(const std::string& name);
     // merge 4917fdc8 (upstream 0450546b): the sound was loaded with a <name>_start intro (it loops after it)
     bool has_loop_intro(const std::string& name);
@@ -426,6 +428,7 @@ private:
 
     // ---- two-player routing (set_two_player_mode) ----
     std::atomic<bool> two_player_mode{false};
+    std::atomic<int> muted_player{0}; // mute_player_sounds
     // the player (0 = 1P, 1 = 2P) whose channel a play/control of s goes to, -1 for both
     int sound_player(const SoundSlot& s, VolumePreset preset = VolumePreset::NONE) const;
     // id's cursor for player, created on first use (takes names_lock; null when the slots are full)

@@ -307,9 +307,17 @@ double WaiwaiResultScreen::reveal_end_ms() {
 std::optional<Screens> WaiwaiResultScreen::update() {
     Screen::update();
     const double current_ms = get_current_ms();
+    allnet_indicator.update(current_ms);
     fade_in->update(current_ms);
     for (auto& chara : charas) {
         chara->update(current_ms);
+    }
+    // the base back-key check is gated on reveal_end_ms(), and the reveal ending leaves the screen at once
+    if (fade_out && !exiting() && skip_enabled_ms > 0 && current_ms >= skip_enabled_ms &&
+        check_key_pressed(global_data.config->keys.back_key)) {
+        quitting = true;
+        start_fade_out();
+        audio.play_sound("don", VolumePreset::HITSOUND);
     }
     update_input_and_timeout(current_ms);
     if (overlay && fade_in->is_finished()) {

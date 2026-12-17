@@ -25,7 +25,7 @@ static const std::string& battle_access_code() {
                                                    : global_data.config->network.access_code_2;
 }
 
-void BattleSongSelectScreen::on_screen_start() {
+static BattleStatus load_battle_status() {
     const std::string& code = battle_access_code();
     const BattleStatus status = code.empty() ? BattleStatus{} : network.fetch_battle_status(code);
     battle.tracked = status.answered;
@@ -41,6 +41,11 @@ void BattleSongSelectScreen::on_screen_start() {
     if (status.answered && global_data.battle_skills.empty()) {
         global_data.battle_skills = status.skills;
     }
+    return status;
+}
+
+void BattleSongSelectScreen::on_screen_start() {
+    const BattleStatus status = load_battle_status();
     global_data.hold_genre_voice = !status.story.empty() && script_manager.has_lua_script("battle_story");
     SongSelectScreen::on_screen_start();
     if (audio.has_sound("voice_battle_begin")) {
@@ -79,6 +84,7 @@ std::optional<Screens> BattleSongSelectScreen::update() {
         return next;
     }
     const double current_ms = get_current_ms();
+    poll_touch_drum_taps();
     if (menu_left_pressed()) {
         story->input(StoryScript::LEFT);
     } else if (menu_right_pressed()) {
@@ -87,6 +93,7 @@ std::optional<Screens> BattleSongSelectScreen::update() {
         story->input(StoryScript::DECIDE);
     }
     story->update(current_ms);
+    allnet_indicator.update(current_ms);
     if (story->is_done()) {
         network.mark_battle_story(battle_access_code(), story->played());
         story.reset();
@@ -100,6 +107,7 @@ std::optional<Screens> BattleSongSelectScreen::update() {
 void BattleSongSelectScreen::draw() {
     if (story) {
         story->draw();
+        allnet_indicator.draw();
         return;
     }
     SongSelectScreen::draw();
@@ -134,6 +142,11 @@ void BattleSongSelectScreen::handle_input_selecting() {
     if (picker.open_if_decided(picker.hovered_course(state, *player), *player, diff_select_timer, get_current_ms())) {
         audio.play_sound("voice_battle_finediff", VolumePreset::VOICE);
     }
+}
+
+std::optional<Screens> BattleSongSelectScreen::on_download_failed() {
+    picker.reset();
+    return SongSelectScreen::on_download_failed();
 }
 
 void BattleSongSelectScreen::select_song(SongBox* song) {
@@ -217,6 +230,9 @@ void BattleGameScreen::apply_overlay_layout() {
 }
 
 void BattleGameScreen::on_screen_start() {
+    if (global_data.mode_switch) {
+        load_battle_status();
+    }
     GameScreen::on_screen_start();
     tex.load_folders("game", {"enso_battle", "battle_stage"});
     overlay.emplace();

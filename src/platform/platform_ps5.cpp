@@ -164,6 +164,8 @@ namespace ps5_controls {
 
 } // namespace ps5_controls
 
+void platform_config_defaults(Config&) {}
+
 void platform_load_config(Config& config, const toml::table& file) {
     // Apply the requested DualSense layout once; retain later rebindings.
     if (file["ps5"]["controller_layout_version"].value_or(0) < 2) {
@@ -252,3 +254,7 @@ bool platform_preload_song_previews() {
 
 void platform_configure_allocator() {}
 void platform_trim_heap() {}
+
+bool platform_sync_file(const std::filesystem::path&) {
+    return true;
+}

@@ -16,15 +16,16 @@ static bool zdon_ai_result_lane(PlayerNum p) {
     return (global_data.zdon_ai.active || zdon_online.active()) && p == PlayerNum::P2;
 }
 
-ResultPlayer::ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p)
+ResultPlayer::ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p, const PlayerData* profile)
     : player_num(player_num), has_2p(has_2p), is_2p(is_2p) {
     PlayerSoundScope audio_owner(player_num);
     std::string player_id = get_player_id(player_num);
-    auto pd = scores_manager.get_player_data(player_id);
-    if (global_data.zdon_ai.active && player_num == PlayerNum::P2) {
+    auto pd = profile ? std::optional(*profile) : scores_manager.get_player_data(player_id);
+    if (!profile && global_data.zdon_ai.active && player_num == PlayerNum::P2) {
         pd = zdon_ai_player_data(global_data.zdon_ai.level); // Z-DON AI battle
     }
-    if (zdon_online.active() && player_num == PlayerNum::P2) { // Z-DON online battle: the opponent, not 2P's profile
+    // Z-DON online battle: the opponent, not 2P's profile (upstream's online battle hands its own profile in)
+    if (!profile && zdon_online.active() && player_num == PlayerNum::P2) {
         pd = zdon_online.opponent;
         global_data.session_data[static_cast<int>(player_num)].result_data.prev_score =
             global_data.session_data[static_cast<int>(player_num)].result_data.score;

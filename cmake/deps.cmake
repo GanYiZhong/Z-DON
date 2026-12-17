@@ -171,8 +171,41 @@ else()
     set(YATAIDON_HOST_SHADERC "${CMAKE_SOURCE_DIR}/.cmake-deps/bgfx-build/cmake/bgfx/shaderc"
         CACHE FILEPATH "Host shaderc")
     if(NOT EXISTS "${YATAIDON_HOST_SHADERC}")
-      message(FATAL_ERROR "Host shaderc not found at ${YATAIDON_HOST_SHADERC}: "
-        "build a desktop bgfx tree first or set YATAIDON_HOST_SHADERC")
+      # No desktop bgfx tree (e.g. a Mac whose desktop build uses raylib): build shaderc for the
+      # host from the sources just fetched. Runs at configure time, outside Xcode's target SDK env.
+      set(_host_dir "${CMAKE_SOURCE_DIR}/.cmake-deps/bgfx-host")
+      set(_host_shaderc "${_host_dir}/cmake/bgfx/shaderc")
+      if(NOT EXISTS "${_host_shaderc}")
+        message(STATUS "Building host shaderc in ${_host_dir}...")
+        FetchContent_GetProperties(bx_source SOURCE_DIR _bx_dir)
+        FetchContent_GetProperties(bimg_source SOURCE_DIR _bimg_dir)
+        find_program(_host_ninja ninja)
+        set(_host_generator "Unix Makefiles")
+        if(_host_ninja)
+          set(_host_generator Ninja)
+        endif()
+        execute_process(
+          COMMAND ${CMAKE_COMMAND} -E env --unset=SDKROOT --unset=IPHONEOS_DEPLOYMENT_TARGET
+                  ${CMAKE_COMMAND} -S ${bgfx_SOURCE_DIR} -B ${_host_dir}
+                  -G "${_host_generator}" -DCMAKE_BUILD_TYPE=Release
+                  -DBX_DIR=${_bx_dir} -DBIMG_DIR=${_bimg_dir} -DBGFX_DIR=${_bgfx_patch_dir}
+                  -DBGFX_BUILD_EXAMPLES=OFF -DBGFX_BUILD_TESTS=OFF -DBGFX_BUILD_TOOLS=ON
+                  -DBGFX_BUILD_TOOLS_SHADER=ON -DBGFX_BUILD_TOOLS_TEXTURE=OFF
+                  -DBGFX_BUILD_TOOLS_GEOMETRY=OFF -DBGFX_BUILD_TOOLS_BIN2C=OFF -DBGFX_INSTALL=OFF
+          RESULT_VARIABLE _host_result)
+        if(_host_result EQUAL 0)
+          execute_process(
+            COMMAND ${CMAKE_COMMAND} -E env --unset=SDKROOT --unset=IPHONEOS_DEPLOYMENT_TARGET
+                    ${CMAKE_COMMAND} --build ${_host_dir} --target shaderc --parallel
+            RESULT_VARIABLE _host_result)
+        endif()
+      endif()
+      if(EXISTS "${_host_shaderc}")
+        set(YATAIDON_HOST_SHADERC "${_host_shaderc}" CACHE FILEPATH "Host shaderc" FORCE)
+      else()
+        message(FATAL_ERROR "Host shaderc not found at ${YATAIDON_HOST_SHADERC} and building it in "
+          "${_host_dir} failed: build a desktop bgfx tree first or set YATAIDON_HOST_SHADERC")
+      endif()
     endif()
     add_executable(bgfx::shaderc IMPORTED GLOBAL)
     set_target_properties(bgfx::shaderc PROPERTIES IMPORTED_LOCATION "${YATAIDON_HOST_SHADERC}")
@@ -733,6 +766,23 @@ if(NOT EMSCRIPTEN)  # no curl/SSL on web; browser build has no cpr users
     endif()
   endif()
 
+  set(ENABLE_WEBSOCKETS ON CACHE BOOL "" FORCE)
+  # cpr pins curl 8.10.1, whose curl_ws_send corrupts frames when the socket buffer fills, and which
+  # cannot build against OpenSSL 4. iOS keeps it: Secure Transport is gone from newer curl.
+  if(NOT IOS)
+    set(CURL_USE_LIBPSL OFF CACHE BOOL "" FORCE)
+    # HTTP_ONLY also disables WebSockets in newer curl, so list the protocols to drop instead
+    set(CPR_ENABLE_CURL_HTTP_ONLY OFF CACHE BOOL "" FORCE)
+    set(HTTP_ONLY OFF CACHE INTERNAL "" FORCE) # cpr caches it ON in build trees configured before this
+    foreach(proto DICT FILE FTP GOPHER IMAP LDAP LDAPS MQTT POP3 RTSP SMTP TELNET TFTP)
+      set(CURL_DISABLE_${proto} ON CACHE BOOL "" FORCE)
+    endforeach()
+    FetchContent_Declare(curl
+        URL        https://github.com/curl/curl/releases/download/curl-8_21_0/curl-8.21.0.tar.xz
+        URL_HASH   SHA256=aa1b66a70eace83dc624508745646c08ae561de512ab403adffb93ac87fc72e6
+        USES_TERMINAL_DOWNLOAD TRUE
+    )
+  endif()
   FetchContent_Declare(
       cpr
       GIT_REPOSITORY https://github.com/libcpr/cpr.git

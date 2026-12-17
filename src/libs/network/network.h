@@ -9,6 +9,7 @@
 #define ShowCursor ShowCursor_WinAPI
 #endif
 #include <cpr/cpr.h>
+#include <rapidjson/document.h>
 #ifdef _WIN32
 #undef CloseWindow
 #undef ShowCursor
@@ -22,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <rapidjson/document.h>
 #include <set>
 #include <string>
 #include <thread>
@@ -248,11 +250,23 @@ struct ShopBuyResult {
     int medals = 0;
 };
 
+struct Outfit {
+    int slot = 0;
+    std::string name;
+    int head_index = 0;
+    int body_index = 0;
+    int cos_index = 0;
+    bool is_costume = true;
+    int paint_index = 0;
+};
+
 struct OwnedCosmetics {
     bool all = true;
+    bool account = false; // read from the server; false for guests and offline
     std::set<int> costume;
     std::set<int> head;
     std::set<int> body;
+    std::vector<Outfit> outfits;
 };
 
 std::string modifiers_to_json(const Modifiers& modifiers);
@@ -277,7 +291,8 @@ public:
                       const std::optional<JudgeParams>& judge_params = std::nullopt);
     void submit_dan(const std::string& access_code, const std::string& course_id, const DanResultData& rd, int arrival);
 
-    void clear_import_flag(const std::string& access_code);
+    bool check_import_requested(const std::string& access_code);
+    bool import_scores(const std::string& access_code, const std::string& scores_json);
 
     void update_username(const std::string& access_code, const std::string& username);
 
@@ -303,6 +318,7 @@ public:
     void start_probe();
     bool probing() const { return probing_; }
     void update_costume(const std::string& access_code, int head_index, int body_index, int cos_index, bool is_costume);
+    void apply_outfit(const std::string& access_code, int slot);
 
     // One GET /poll_jump fills both the song and replay jump results
     void poll_jump(const std::string& access_code);
@@ -368,7 +384,7 @@ public:
     }
     const DonSeat& don_seat(int seat) const { return don_seats[seat]; }
     void reset_don_points() { don_seats[0] = {}, don_seats[1] = {}; }
-    void submit_medals(int seat, const std::string& access_code);
+    void submit_medals(int seat, const std::string& access_code, bool online_battle);
     void submit_revive_result(const std::string& access_code, bool success);
     const MedalSeat& medal_seat(int seat) const { return medal_seats[seat]; }
     void reset_medals() { medal_seats[0] = {}, medal_seats[1] = {}; }
@@ -508,3 +524,10 @@ private:
 };
 
 extern NetworkClient network;
+
+PlayerData player_data_from_json(const rapidjson::Value& doc);
+std::string input_log_to_json(const InputLog& log);
+std::string judge_params_to_json(const JudgeParams& params);
+std::string network_endpoint_url(const std::string& endpoint);
+std::vector<std::string> network_signed_header_lines(const std::string& method, const std::string& path,
+                                                     const std::map<std::string, std::string>& params);

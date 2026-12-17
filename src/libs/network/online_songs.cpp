@@ -49,6 +49,7 @@ namespace online_songs {
 #endif
 
 #include "android_ca.h"
+#include "miniz.h" // IWYU pragma: keep
 
 namespace online_songs {
 
@@ -65,6 +66,7 @@ namespace online_songs {
         struct Mirror {
             fs::path dir;
             std::vector<std::unique_ptr<Source>> sources;
+            std::string title;
             std::unordered_map<std::string, std::string> files;
             std::unordered_map<std::string, std::array<std::string, 5>> hashes;
             std::unordered_map<std::string, std::string> local;
@@ -232,14 +234,15 @@ namespace online_songs {
 
         // false if any file failed
         template<typename OnDone>
-        bool fetch_files(Mirror& m, const std::vector<std::pair<std::string, std::string>>& jobs, OnDone on_done) {
+        bool fetch_files(Mirror& m, const std::vector<std::pair<std::string, std::string>>& jobs, OnDone on_done,
+                         const std::stop_token& stop = {}) {
             std::mutex result_mutex;
             std::atomic<size_t> next{0};
             std::atomic<bool> complete{true};
             auto worker = [&] {
                 cpr::Session session;
                 init_session(session);
-                for (size_t i = next++; i < jobs.size(); i = next++) {
+                for (size_t i = next++; i < jobs.size() && !stop.stop_requested(); i = next++) {
                     const auto& [rel, blob] = jobs[i];
                     if (download_any(m, session, i, rel, m.dir / utf8_path(rel))) {
                         std::scoped_lock lock(result_mutex);
@@ -312,6 +315,9 @@ namespace online_songs {
 
             auto m = std::make_unique<Mirror>();
             m->dir = dir;
+            if (doc.HasMember("title") && doc["title"].IsString()) {
+                m->title = doc["title"].GetString();
+            }
             // "mirrors": git servers that all hold the commit (Z-DON's manifest); "repo" alone is upstream's form
             const std::string commit_path = std::string("/media/commit/") + doc["commit"].GetString() + "/";
             if (doc.HasMember("mirrors") && doc["mirrors"].IsArray()) {
@@ -517,6 +523,87 @@ namespace online_songs {
         return fetch_files(*m, jobs, [] {});
     }
 
+    std::string title(const fs::path& mirror) {
+        std::scoped_lock lock(state().mutex);
+        const auto it = std::ranges::find(state().mirrors, mirror, &Mirror::dir);
+        return it != state().mirrors.end() ? (*it)->title : std::string();
+    }
+
+    bool fetch_all(const std::string& url, const fs::path& mirror, Progress& progress, const std::stop_token& stop) {
+        std::atomic<float> sync_progress{0.0f};
+        sync({{url, mirror}}, sync_progress);
+        std::scoped_lock lock(state().mutex);
+        const auto it = std::ranges::find(state().mirrors, mirror, &Mirror::dir);
+        if (it == state().mirrors.end()) {
+            return false;
+        }
+        Mirror& m = **it;
+        std::vector<std::pair<std::string, std::string>> jobs;
+        for (const auto& [rel, blob] : m.files) {
+            if (!has_current(m, rel, blob)) {
+                jobs.emplace_back(rel, blob);
+            }
+        }
+        progress.done = 0;
+        progress.total = jobs.size();
+        spdlog::info("Online songs ({}): downloading {} file(s)", url, jobs.size());
+        const bool complete = fetch_files(m, jobs, [&] { ++progress.done; }, stop);
+        return complete && !stop.stop_requested();
+    }
+
+    std::string install_archive(const std::string& url, const fs::path& target, const std::stop_token& stop) {
+        std::error_code ec;
+        fs::path archive = target;
+        archive += ".zip";
+        cpr::Session session;
+        init_session(session);
+        session.SetProgressCallback(
+            cpr::ProgressCallback{[&stop](auto, auto, auto, auto, intptr_t) { return !stop.stop_requested(); }});
+        if (!download(session, url, archive)) {
+            return stop.stop_requested() ? "Download cancelled" : "Could not download " + url;
+        }
+
+        fs::path staging = target;
+        staging += ".part";
+        fs::remove_all(staging, ec);
+        mz_zip_archive zip = {};
+        std::string error;
+        if (!mz_zip_reader_init_file(&zip, archive.string().c_str(), 0)) {
+            error = "The download is not a zip archive";
+        }
+        const mz_uint count = error.empty() ? mz_zip_reader_get_num_files(&zip) : 0;
+        for (mz_uint i = 0; i < count && error.empty(); i++) {
+            mz_zip_archive_file_stat st;
+            if (!mz_zip_reader_file_stat(&zip, i, &st) || st.m_is_directory) {
+                continue;
+            }
+            const std::string name = st.m_filename;
+            const size_t top = name.find('/');
+            const std::string rel = top == std::string::npos ? std::string() : name.substr(top + 1);
+            if (!safe_relative(rel)) {
+                continue;
+            }
+            size_t size = 0;
+            void* data = mz_zip_reader_extract_to_heap(&zip, i, &size, 0);
+            if (!data || !write_file(staging / utf8_path(rel), {static_cast<const char*>(data), size})) {
+                error = "Could not extract " + rel;
+            }
+            mz_free(data);
+        }
+        mz_zip_reader_end(&zip); // a no-op when init failed
+        fs::remove(archive, ec);
+        if (error.empty() && stop.stop_requested()) {
+            error = "Download cancelled";
+        }
+        if (!error.empty()) {
+            fs::remove_all(staging, ec);
+            return error;
+        }
+        fs::remove_all(target, ec);
+        fs::rename(staging, target, ec);
+        return ec ? "Could not replace " + target.string() + ": " + ec.message() : std::string();
+    }
+
 } // namespace online_songs
 
 #else // no HTTP client
@@ -533,6 +620,18 @@ namespace online_songs {
 
     bool fetch_song(const fs::path&) {
         return true;
+    }
+
+    std::string title(const fs::path&) {
+        return {};
+    }
+
+    bool fetch_all(const std::string&, const fs::path&, Progress&, const std::stop_token&) {
+        return false;
+    }
+
+    std::string install_archive(const std::string&, const fs::path&, const std::stop_token&) {
+        return "This build has no HTTP client";
     }
 
 } // namespace online_songs

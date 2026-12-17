@@ -28,7 +28,7 @@
 #include "../../src/libs/input/ime_ui.h"
 #include "../../src/platform/platform.h"
 
-extern "C" PFN_vkVoidFunction vk_icdGetInstanceProcAddr(VkInstance instance, const char* name) {
+extern "C" __attribute__((weak)) PFN_vkVoidFunction vk_icdGetInstanceProcAddr(VkInstance instance, const char* name) {
     return vkGetInstanceProcAddr(instance, name);
 }
 
@@ -466,6 +466,8 @@ bool platform_offers_setting(std::string_view path, std::string_view value) {
     return path != "video/target_fps" || value.empty() || value == "60" || value == "120";
 }
 
+void platform_config_defaults(Config&) {}
+
 void platform_load_config(Config& config, const toml::table& file) {
     config.keys.gamepad_menu_layout = file["keys"]["gamepad_menu_layout"].value_or(true);
     const int layout_version = file["switch"]["controller_layout_version"].value_or(0);
@@ -491,4 +493,8 @@ void platform_trim_heap() {}
 
 bool platform_touch_back_button() {
     return false;
+}
+
+bool platform_sync_file(const std::filesystem::path&) {
+    return true;
 }

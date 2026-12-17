@@ -230,6 +230,7 @@ public:
     std::string get_single_hash(const fs::path& path);
     std::optional<fs::path> get_path_by_hash(const std::string& single_hash);
     std::optional<fs::path> get_path_by_diff_hash(const std::string& diff_hash);
+    std::vector<std::string> diff_hashes();
     void add_song(const std::array<std::string, 5>& hash, const std::string& title, const std::string& subtitle);
     // Z-DON: the title and subtitle of the song one of whose charts has this hash (empty when unknown)
     std::pair<std::string, std::string> get_song_title(const std::string& diff_hash);

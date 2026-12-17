@@ -300,6 +300,9 @@ std::optional<Screens> SettingsScreen::handle_input() {
     if (key_pressed(SDL_SCANCODE_F3)) {
         return on_screen_end(Screens::INPUT_TEST);
     }
+    if (key_pressed(SDL_SCANCODE_F4)) {
+        return on_screen_end(Screens::SONG_FILES);
+    }
     const double now = get_current_ms();
     if (box_manager->take_capture_done()) {
         // The press was bound by the option's update() this frame; the drum

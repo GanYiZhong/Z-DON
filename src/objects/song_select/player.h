@@ -92,6 +92,9 @@ public:
     void try_lua_selector(bool is_half, float fade_in, int pass);
     void draw_background_diffs(SongSelectState state);
     void draw(SongSelectState state, bool is_half, float diff_fade_in);
+    void toggle_ura_mode();
+    // Walks the cursor to a slot with the normal left/right moves, stopping at the last available course.
+    void walk_difficulty_to(Difficulty target);
 
 private:
     bool voice_played;
@@ -109,9 +112,6 @@ private:
     void navigate_difficulty_left();
     void navigate_difficulty_right();
     bool has_course(Difficulty d) const;
-    void toggle_ura_mode();
-    // Walks the cursor to a slot with the normal left/right moves, stopping at the last available course.
-    void walk_difficulty_to(Difficulty target);
     void start_background_diffs();
     void decide_course();
     bool begin_level_select();

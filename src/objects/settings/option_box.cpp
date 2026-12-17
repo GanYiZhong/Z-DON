@@ -1484,3 +1484,23 @@ void MidiLearnOptionBox::draw() {
     draw_base();
     draw_value_box(*value_text, *flicker_fade);
 }
+
+ScreenOptionBox::ScreenOptionBox(const std::string& name, const std::string& description, const std::string& path,
+                                 const std::string& label, Screens screen)
+    : BaseOptionBox(name, description, path), screen(screen),
+      label_text(std::make_unique<OutlinedText>(label, option_font_size(), Color::WHITE, Color::BLACK, false, 4, -4)) {}
+
+void ScreenOptionBox::confirm() {
+    is_highlighted = false;
+    wants_screen_change = true;
+    pending_screen = screen;
+}
+
+void ScreenOptionBox::draw() {
+    draw_base();
+    tex.draw_texture(t_button_off, {.index = 2});
+    if (is_highlighted) {
+        tex.draw_texture(t_button_on, {.fade = 1.0, .index = 2});
+    }
+    draw_centered(*label_text, 2);
+}
