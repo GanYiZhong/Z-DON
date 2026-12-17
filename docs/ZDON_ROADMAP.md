@@ -13,6 +13,7 @@
 - 沒有採用：上游把 Windows 輸入改成 JudgeCore／`released_keys` 的部分沒進來（Z-DON 的判定與輸入不變）。
 - 驗證：建置通過；沙盒啟動到登入畫面、固定步長錄影的 game／pause／ai／practice／result 都跑完沒有 error，遊戲與暫停畫面截圖正常。沒有實際連線測線上對戰。
 - skin 同步（同一天）：YataiDONNijiiro 到 49c28ff6、PyTaikoGreen 到 48a26277（上游新增線上對戰支援、減少 Lua 配置／GC、慢速修飾符修正、服裝預設、歌曲檔案按鈕、影片開關）。照舊三方合併：Nijiiro 88 檔、Green 146 檔，其中 9 個檔有衝突（Nijiiro 的 `global/ai_battle.lua`；Green 的 `game/ai_battle.lua`、`score_counter.lua`、`global/indicator.lua`、`result/result_player.lua`、`song_select/ai_support_menu.lua`、`file_navigator/box_folder.lua`、`box_song.lua`、`song_select.lua`）由 agent 逐檔解，保留 Z-DON 的 AI 對戰舞台與位置偏移、採用上游不配置的表格寫法，`luaparse` 全部通過語法檢查。`zdon_skin_check.py` 四個 skin 0 error；固定步長錄影的 game／ai／選曲／結算三個 skin 都沒有 Lua 錯誤，Green 的 AI 對戰畫面看起來正常。改動前的檔案備份在 `D:\ClaudeWorks\TaikoSimulator\skin_backup_20261217`。已發布到 zdon.taiko.ac 和 git.taiko.ac。
+- 根目錄的「Search Song」資料夾：ESE 只在 `ESE Version Sorting` 每個版本裡放推薦／最愛／難度排序等資料夾，根目錄沒有搜尋用的 `#COLLECTION:SEARCH`；原本玩家自己的曲庫（`Songs_/18 Search/box.def`）有，換成 manifest 的 Songs 之後就不見了。`server/zdon_git_publish.py` 的 `ROOT_DEFS` 現在把 `18 Search/box.def` 當成 manifest 的一個檔案（簡化版文字，不用下載）加進去，遊戲下次同步就會寫進 `Songs/`。
 
 ## 2026-12-11 線上歌曲：Z-DON 自己的 manifest、三個 git 同時下載、直接存進 Songs
 

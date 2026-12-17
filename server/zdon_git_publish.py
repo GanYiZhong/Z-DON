@@ -262,6 +262,10 @@ def write_song_manifest(body: dict) -> None:
 # git servers the game downloads each mirrored repo from at once (all hold the manifest's commit)
 DEFAULT_MIRRORS = {"ESE": ["https://git.taiko.ac/zdon/ESE", "https://git2.taiko.ac/zdon/ESE",
                            "https://ese.tjadataba.se/ESE/ESE"]}
+# Z-DON's own folders at the root of the song list (not in ESE): path -> box.def text. The Search Song folder opens the
+# song search; ESE only has such folders inside each version of "ESE Version Sorting".
+ROOT_DEFS = {"18 Search/box.def": "#TITLE:Search Song\n#TITLEJA:曲検索\n#TITLEZH_TW:搜尋歌曲\n#COLLECTION:SEARCH\n"
+                                  "#BACKCOLOR:#800000\n"}
 TEXT_STUBS = (".def", ".txt", ".json", ".csv")   # small text files the game gets whole from the manifest
 
 
@@ -455,6 +459,12 @@ def cmd_mirror(args) -> None:
                     stubs[f"{folder}/{rel}"] = read_text(sub / rel)
                     n += 1
             print(f"  {repo}: {n} text files under {folder}/ (of {len(extra_files)})")
+    if args.repo in DEFAULT_MIRRORS:   # the song list proper, not a folder of text
+        for rel, text in ROOT_DEFS.items():
+            if rel not in files:
+                data = text.encode("utf-8")
+                files[rel] = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+                stubs[rel] = text
     write_song_manifest({"commit": commit, "repo": f"{PUBLIC}/{OWNER}/{args.repo}", "mirrors": args.mirror_urls,
                          "files": files, "stubs": stubs, "hashes": hashes})
 
