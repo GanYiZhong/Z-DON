@@ -1922,6 +1922,7 @@ void Navigator::load_collection_search(const fs::path& path, const BoxDef& box_d
         }
         enqueue_inline_back_every_ten(songs_added, path.parent_path());
         auto song = make_song_box(song_path, box_def, take_parser(preparsed, song_path));
+        song->preserve_order = true; // the best match first, not the folder's alphabetical order
         apply_genre_of(song_path, song.get());
         song->fade_in(266);
         enqueue_inline_box(std::move(song));

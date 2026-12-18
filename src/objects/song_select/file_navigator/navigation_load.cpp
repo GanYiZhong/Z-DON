@@ -874,6 +874,7 @@ void NavigationLoad::load_collection_search(const fs::path& path, const BoxDef& 
             enqueue_inline_box(make_back_box(path.parent_path(), &inline_back_def));
         }
         auto song = make_song_box(song_path, box_def, take_parser(preparsed, song_path));
+        song->preserve_order = true;
         fs::path genre_folder = navigation_scan::find_box_def_folder(song_path);
         if (!genre_folder.empty()) {
             apply_song_genre(song.get(), parse_box_def(genre_folder));
