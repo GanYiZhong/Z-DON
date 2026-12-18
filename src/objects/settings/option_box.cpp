@@ -546,6 +546,21 @@ static bool p1_drum_key_taken(const std::string& path, int key) {
     return false;
 }
 
+// A key row holds several keys (E and R can both be 1P left ka). Pressing a key adds it; pressing one that is
+// already in the row takes it out again, except the last key of a 1P row (the menus would become unreachable).
+// Returns false when nothing changed.
+static bool toggle_binding(const std::string& path, std::vector<int>& value, int key) {
+    if (auto it = std::ranges::find(value, key); it != value.end()) {
+        if (value.size() == 1 && (path.starts_with("keys_1p/") || path.starts_with("gamepad_1p/"))) {
+            return false;
+        }
+        value.erase(it);
+    } else {
+        value.push_back(key);
+    }
+    return true;
+}
+
 static std::vector<int> load_key_binding(const ConfigRef& ref) {
     if (ref.is_int()) { // 0 = unbound: an empty row, not a key named "0"
         const int k = ref.get_int();
@@ -1099,7 +1114,11 @@ void KeybindOptionBox::update(double current_time) {
         message_until = current_time + 1500.0;
         return;
     }
-    value = {key};
+    if (!toggle_binding(path, value, key)) {
+        audio.play_sound("kat", VolumePreset::HITSOUND);
+        rebuild_text();
+        return;
+    }
     confirm();
     audio.play_sound("don", VolumePreset::HITSOUND);
     rebuild_text();
@@ -1168,7 +1187,11 @@ void KeyBindControllerOptionBox::update(double current_time) {
                 message_until = current_time + 1500.0;
                 return;
             }
-            value = {btn};
+            if (!toggle_binding(path, value, btn)) {
+                audio.play_sound("kat", VolumePreset::HITSOUND);
+                rebuild_text();
+                return;
+            }
             confirm();
             audio.play_sound("don", VolumePreset::HITSOUND);
             rebuild_text();
