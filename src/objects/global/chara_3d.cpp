@@ -232,7 +232,9 @@ void chara3d_prewarm() {
     if (!fs::is_regular_file(path, ec)) {
         return;
     }
-    jobs::submit(jobs::Priority::Background, [path] { anim_source(path); });
+    // Normal, not Background: the main thread waits on this lock when it needs the animations first, and other
+    // programs can starve a background-priority thread that holds it (13-18 s freezes on a full CPU)
+    jobs::submit(jobs::Priority::Normal, [path] { anim_source(path); });
 }
 
 // A copy of `src`'s animations for `model`: the poses reordered to the model's bones, bones the glb
