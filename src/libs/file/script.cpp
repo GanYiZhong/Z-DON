@@ -156,6 +156,27 @@ static SessionData& current_session() {
     return global_data.session_data[idx];
 }
 
+// Z-DON: the account in a seat, for the bindings a skin calls every frame (player_board, medals): a query takes
+// about 0.2 ms, so the row is kept until something is written to scores.db
+static const std::optional<PlayerData>& lua_player_data(int player_num) {
+    struct Entry {
+        std::string code;
+        long long writes = -1;
+        std::optional<PlayerData> data;
+    };
+    static std::array<Entry, 2> seats;
+    const auto& net = global_data.config->network;
+    const std::string& code = player_num == 2 ? net.access_code_2 : net.access_code_1;
+    Entry& e = seats[player_num == 2 ? 1 : 0];
+    const long long writes = scores_manager.write_count(); // before the query: a write during it asks again
+    if (e.writes != writes || e.code != code || is_guest_id(code)) {
+        e.data = scores_manager.get_player_data(code);
+        e.code = code;
+        e.writes = writes;
+    }
+    return e.data;
+}
+
 static DrawTextureParams parse_draw_params_legacy(const sol::optional<sol::table>& params_table) {
     DrawTextureParams params;
     if (!params_table) {
@@ -543,6 +564,9 @@ void ScriptManager::shutdown() {
     scripts.clear();
     executed_scripts.clear();
     instantiated_classes.clear();
+    if (lua) {
+        zdon_lua_profile::shutdown(lua->lua_state());
+    }
     lua.reset();
 }
 
@@ -1122,22 +1146,17 @@ void ScriptManager::register_lua_bindings() {
     });
 
     tex.set_function("player_board", [](sol::optional<int> player_num) -> int {
-        const auto& net = global_data.config->network;
-        const std::string& code = (player_num.value_or(1) == 2) ? net.access_code_2 : net.access_code_1;
-        const auto pd = scores_manager.get_player_data(code);
+        const auto& pd = lua_player_data(player_num.value_or(1));
         return pd ? pd->player_board : 3;
     });
 
     tex.set_function("medals", [](sol::optional<int> player_num) -> int {
-        const auto& net = global_data.config->network;
-        const std::string& code = (player_num.value_or(1) == 2) ? net.access_code_2 : net.access_code_1;
-        const auto pd = scores_manager.get_player_data(code);
+        const auto& pd = lua_player_data(player_num.value_or(1));
         return pd ? pd->don_medals : 0;
     });
 
     tex.set_function("medals_max", [] -> int {
-        const auto& net = global_data.config->network;
-        const auto pd = scores_manager.get_player_data(net.access_code_1);
+        const auto& pd = lua_player_data(1);
         return pd && pd->medals_max > 0 ? pd->medals_max : 10000;
     });
 
