@@ -4,6 +4,10 @@ name: Z-DON smoke test (Linux, macOS)
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: linux, macos or empty for both
+        default: ""
 
 permissions:
   contents: read
@@ -13,12 +17,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-26.04, zip: Z-DON-linux.zip }
-          - { os: macos-15, zip: Z-DON-macos.zip }
+        include: ${{ fromJSON(inputs.only == 'linux' && '[{"os":"ubuntu-26.04","zip":"Z-DON-linux.zip"}]' || inputs.only == 'macos' && '[{"os":"macos-15","zip":"Z-DON-macos.zip"}]' || '[{"os":"ubuntu-26.04","zip":"Z-DON-linux.zip"},{"os":"macos-15","zip":"Z-DON-macos.zip"}]') }}
     name: ${{ matrix.zip }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 150
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:

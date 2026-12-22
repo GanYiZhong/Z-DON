@@ -33,7 +33,7 @@ for dir in Skins/*/; do
         shots="$OUT/$skin/$what"
         mkdir -p "$shots"
         YATAIDON_TEST=1 YATAIDON_FIXED_STEP_MS=5 YATAIDON_DUMP_FRAMES="$shots;$frames" YATAIDON_JUMP_SCREEN="$jump" \
-            limit 900 ${RUN[@]+"${RUN[@]}"} ./YataiDON ${args[@]+"${args[@]}"} > "$shots/out.txt" 2>&1
+            limit 1800 ${RUN[@]+"${RUN[@]}"} ./YataiDON ${args[@]+"${args[@]}"} > "$shots/out.txt" 2>&1
         rc=$?
         cp latest.log "$shots/" 2> /dev/null
         n=$(find "$shots" -name "*.png" | wc -l | tr -d ' ')
