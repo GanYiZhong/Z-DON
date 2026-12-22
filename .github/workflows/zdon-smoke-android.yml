@@ -1,0 +1,60 @@
+# Z-DON: the published APK on an emulator (x86_64 with Android's own ARM translation, the APK is arm64 only), offline;
+# keeps the screenshots and logs. By hand: gh workflow run zdon-smoke-android.yml
+name: Z-DON smoke test (Android)
+
+on:
+  workflow_dispatch:
+    inputs:
+      skins:
+        description: skins of git.taiko.ac/zdon
+        default: "YataiDONNijiiro PyTaikoGreen"
+      steps:
+        description: see tools/zdon_smoke_android.sh
+        default: "90 shot F 8 shot F 10 shot F 15 shot F 15 shot F 15 shot"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools
+      - name: Download the release and the skins
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SKINS: ${{ inputs.skins }}
+        run: |
+          gh release download rolling -R "$GITHUB_REPOSITORY" -p Z-DON-android.apk
+          mkdir skins
+          for skin in $SKINS; do
+            git clone -q --depth 1 "https://git.taiko.ac/zdon/$skin" "skins/$skin"
+            rm -rf "skins/$skin/.git"
+          done
+      - name: Start an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          SDK=$ANDROID_HOME
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "system-images;android-31;google_apis;x86_64" > /dev/null
+          echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n smoke -k "system-images;android-31;google_apis;x86_64" -d pixel_5
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          nohup "$SDK/emulator/emulator" -avd smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+            -memory 6144 -cores 4 -partition-size 12000 > emulator.log 2>&1 &
+          "$SDK/platform-tools/adb" wait-for-device
+          timeout 600 "$SDK/platform-tools/adb" shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done; sleep 10'
+      - name: Run the game
+        env:
+          STEPS: ${{ inputs.steps }}
+        run: bash tools/zdon_smoke_android.sh Z-DON-android.apk skins shots "$STEPS"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-android
+          path: |
+            shots/
+            emulator.log

@@ -8,6 +8,9 @@ on:
       only:
         description: linux, macos or empty for both
         default: ""
+      screens:
+        description: which screens (empty for all; see tools/zdon_smoke.sh)
+        default: ""
 
 permissions:
   contents: read
@@ -20,7 +23,7 @@ jobs:
         include: ${{ fromJSON(inputs.only == 'linux' && '[{"os":"ubuntu-26.04","zip":"Z-DON-linux.zip"}]' || inputs.only == 'macos' && '[{"os":"macos-15","zip":"Z-DON-macos.zip"}]' || '[{"os":"ubuntu-26.04","zip":"Z-DON-linux.zip"},{"os":"macos-15","zip":"Z-DON-macos.zip"}]') }}
     name: ${{ matrix.zip }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 240
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,7 +33,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0 libgl1 libasound2t64 libpulse0 libjack-jackd2-0 \
-            libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 libxtst6
+            pulseaudio libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 libxtst6
       - name: Download the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,7 +50,17 @@ jobs:
           done
           du -sh "$S"/*
       - name: Run the screens
-        run: bash tools/zdon_smoke.sh game shots
+        env:
+          SCREENS: ${{ inputs.screens }}
+          SONG_STEP: ${{ runner.os == 'Linux' && 40 || 16 }} # software rendering is slow
+        run: |
+          # a sound device that plays into nothing
+          if [ "$RUNNER_OS" = Linux ]; then
+            pulseaudio --start --exit-idle-time=-1
+            pactl load-module module-null-sink sink_name=none
+            pactl set-default-sink none
+          fi
+          bash tools/zdon_smoke.sh game shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
