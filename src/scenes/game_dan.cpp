@@ -30,6 +30,7 @@ void DanGameScreen::on_screen_start() {
     tex.load_folders("game", {"dan_info", "gauge_dan"});
     init_dan();
     load_hitsounds();
+    warm_play_scripts();
 
     transition.emplace("", "", true);
     {

@@ -250,6 +250,8 @@ public:
 
     void reload_for_dan(const std::shared_ptr<SongParser>& new_parser, int new_difficulty);
 
+    // the cue (and <cue>_voice) of the ending spawn_ending_anim would pick now; empty: none
+    std::string_view ending_kind();
     void spawn_ending_anim(Background* background = nullptr);
 
     void seek_to(double resume_time);

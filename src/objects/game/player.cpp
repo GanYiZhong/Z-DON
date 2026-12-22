@@ -237,6 +237,20 @@ void Player::on_miss() {
     }
 }
 
+std::string_view Player::ending_kind() {
+    Gauge* active = active_gauge();
+    if (skipped_run || !active) {
+        return {};
+    }
+    if (!active->get_is_clear()) {
+        return "fail";
+    }
+    if (bad_count > 0) {
+        return "clear";
+    }
+    return ok_count == 0 ? "donderful_combo" : "full_combo";
+}
+
 void Player::spawn_ending_anim(Background* background) {
     PlayerSoundScope audio_owner(player_num);
     ending_background = background;

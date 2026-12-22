@@ -63,6 +63,7 @@ void GameScreen::on_screen_start() {
     initialize_chart(session_data.selected_song);
     spdlog::info("Chart initialized for song: {}", session_data.selected_song.string());
     load_hitsounds();
+    warm_play_scripts();
     song_info = SongInfo(session_data.song_title, session_data.song_subtitle, parser->metadata.subtitle_full_display,
                          session_data.genre_index, global_data.credit.songs_played + 1, 0, session_data.genre_label);
     result_transition = ResultTransition(scene_player_num());
@@ -133,6 +134,56 @@ Modifiers GameScreen::get_player_modifiers(PlayerNum pn) {
         m.seed = std::random_device{}();
     }
     return m;
+}
+
+void GameScreen::warm_play_scripts() {
+    if (!script_manager.lua) {
+        return;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    int ran = 0;
+    for (const char* name : {"note_arc", "drumroll_counter", "kusudama_counter", "combo_announce", "papamama",
+                             "clear_animation", "fail_animation", "fc_animation"}) {
+        // each script runs once per skin load, as LuaScript::load would run it
+        if (script_manager.script_executed(name) || !script_manager.has_lua_script(name)) {
+            continue;
+        }
+        auto result =
+            script_manager.lua->safe_script_file(script_manager.get_lua_script_path(name), sol::script_pass_on_error);
+        if (!result.valid()) {
+            continue; // reported by LuaScript::load when the effect is first wanted
+        }
+        script_manager.mark_script_executed(name);
+        ran++;
+    }
+    if (ran > 0) {
+        spdlog::info("{} play scripts run ahead in {:.1f} ms", ran,
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    }
+}
+
+void GameScreen::preload_ending_sounds() {
+    if (ending_sounds_asked) {
+        return;
+    }
+    ending_sounds_asked = true;
+    // the endings spawn_ending_anim will pick; a wrong guess only loads its cue on first use, as before
+    std::vector<std::string> names{"result_transition"};
+    for (const auto& player : players) {
+        if (const std::string_view kind = player->ending_kind(); !kind.empty()) {
+            names.emplace_back(kind);
+            names.emplace_back(std::string(kind) + "_voice");
+        }
+    }
+    pending_ending_sounds = std::async(std::launch::async, [names = std::move(names)] {
+        for (const std::string& name : names) {
+            // has_sound loads one that waits for its first use; a skin without a donderful cue plays the full combo's
+            if (!audio.has_sound(name) && name.starts_with("donderful_combo")) {
+                audio.has_sound("full_combo" + name.substr(std::string_view("donderful_combo").size()));
+            }
+        }
+    });
+    fixed_step::wait(pending_ending_sounds);
 }
 
 void GameScreen::load_hitsounds() {
@@ -373,6 +424,10 @@ void GameScreen::stop_song_audio() {
 }
 
 void GameScreen::unload_song() {
+    if (pending_ending_sounds.valid()) {
+        pending_ending_sounds.get();
+    }
+    ending_sounds_asked = false;
     stop_song_audio();
 
     adopt_movie(true);
@@ -1007,7 +1062,13 @@ void GameScreen::draw_skip() {
 }
 
 void GameScreen::end_song(double end_time, double transition_delay, BackgroundNotification notification) {
+    if (!score_saved) {
+        preload_ending_sounds();
+    }
     if (clock.position() >= end_time + 1000 && !score_saved) {
+        if (pending_ending_sounds.valid()) { // done long ago; a sound still loading would not be found
+            pending_ending_sounds.wait();
+        }
         for (const auto& player : players) {
             const ResultData& r = global_data.session_data[static_cast<int>(player->player_num)].result_data =
                 player->get_result_score();
