@@ -13,6 +13,22 @@ namespace zdon_usio {
 
     constexpr double ARCADE_FRAME_MS = 1000.0 / 120.0;
 
+    // The same lockout for a drum played on keys: after a don that drum ignores its keys for one frame, after a kat for
+    // two. Keys that go down together are one hit, a don before a kat.
+    class KeyLock {
+    public:
+        bool take(double now_ms, bool is_don) {
+            if (now_ms < locked_until) {
+                return false;
+            }
+            locked_until = now_ms + ((is_don ? 1 : 2) * ARCADE_FRAME_MS);
+            return true;
+        }
+
+    private:
+        double locked_until = -1e18;
+    };
+
     struct DrumHit {
         int pad = -1; // EarlyHitPad: 0 left don, 1 right don, 2 left kat, 3 right kat; -1 = no hit
         int channel = 0;

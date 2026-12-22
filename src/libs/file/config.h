@@ -57,6 +57,7 @@ struct GeneralConfig {
     bool pause_menu = true;             // Z-DON: Escape / Space open a pause menu during a song (false: Escape leaves)
     bool zdon_early_hitsound = false;   // Z-DON: the input thread plays the hit sound (libs/input/early_hit.h)
     bool zdon_press_time_judge = false; // Z-DON: judge a hit at the press time rather than the frame's time
+    bool zdon_key_lock = true; // Z-DON: after a don the drum keys rest one 120 fps frame, after a kat two (CHN05)
     // Z-DON: a branch is decided one measure before its head at any speed (off: when its first note appears)
     bool zdon_branch_by_measure = false;
     bool zdon_lane3d = false; // Z-DON: the lanes on a 3D plane the mouse and skin scripts turn (zdon_lane3d.h)

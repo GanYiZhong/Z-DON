@@ -2245,13 +2245,14 @@ void Player::handle_input(double ms_from_start, double current_ms, std::optional
     const bool early_sound = general.zdon_early_hitsound;
     const bool press_time = general.zdon_press_time_judge;
     const int early_owner = static_cast<int>(player_num);
-    if (early_sound || press_time) {
+    if (early_sound || press_time || general.zdon_key_lock) {
         early_hit_tick({.owner = early_owner,
                         .input_player = input_player,
                         .sound_player = player_num,
                         .don = don_hitsound_id,
                         .kat = kat_hitsound_id,
-                        .play_sound = early_sound});
+                        .play_sound = early_sound,
+                        .key_lock = general.zdon_key_lock});
     }
 
     struct InputCheck {

@@ -30,6 +30,7 @@
 #include "early_hit.h"
 #include "ime_ui.h"
 #include "spdlog/spdlog.h"
+#include "zdon_usio_detect.h"
 
 #if defined(YATAIDON_HAS_MIDI)
 #include <libremidi/libremidi.hpp>
@@ -801,6 +802,8 @@ namespace {
         SoundId don = kNoSound;
         SoundId kat = kNoSound;
         bool play_sound = false;
+        bool key_lock = false;
+        zdon_usio::KeyLock lock;
         std::vector<EarlyHitKey> keys;
         std::array<std::deque<double>, EARLY_HIT_PAD_COUNT> pending;
     };
@@ -836,6 +839,39 @@ namespace {
             early_hit_add_keys(owner, EARLY_HIT_L_KAT, c.keys_2p.left_kat, c.gamepad_2p.left_kat, 1, separate);
             early_hit_add_keys(owner, EARLY_HIT_R_KAT, c.keys_2p.right_kat, c.gamepad_2p.right_kat, 1, separate);
         }
+    }
+
+    // Drops the keyboard presses that fall in their lane's lockout. The keys of one poll are tried dons first, so of
+    // keys that went down together the don counts.
+    void key_lock_filter(std::vector<int>& pressed) {
+        const double now = get_current_ms();
+        if (pressed.empty() || now - early_hit_last_tick.load(std::memory_order_relaxed) > kEarlyHitStaleMs) {
+            return;
+        }
+        std::scoped_lock lock(early_hit_mutex);
+        std::vector<int> dropped;
+        for (const bool don_turn : {true, false}) {
+            for (int vkey : pressed) {
+                if (vkey >= GAMEPAD_VKEY_BASE) {
+                    continue;
+                }
+                for (EarlyHitOwner& owner : early_hit_owners) {
+                    if (now - owner.last_tick_ms > kEarlyHitStaleMs) {
+                        continue;
+                    }
+                    auto key = std::ranges::find(owner.keys, vkey, &EarlyHitKey::vkey);
+                    if (key == owner.keys.end()) {
+                        continue;
+                    }
+                    const bool don = key->pad == EARLY_HIT_L_DON || key->pad == EARLY_HIT_R_DON;
+                    if (owner.key_lock && don == don_turn && !owner.lock.take(now, don)) {
+                        dropped.push_back(vkey);
+                    }
+                    break; // one press, one lane
+                }
+            }
+        }
+        std::erase_if(pressed, [&](int vkey) { return std::ranges::contains(dropped, vkey); });
     }
 
     // Before the keys reach pressed_keys: a key the game thread can see always has its entry here.
@@ -884,6 +920,7 @@ void early_hit_tick(const EarlyHitTick& tick) {
     owner.don = tick.don;
     owner.kat = tick.kat;
     owner.play_sound = tick.play_sound;
+    owner.key_lock = tick.key_lock;
     owner.last_tick_ms = now;
     early_hit_last_tick.store(now, std::memory_order_relaxed);
 }
@@ -1044,6 +1081,7 @@ void poll_keyboard_once() {
         last_input_ms.store(get_current_ms(), std::memory_order_relaxed);
     }
 
+    key_lock_filter(local_pressed);
     early_hit_on_presses(local_pressed);
 
     if (!local_pressed.empty()) {
@@ -1548,6 +1586,11 @@ void dev_inject_key(int key) {
     static const bool raw = std::getenv("YATAIDON_FAKE_KEYS_RAW") != nullptr;
     if (raw && key > 0 && key < SDL_SCANCODE_COUNT) {
         dev_push_frame_key(key);
+    }
+    std::vector<int> pressed{key};
+    key_lock_filter(pressed);
+    if (pressed.empty()) {
+        return;
     }
     std::scoped_lock lock(input_mutex);
     pressed_keys.emplace(key, 1.0f);
