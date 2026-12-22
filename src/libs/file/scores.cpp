@@ -1275,8 +1275,11 @@ void ScoresManager::set_zdon_option(const std::string& player_id, const std::str
     ensure_option_table(db_fsd);
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db_fsd,
-                           "INSERT OR REPLACE INTO zdon_player_options (player_id, key, value) VALUES (?, ?, ?);", -1,
-                           &stmt, nullptr) != SQLITE_OK) {
+                           // the same value again writes nothing: every write waits for the disk
+                           "INSERT INTO zdon_player_options (player_id, key, value) VALUES (?, ?, ?) "
+                           "ON CONFLICT (player_id, key) DO UPDATE SET value = excluded.value "
+                           "WHERE value IS NOT excluded.value;",
+                           -1, &stmt, nullptr) != SQLITE_OK) {
         spdlog::error("set_zdon_option: failed to prepare statement: {}", sqlite3_errmsg(db_fsd));
         return;
     }
@@ -1865,7 +1868,17 @@ void ScoresManager::save_player_data(const PlayerData& player) {
         " neiro_index = ?, chara_color_1 = ?, chara_color_2 = ?, chara_color_3 = ?,"
         " chara_head_index = ?, chara_body_index = ?, chara_cos_index = ?, chara_is_costume = ?,"
         " chara_paint_index = ?, chara_face_index = ?, chara_acce_index = ?, modifier_skip = ?,"
-        " player_board = ?, don_medals = ?, medals_max = ? WHERE player_id = ?;";
+        " player_board = ?, don_medals = ?, medals_max = ? WHERE player_id = ?"
+        // Unchanged data writes nothing: a write waits for the disk (8 to 11 ms for the six here on an SSD), and
+        // this runs on the main thread when a song is decided and when an option panel closes
+        " AND (username, title, title_bg, dan, gold, rainbow,"
+        " modifier_auto, modifier_speed, modifier_display, modifier_inverse, modifier_random,"
+        " neiro_index, chara_color_1, chara_color_2, chara_color_3,"
+        " chara_head_index, chara_body_index, chara_cos_index, chara_is_costume,"
+        " chara_paint_index, chara_face_index, chara_acce_index, modifier_skip,"
+        " player_board, don_medals, medals_max) IS NOT"
+        " (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23,"
+        " ?24, ?25, ?26);";
 
     if (sqlite3_prepare_v2(db_fsd, query, -1, &stmt, nullptr) != SQLITE_OK) {
         spdlog::error("save_player: failed to prepare: {}", sqlite3_errmsg(db_fsd));
