@@ -162,6 +162,30 @@ void GameScreen::warm_play_scripts() {
     }
 }
 
+void GameScreen::preload_ending_sounds() {
+    if (ending_sounds_asked) {
+        return;
+    }
+    ending_sounds_asked = true;
+    // the endings spawn_ending_anim will pick; a wrong guess only loads its cue on first use, as before
+    std::vector<std::string> names{"result_transition"};
+    for (const auto& player : players) {
+        if (const std::string_view kind = player->ending_kind(); !kind.empty()) {
+            names.emplace_back(kind);
+            names.emplace_back(std::string(kind) + "_voice");
+        }
+    }
+    pending_ending_sounds = std::async(std::launch::async, [names = std::move(names)] {
+        for (const std::string& name : names) {
+            // has_sound loads one that waits for its first use; a skin without a donderful cue plays the full combo's
+            if (!audio.has_sound(name) && name.starts_with("donderful_combo")) {
+                audio.has_sound("full_combo" + name.substr(std::string_view("donderful_combo").size()));
+            }
+        }
+    });
+    fixed_step::wait(pending_ending_sounds);
+}
+
 void GameScreen::load_hitsounds() {
     int neiro_p1 = scores_manager.get_player_data(get_player_id(PlayerNum::P1)).value_or(PlayerData{}).neiro_index;
     int neiro_p2 = scores_manager.get_player_data(get_player_id(PlayerNum::P2)).value_or(PlayerData{}).neiro_index;
@@ -400,6 +424,10 @@ void GameScreen::stop_song_audio() {
 }
 
 void GameScreen::unload_song() {
+    if (pending_ending_sounds.valid()) {
+        pending_ending_sounds.get();
+    }
+    ending_sounds_asked = false;
     stop_song_audio();
 
     adopt_movie(true);
@@ -1034,7 +1062,13 @@ void GameScreen::draw_skip() {
 }
 
 void GameScreen::end_song(double end_time, double transition_delay, BackgroundNotification notification) {
+    if (!score_saved) {
+        preload_ending_sounds();
+    }
     if (clock.position() >= end_time + 1000 && !score_saved) {
+        if (pending_ending_sounds.valid()) { // done long ago; a sound still loading would not be found
+            pending_ending_sounds.wait();
+        }
         for (const auto& player : players) {
             const ResultData& r = global_data.session_data[static_cast<int>(player->player_num)].result_data =
                 player->get_result_score();

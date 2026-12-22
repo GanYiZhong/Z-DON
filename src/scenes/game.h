@@ -129,6 +129,8 @@ public:
     // Z-DON: runs the skin scripts of the effects a song shows later on (arcs, roll and combo popups, the endings)
     // while the screen loads: read from disk on their first use, they held up the frame of the first hit
     static void warm_play_scripts();
+    // Z-DON: the cues of the ending that is about to play load on a worker in the second after the last note
+    void preload_ending_sounds();
 
     virtual void initialize_chart(const fs::path& song);
     virtual std::string_view builtin_chart() const { return {}; }
@@ -193,4 +195,6 @@ private:
 
     float paused_audio_time = 0.0f;
     std::future<std::string> pending_song_load;
+    std::future<void> pending_ending_sounds;
+    bool ending_sounds_asked = false;
 };
