@@ -1872,6 +1872,11 @@ void Player::note_manager(double current_ms, std::optional<Background>& backgrou
 void Player::note_correct(const Note& note, double current_ms) {
     apply_anim(
         rest_anim()); // what a combo / balloon / gogo-start animation returns to; miss_streak is cleared at the end
+    // the balloon's result is played on the hit circle: the next note sends the Don back instead of being covered
+    if (note.type < NoteType::BALLOON_HEAD && on_demand_state_anim.has_value() && chara->is_balloon_result()) {
+        on_demand_state_anim.reset();
+        update_resolved_animation();
+    }
     if (!remove_note(don_notes, note) && !remove_note(kat_notes, note) && !other_notes.empty() &&
         other_notes[0] == note) {
         other_notes.pop_front();
