@@ -57,6 +57,26 @@ bool note_unplayable(const Note& note, ScrollType scroll_type, std::optional<dou
 void prepare_chart(NoteList& notes, std::deque<NoteList>& branch_m, std::deque<NoteList>& branch_e,
                    std::deque<NoteList>& branch_n, const Modifiers& modifiers, std::optional<double> audio_end_ms);
 
+// Z-DON: which note a drum hit goes to, by the arcade's (CHN05) rule. The unresolved notes are tried oldest first and
+// the first that takes the hit gets it: a don / kat of its colour inside the outer window, an open roll (any drum), an
+// open balloon or kusudama (don). One that is more than the 可 window old first lets the note right after it have the
+// hit, from that note's own 可 window on (a roll or kusudama: from its start), unless its bar begins with a balloon.
+struct HitTarget {
+    enum class Kind {
+        NONE,
+        ROLL, // other_notes.front()
+        DRUM  // lane[index] of the hit's colour
+    };
+    Kind kind = Kind::NONE;
+    size_t index = 0;
+};
+HitTarget pick_hit_target(double now, DrumType drum, const std::deque<Note>& don_notes,
+                          const std::deque<Note>& kat_notes, const std::deque<Note>& other_notes, bool drumroll_open,
+                          bool balloon_open, float ok_window_ms, float bad_window_ms);
+void mark_bar_head_balloons(std::deque<Note>& notes); // Note::bar_head_balloon, for pick_hit_target
+// a resolved note leaves its lane, which need not be from the front
+bool remove_note(std::deque<Note>& lane, const Note& note);
+
 bool is_judge_timeline_entry(const TimelineObject& entry);
 
 class GaugeCore {

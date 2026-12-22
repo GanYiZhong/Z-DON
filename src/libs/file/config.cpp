@@ -506,7 +506,13 @@ Config get_config() {
     config.usio.enabled = config_file["usio"]["enabled"].value_or(false);
     config.usio.dll = config_file["usio"]["dll"].value_or(std::string("bnusio.dll"));
     config.usio.threshold = std::clamp(config_file["usio"]["threshold"].value_or(2000), 1, 65535);
-    config.usio.holdoff_ms = std::clamp(config_file["usio"]["holdoff_ms"].value_or(25), 0, 500);
+    // the former single holdoff_ms: 25 was its default, another value was chosen and still applies to both
+    const std::optional<double> old_lock = config_file["usio"]["holdoff_ms"].value<double>();
+    const bool chosen = old_lock.has_value() && *old_lock != 25.0;
+    config.usio.don_lock_ms =
+        std::clamp(config_file["usio"]["don_lock_ms"].value_or(chosen ? *old_lock : 8.33), 0.0, 500.0);
+    config.usio.kat_lock_ms =
+        std::clamp(config_file["usio"]["kat_lock_ms"].value_or(chosen ? *old_lock : 16.67), 0.0, 500.0);
     config.usio.poll_us = std::clamp(config_file["usio"]["poll_us"].value_or(1000), 0, 20000);
     config.usio.thresholds = parseIntArrayOrDefault(config_file["usio"].as_table(), "thresholds", {});
     if (!config.usio.thresholds.empty() && config.usio.thresholds.size() != 8) {
@@ -639,11 +645,9 @@ void save_config(const Config& config) {
     midi.insert("buttons", midi_buttons);
 
     // Z-DON: the USIO board
-    toml::table usio_table{{"enabled", config.usio.enabled},
-                           {"dll", config.usio.dll},
-                           {"threshold", config.usio.threshold},
-                           {"holdoff_ms", config.usio.holdoff_ms},
-                           {"poll_us", config.usio.poll_us}};
+    toml::table usio_table{{"enabled", config.usio.enabled},         {"dll", config.usio.dll},
+                           {"threshold", config.usio.threshold},     {"don_lock_ms", config.usio.don_lock_ms},
+                           {"kat_lock_ms", config.usio.kat_lock_ms}, {"poll_us", config.usio.poll_us}};
     if (!config.usio.thresholds.empty()) { // only when set: unset, every sensor follows `threshold`
         usio_table.insert("thresholds", int_array(config.usio.thresholds));
     }

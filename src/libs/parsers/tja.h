@@ -136,7 +136,8 @@ public:
     std::optional<double> sudden_appear_ms;
     std::optional<double> sudden_moving_ms;
     bool display{true};
-    bool bar_start{false}; // BARLINE: first of its bar; commands inside a bar add more
+    bool bar_start{false};        // BARLINE: first of its bar; commands inside a bar add more
+    bool bar_head_balloon{false}; // Z-DON: its bar begins with a balloon (pick_hit_target; mark_bar_head_balloons)
     int index{0};
     int moji{0};
     bool is_branch_start{false};

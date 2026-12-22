@@ -1671,7 +1671,24 @@ static int game_main(int argc, char* argv[]) {
     if ((vblank_pacing::active() || target_fps > 0) && !fixed_step::on() && !zdon_record::active()) {
         zdon_os::raise_thread_priority();
     }
-    populate_screens(L.screens);
+    try {
+        populate_screens(L.screens);
+    } catch (const std::exception& e) {
+        if (global_data.skinless) {
+            throw;
+        }
+        // Z-DON: a skin whose scripts cannot run (its parent skin is not installed): the first-run screens, which
+        // download the skin with its parents, instead of closing at every start
+        spdlog::error("Starting without the skin, its scripts failed: {}", e.what());
+        L.screens.clear();
+        unload_skin();
+        global_data.skinless = true;
+        global_data.needs_onboarding = true;
+        L.current_screen = Screens::ONBOARDING;
+        global_data.current_screen = screens_to_string(Screens::ONBOARDING);
+        zdon_skinless_font();
+        populate_screens(L.screens);
+    }
 
     L.camera = compute_camera2d(tex.screen_width, tex.screen_height);
 
@@ -1719,7 +1736,7 @@ static int game_main(int argc, char* argv[]) {
             submit_drum_hit(player == 1 ? PlayerNum::P2 : PlayerNum::P1, pad, strength);
         };
         sinks.menu = [](int action) { inject_menu_press(action); };
-        zdon_usio::Settings settings{u.dll, {}, u.holdoff_ms, u.poll_us};
+        zdon_usio::Settings settings{u.dll, {}, u.don_lock_ms, u.kat_lock_ms, u.poll_us};
         settings.threshold.fill(u.threshold);
         if (u.thresholds.size() == settings.threshold.size()) { // per sensor
             std::ranges::copy(u.thresholds, settings.threshold.begin());

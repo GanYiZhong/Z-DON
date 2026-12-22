@@ -3,6 +3,8 @@
 #include <atomic>
 #include <spdlog/spdlog.h>
 
+#include "zdon_usio_detect.h"
+
 namespace zdon_usio {
     namespace {
         std::atomic<int> pending_coins{0};
@@ -130,9 +132,7 @@ namespace zdon_usio {
             }
         };
 
-        // A hit is the stronger sensor of one side of one drum once it reaches the threshold; that side then rests
-        // for holdoff_ms (a piezo rings on after the stick leaves it) and must fall back below the threshold
-        // before it counts again. A don hit also shakes the rim sensor, which the stronger-sensor pick absorbs.
+        // Readings become hits in DrumDetector (zdon_usio_detect.h)
         void loop(HMODULE lib, Settings s, Sinks sinks) {
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
             auto open = proc<OpenFn>(lib, "bnusio_Open");
@@ -178,9 +178,11 @@ namespace zdon_usio {
                          get_coin ? "yes" : "no", get_service ? "yes" : "no");
 
             using clock = std::chrono::steady_clock;
-            // [player][side]: side 0 left, 1 right
-            std::array<std::array<clock::time_point, 2>, 2> rest_until{};
-            std::array<std::array<bool, 2>, 2> armed{{{true, true}, {true, true}}};
+            std::array<DrumDetector, 2> drums;
+            for (DrumDetector& drum : drums) {
+                drum.don_lock_ms = s.don_lock_ms;
+                drum.kat_lock_ms = s.kat_lock_ms;
+            }
             std::array<uint16_t, 8> peak{};
             uint32_t prev_sw = 0;
             bool sw_seen = false;
@@ -200,7 +202,6 @@ namespace zdon_usio {
             double reads_per_sec = 0;
             auto connected_checked = started;
             bool connected_now = is_connected ? is_connected() != 0 : true;
-            const auto holdoff = std::chrono::milliseconds(s.holdoff_ms);
 
             while (run.load(std::memory_order_acquire)) {
                 const std::array<int, 8> th = load_thresholds(); // the test panel may change them
@@ -214,40 +215,26 @@ namespace zdon_usio {
                 }
                 const auto now = clock::now();
                 reads++;
+                const double now_ms = std::chrono::duration<double, std::milli>(now - started).count();
                 for (int p = 0; p < 2; p++) {
-                    for (int side = 0; side < 2; side++) {
-                        // channels per player: left kat, left don, right don, right kat
-                        const int kat_ch = (p * 4) + (side == 0 ? 0 : 3);
-                        const int don_ch = (p * 4) + (side == 0 ? 1 : 2);
-                        const int kat = v[kat_ch];
-                        const int don = v[don_ch];
-                        const int kat_th = th[static_cast<size_t>(kat_ch)];
-                        const int don_th = th[static_cast<size_t>(don_ch)];
-                        const bool kat_over = kat >= kat_th;
-                        const bool don_over = don >= don_th;
-                        if (!kat_over && !don_over) {
-                            armed[p][side] = true;
-                            continue;
-                        }
-                        if (!armed[p][side] || now < rest_until[p][side]) {
-                            continue;
-                        }
-                        armed[p][side] = false;
-                        rest_until[p][side] = now + holdoff;
-                        // both over: the one further over its own threshold (equal thresholds: the louder)
-                        const bool is_don = don_over && (!kat_over || static_cast<int64_t>(don) * kat_th >=
-                                                                          static_cast<int64_t>(kat) * don_th);
-                        const int top = is_don ? don : kat;
-                        const int won_ch = is_don ? don_ch : kat_ch;
-                        hits[won_ch]++;
-                        last_hit[won_ch] = static_cast<uint16_t>(top);
-                        const int pad = is_don ? (side == 0 ? 0 : 1) : (side == 0 ? 2 : 3);
-                        const float strength = std::clamp(static_cast<float>(top) / 16384.0f, 0.5f, 1.15f);
-                        spdlog::debug("USIO: P{} {} {} value {} (other {})", p + 1, side == 0 ? "left" : "right",
-                                      is_don ? "don" : "kat", top, is_don ? kat : don);
-                        if (sinks.hit) {
-                            sinks.hit(p, pad, strength);
-                        }
+                    std::array<int, 4> value{};
+                    std::array<int, 4> limit{};
+                    for (size_t ch = 0; ch < 4; ch++) {
+                        value[ch] = v[(static_cast<size_t>(p) * 4) + ch];
+                        limit[ch] = th[(static_cast<size_t>(p) * 4) + ch];
+                    }
+                    const DrumHit hit = drums[static_cast<size_t>(p)].step(now_ms, value, limit);
+                    if (hit.pad < 0) {
+                        continue;
+                    }
+                    const auto won_ch = static_cast<size_t>((p * 4) + hit.channel);
+                    hits[won_ch]++;
+                    last_hit[won_ch] = static_cast<uint16_t>(hit.value);
+                    const float strength = std::clamp(static_cast<float>(hit.value) / 16384.0f, 0.5f, 1.15f);
+                    spdlog::debug("USIO: P{} pad {} value {} (all {} {} {} {})", p + 1, hit.pad, hit.value, value[0],
+                                  value[1], value[2], value[3]);
+                    if (sinks.hit) {
+                        sinks.hit(p, hit.pad, strength);
                     }
                 }
 
@@ -385,8 +372,8 @@ namespace zdon_usio {
         for (int t : settings.threshold) {
             th_text += (th_text.empty() ? "" : " ") + std::to_string(t);
         }
-        spdlog::info("USIO: using '{}' (thresholds {}, hold-off {} ms, poll {} us)", path.string(), th_text,
-                     settings.holdoff_ms, settings.poll_us);
+        spdlog::info("USIO: using '{}' (thresholds {}, lock don {:.2f} / kat {:.2f} ms, poll {} us)", path.string(),
+                     th_text, settings.don_lock_ms, settings.kat_lock_ms, settings.poll_us);
         set_thresholds(settings.threshold);
         {
             std::scoped_lock lock(state_mutex);

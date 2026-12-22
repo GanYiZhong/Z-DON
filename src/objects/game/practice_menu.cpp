@@ -147,6 +147,13 @@ PracticeMenu::Action PracticeMenu::handle_mouse_input(const Camera2D& camera, Ve
         return Action::NONE;
     }
 
+    // Z-DON: a pointer that rests on a bar picks it once, not every frame: the drum could not move the selection
+    const bool moved = mouse_pos.x != last_mouse.x || mouse_pos.y != last_mouse.y;
+    last_mouse = mouse_pos;
+    if (!moved && !clicked) {
+        return Action::NONE;
+    }
+
     // Convert mouse position from screen coordinates to virtual coordinates
     Vec2 virtual_mouse = get_screen_to_world_2d(mouse_pos, camera);
 

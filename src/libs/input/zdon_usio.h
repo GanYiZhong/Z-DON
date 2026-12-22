@@ -15,8 +15,10 @@ namespace zdon_usio {
         std::string dll; // absolute, or relative to the game folder
         // a sensor at or above its threshold is a hit: P1 left kat, left don, right don, right kat, then P2
         std::array<int, 8> threshold{2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000};
-        int holdoff_ms = 25; // after a hit, that side of that drum is ignored this long
-        int poll_us = 1000;  // time between reads: under 1000 spins a core; 0 = read again at once
+        // after a hit that drum is ignored this long: the cabinet's one and two 120 fps frames
+        double don_lock_ms = 1000.0 / 120.0;
+        double kat_lock_ms = 2000.0 / 120.0;
+        int poll_us = 1000; // time between reads: under 1000 spins a core; 0 = read again at once
     };
 
     struct Sinks {

@@ -26,7 +26,8 @@ threshold = 2000
 
 一定會出現：
 
-- `USIO: using '<路徑>' (thresholds ..., hold-off ... ms, poll ... us)`
+- `USIO: using '<路徑>' (thresholds ..., lock don ... / kat ... ms, poll ... us)`
+  - 鎖定時間照機台（CHN05，120 fps）：打咚後該玩家的鼓鎖 1 幀（`don_lock_ms` 8.33）、打咔後鎖 2 幀（`kat_lock_ms` 16.67）；同一隻手或另一隻手在這段時間內的敲擊不算。雙擊誤判時把 `don_lock_ms` 調大。舊的 `holdoff_ms` 若改過（不是 25）會沿用到兩者。
 - `USIO: bnusio_Open returned <n>`（程式不檢查這個值，之後照樣繼續）
 - `USIO: connected = 0` 或 `1`
 - `USIO: board '<名稱>'`、`USIO: firmware <n>`

@@ -1030,6 +1030,12 @@ void Player::reset_chart() {
 
     auto [notes, branch_m_temp, branch_e_temp, branch_n_temp] = parser->notes_to_position(difficulty);
     apply_modifiers(notes, modifiers);
+    mark_bar_head_balloons(notes.notes);
+    for (auto* branch : {&branch_m_temp, &branch_e_temp, &branch_n_temp}) {
+        for (NoteList& section : *branch) {
+            mark_bar_head_balloons(section.notes);
+        }
+    }
 
     Note* last_note = nullptr;
     end_time = 0;
@@ -1749,11 +1755,8 @@ void Player::note_correct(const Note& note, double current_ms) {
         chara->get_animindex() != AnimIndex::DON_SABI_START) {
         chara->set_anim(rest_anim());
     }
-    if (!don_notes.empty() && don_notes[0] == note) {
-        don_notes.pop_front();
-    } else if (!kat_notes.empty() && kat_notes[0] == note) {
-        kat_notes.pop_front();
-    } else if (!other_notes.empty() && other_notes[0] == note) {
+    if (!remove_note(don_notes, note) && !remove_note(kat_notes, note) && !other_notes.empty() &&
+        other_notes[0] == note) {
         other_notes.pop_front();
     }
 
@@ -1986,54 +1989,35 @@ void Player::check_note(double ms_from_start, DrumType drum_type, double current
         }
     }
 
-    Note curr_note;
-    if (is_drumroll && !other_notes.empty()) {
-        check_drumroll(current_ms, drum_type, background);
-        return;
-    }
-
-    if (is_balloon && !other_notes.empty()) {
-        curr_note = other_notes.front();
-        if (curr_note.type == NoteType::BALLOON_HEAD) {
-            check_balloon(current_ms, drum_type, curr_note, background);
-        }
-        if (curr_note.type == NoteType::KUSUDAMA) {
-            check_kusudama(current_ms, drum_type, curr_note, background);
-        }
-        return;
-    }
-
+    // Z-DON: the note this hit goes to (pick_hit_target); auto play and the AI name theirs: the roll, or the lane's
+    // first
     auto& lane = (drum_type == DrumType::DON) ? don_notes : kat_notes;
-    if (lane.empty()) {
+    HitTarget target;
+    if (modifiers.auto_play || zdon_ai) {
+        if ((is_drumroll || is_balloon) && !other_notes.empty()) {
+            target.kind = HitTarget::Kind::ROLL;
+        } else if (!lane.empty()) {
+            target.kind = HitTarget::Kind::DRUM;
+        }
+    } else {
+        target = pick_hit_target(ms_from_start, drum_type, don_notes, kat_notes, other_notes, is_drumroll, is_balloon,
+                                 ok_window_ms, bad_window_ms);
+    }
+    if (target.kind == HitTarget::Kind::NONE) {
         return;
     }
-    curr_note = lane.front();
-    if (!modifiers.auto_play && lane.size() > 1 && ms_from_start > curr_note.hit_ms + ok_window_ms) {
-        const Note& next = lane[1];
-        auto blocked_by = [&](const std::deque<Note>& notes) {
-            auto it = std::ranges::find_if(notes, [&](const Note& n) { return n.index > curr_note.index; });
-            return it != notes.end() && it->index < next.index;
-        };
-        const auto& other_lane = (drum_type == DrumType::DON) ? kat_notes : don_notes;
-        if (!blocked_by(other_lane) && !blocked_by(other_notes) && ms_from_start > next.hit_ms - ok_window_ms) {
-            combo = 0;
-            bad_count++;
-            on_miss();
-            note_judgments.set(curr_note.index, Judgments::BAD);
-            if (Gauge* g = active_gauge()) {
-                g->add_bad();
-            }
-            if (background.has_value()) {
-                background->handle_bad(PlayerNum(1 + is_2p));
-            }
-            if (on_note_judged) {
-                on_note_judged(curr_note, Judgments::BAD);
-            }
-            branch_note_count++;
-            lane.pop_front();
-            curr_note = lane.front();
+    if (target.kind == HitTarget::Kind::ROLL) {
+        const Note roll = other_notes.front();
+        if (is_drumroll) {
+            check_drumroll(current_ms, drum_type, background);
+        } else if (roll.type == NoteType::BALLOON_HEAD) {
+            check_balloon(current_ms, drum_type, roll, background);
+        } else if (roll.type == NoteType::KUSUDAMA) {
+            check_kusudama(current_ms, drum_type, roll, background);
         }
+        return;
     }
+    const Note curr_note = lane[target.index];
 
     {
         if (ms_from_start > (curr_note.hit_ms + bad_window_ms)) {
@@ -2096,10 +2080,9 @@ void Player::check_note(double ms_from_start, DrumType drum_type, double current
             on_miss();
             combo = 0;
             branch_note_count++;
-            // Same note as the GOOD/OK branches: curr_note may be lane[1] (stale head).
-            const Note note = curr_note;
+            const Note& note = curr_note;
             record_hit_offset(note);
-            lane.pop_front();
+            remove_note(lane, note);
             note_judgments.set(note.index, Judgments::BAD);
             note_offsets.set(note.index, static_cast<float>(ms_from_start - note.hit_ms));
             auto it = std::ranges::lower_bound(draw_note_buffer, note.index, {}, &Note::index);

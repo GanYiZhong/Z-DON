@@ -523,6 +523,20 @@ void end_shader_mode() {
 }
 
 Image load_image_from_texture(Texture tex) {
+    if (tex.format == pixel_format::COMPRESSED_BPTC_RGBA) {
+        // Z-DON: raylib reads back uncompressed formats only (the gradient folder boards came out empty); asked
+        // for RGBA8, the driver decodes the BC7 blocks
+        ray::rlDrawRenderBatchActive();
+        Image img{};
+        img.data = ray::rlReadTexturePixels(tex.id, tex.width, tex.height, ray::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        if (img.data) {
+            img.width = tex.width;
+            img.height = tex.height;
+            img.mipmaps = 1;
+            img.format = pixel_format::RGBA8;
+        }
+        return img;
+    }
     return to<Image>(ray::LoadImageFromTexture(tex));
 }
 
