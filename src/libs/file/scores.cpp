@@ -450,6 +450,9 @@ void ScoresManager::load_score_cache() {
         const unsigned char* hash_text = sqlite3_column_text(stmt, 1);
         std::string hash = hash_text ? reinterpret_cast<const char*>(hash_text) : "";
         int difficulty = sqlite3_column_int(stmt, 2);
+        if (hash.empty()) { // an old row without its chart: it would match every song that lacks this difficulty
+            continue;
+        }
 
         // Rows are ordered best-first, so the first row seen for a key is the best one.
         play_count_cache[{hash, player_id}]++;
@@ -788,6 +791,10 @@ Score ScoresManager::save_score(const std::string& hash, int difficulty, const s
         *out_score_id = -1;
     }
     if (is_guest_id(player_id)) {
+        return score;
+    }
+    if (hash.empty()) {
+        spdlog::warn("save_score: a score without a chart hash is not kept");
         return score;
     }
     sqlite3_stmt* stmt;
