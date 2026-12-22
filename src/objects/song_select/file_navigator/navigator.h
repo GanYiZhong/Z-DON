@@ -115,6 +115,8 @@ private:
     std::optional<fs::path> recent_folder_path;
     std::optional<fs::path> favorite_folder_path;
     std::set<std::string> favorite_songs;
+    std::set<std::string> favorite_hashes; // Z-DON: favorites known by hash only (an account's list)
+    bool is_favorite_song(const SongBox& song) const;
     std::unordered_map<std::string, bool> def_file_cache;
     std::unordered_map<std::string, bool> child_folders_cache; // has_child_folders; cleared with def_file_cache
     std::mutex child_folders_mutex; // def_file_cache + child_folders_cache: the loader thread fills them too

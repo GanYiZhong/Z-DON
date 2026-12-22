@@ -510,7 +510,7 @@ class Api:
         if not isinstance(hashes, list) or not all(isinstance(h, str) and 0 < len(h) <= self.MAX_SONG_HASH for h in hashes):
             return 400, {"detail": "bad hashes"}
         self.s.run("INSERT OR REPLACE INTO song_lists VALUES (?,?,?)",
-                   (u["access_code"], kind, json.dumps(hashes[:self.MAX_LIST])))
+                   (u["access_code"], kind, json.dumps(list(dict.fromkeys(hashes))[:self.MAX_LIST])))
         return 200, {"ok": True}
 
     def update_costume(self, p):

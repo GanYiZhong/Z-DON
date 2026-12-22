@@ -66,6 +66,10 @@ class AccountSettingsTest(unittest.TestCase):
         self.assertEqual(self.api.update_song_list({"access_code": CODE, "kind": "recent",
                                                     "hashes": json.dumps(["a" * 321])})[0], 400)
 
+    def test_song_list_repeats(self):
+        self.api.update_song_list({"access_code": CODE, "kind": "recent", "hashes": json.dumps(["b", "a", "b"])})
+        self.assertEqual(self.api.user({"access_code": CODE})[1]["recent"], ["b", "a"])
+
     def test_user_without_any(self):
         out = self.api.user({"access_code": CODE})[1]
         self.assertEqual(out["settings"], {})

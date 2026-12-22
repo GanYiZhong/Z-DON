@@ -881,12 +881,22 @@ void Navigator::preload(std::vector<fs::path> songs_paths, std::optional<std::ve
 
 void Navigator::reload_favorites() {
     favorite_songs.clear();
+    favorite_hashes.clear();
     if (!favorite_folder_path) {
         return;
     }
     for (const auto& e : read_song_list(song_list_file(*favorite_folder_path))) {
         favorite_songs.insert(e.title + "|" + e.subtitle);
+        if (e.title.empty() && e.subtitle.empty() && !e.hash.empty()) {
+            favorite_hashes.insert(e.hash);
+        }
     }
+}
+
+bool Navigator::is_favorite_song(const SongBox& song) const {
+    return favorite_songs.contains(favorite_key(song)) ||
+           (!favorite_hashes.empty() &&
+            favorite_hashes.contains(scores_manager.get_single_hash(song.parser.file_path)));
 }
 
 void Navigator::init(std::vector<fs::path> songs_paths) {
@@ -1034,7 +1044,7 @@ void Navigator::enqueue_box(std::unique_ptr<BaseBox> box) {
 
     std::scoped_lock lock(pending_mutex);
     if (auto* song = dynamic_cast<SongBox*>(box.get())) {
-        if (favorite_songs.contains(favorite_key(*song))) {
+        if (is_favorite_song(*song)) {
             song->is_favorite = true;
         }
     }
@@ -1044,7 +1054,7 @@ void Navigator::enqueue_box(std::unique_ptr<BaseBox> box) {
 void Navigator::enqueue_inline_box(std::unique_ptr<BaseBox> box) {
     std::scoped_lock lock(pending_mutex);
     if (auto* song = dynamic_cast<SongBox*>(box.get())) {
-        if (favorite_songs.contains(favorite_key(*song))) {
+        if (is_favorite_song(*song)) {
             song->is_favorite = true;
         }
     }
@@ -1730,6 +1740,12 @@ void Navigator::load_from_song_list(const fs::path& path, const BoxDef& box_def,
     }
 }
 
+// an entry of an account's list from the server has only its hash, no title
+static bool is_listed_song(const SongListEntry& entry, const std::string& hash, const std::string& title,
+                           const std::string& subtitle) {
+    return (entry.title == title && entry.subtitle == subtitle) || (!hash.empty() && entry.hash == hash);
+}
+
 static void push_song_list(const std::vector<SongListEntry>& entries, const char* kind) {
     const std::string account = song_list_account();
     if (account.empty()) {
@@ -1738,7 +1754,9 @@ static void push_song_list(const std::vector<SongListEntry>& entries, const char
     std::vector<std::string> hashes;
     hashes.reserve(entries.size());
     for (const auto& entry : entries) {
-        hashes.push_back(entry.hash);
+        if (!entry.hash.empty()) { // the server refuses a list with an empty one
+            hashes.push_back(entry.hash);
+        }
     }
     std::thread([account, kind = std::string(kind), hashes = std::move(hashes)] {
         network.update_song_list(account, kind, hashes);
@@ -1757,15 +1775,21 @@ void Navigator::toggle_favorite(SongBox* song) {
     fs::path song_list_path = song_list_file(*favorite_folder_path);
     auto entries = read_song_list(song_list_path);
 
-    bool was_favorite = favorite_songs.contains(key);
+    std::string hash = scores_manager.get_single_hash(song->parser.file_path);
+
+    bool was_favorite = is_favorite_song(*song);
     if (was_favorite) {
         favorite_songs.erase(key);
-        std::erase_if(entries, [&](const SongListEntry& e) { return e.title == title && e.subtitle == subtitle; });
+        favorite_hashes.erase(hash);
+        std::erase_if(entries, [&](const SongListEntry& e) { return is_listed_song(e, hash, title, subtitle); });
         song->is_favorite = false;
         notify("Removed from favorites");
     } else {
+        if (hash.empty()) {
+            spdlog::warn("Cannot favorite a song without a hash: {}", song->path.string());
+            return;
+        }
         favorite_songs.insert(key);
-        std::string hash = scores_manager.get_single_hash(song->parser.file_path);
         entries.insert(entries.begin(), {std::move(hash), title, subtitle});
         song->is_favorite = true;
         notify("Added to favorites");
@@ -1800,7 +1824,7 @@ void Navigator::add_to_recent(const SongBox* song) {
     std::string hash = scores_manager.get_single_hash(song->parser.file_path);
 
     auto entries = read_song_list(song_list_path);
-    std::erase_if(entries, [&](const SongListEntry& e) { return e.title == title && e.subtitle == subtitle; });
+    std::erase_if(entries, [&](const SongListEntry& e) { return is_listed_song(e, hash, title, subtitle); });
     entries.insert(entries.begin(), {std::move(hash), title, subtitle});
     if (static_cast<int>(entries.size()) > 25) {
         entries.resize(25);
