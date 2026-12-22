@@ -12,6 +12,7 @@
 
 #include "../gfx/texture.h"
 #include "../profiler.h"
+#include "../zdon_lua_profile.h"
 
 class LuaScript {
 public:
@@ -30,6 +31,7 @@ protected:
         }
         PROFILE_SCOPE_N("lua");
         PROFILE_ZONE_NAME(context);
+        const zdon_lua_profile::Scope lua_time(context);
         auto result = fn(lua_object, std::forward<Args>(args)...);
         if (!result.valid()) {
             sol::error err = result;
@@ -44,6 +46,7 @@ protected:
         }
         PROFILE_SCOPE_N("lua");
         PROFILE_ZONE_NAME(context);
+        const zdon_lua_profile::Scope lua_time(context);
         auto result = fn(lua_object, std::forward<Args>(args)...);
         if (!result.valid()) {
             sol::error err = result;
