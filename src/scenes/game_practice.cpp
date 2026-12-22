@@ -6,6 +6,7 @@
 #include <numbers>
 #include <ranges>
 
+#include "../libs/gfx/camera_utils.h"
 #include "../libs/input/input.h"
 #include "../libs/math/animation.h"
 #include "../objects/game/zdon_lane3d.h"
@@ -427,9 +428,10 @@ void PracticeGameScreen::change_practice_speed(bool down, bool up) {
         speed_r_kat_anim->start();
     }
     tempo_change_ms = now_ms;
+    clock.set_rate(get_current_ms(), song_playback_rate());
 
     if (song_music) {
-        audio.set_sound_pitch(*song_music, song_speed / 10.0f);
+        audio.set_sound_pitch(*song_music, song_playback_rate());
     }
 }
 
@@ -448,6 +450,7 @@ void PracticeGameScreen::restart_practice() {
 void PracticeGameScreen::open_pause_menu() {
     pause_menu_resumes = !clock.is_paused();
     pause_practice();
+    set_touch_drum_enabled(true);
     pause_menu.open_menu(get_frame_ms(), switchable_modes());
 }
 
@@ -455,6 +458,8 @@ void PracticeGameScreen::close_pause_menu() {
     pause_menu.close();
     if (pause_menu_resumes) {
         resume_practice();
+    } else {
+        set_touch_drum_enabled(false);
     }
     clear_input_buffers();
 }
@@ -603,15 +608,15 @@ static bool point_in_rect(float x, float y, float rect_x, float rect_y, float re
 }
 
 // Get the screen-space rectangle for a practice mode UI element
-static Rect get_practice_button_rect(TextureObject* tex_obj, int index, float scale = 1.0f) {
+static Rect get_practice_button_rect(const TextureObject* tex_obj, int index) {
     if (!tex_obj || index < 0 || static_cast<size_t>(index) >= tex_obj->x.size()) {
         return {0, 0, 0, 0};
     }
 
     float x = tex_obj->x[index];
     float y = tex_obj->y[index];
-    float w = tex_obj->x2[index] * scale;
-    float h = tex_obj->y2[index] * scale;
+    float w = tex_obj->x2[index];
+    float h = tex_obj->y2[index];
 
     // Convert from virtual coordinates to screen coordinates
     int screen_x = virtual_to_screen_x(x);
@@ -626,110 +631,26 @@ static Rect get_practice_button_rect(TextureObject* tex_obj, int index, float sc
             static_cast<float>(screen_h)};
 }
 
-// Handle mouse/touch input for practice mode UI buttons
+bool PracticeGameScreen::take_click(const TextureObject* button, int index) {
+    if (!click_) {
+        return false;
+    }
+    const Rect rect = get_practice_button_rect(button, index);
+    if (!point_in_rect(click_->x, click_->y, rect.x, rect.y, rect.width, rect.height)) {
+        return false;
+    }
+    click_.reset(); // or the menu a button opens would take the same click
+    return true;
+}
+
 std::optional<Screens> PracticeGameScreen::handle_mouse_input() {
-    if (!clock.is_paused() || (phase != Phase::PRACTICE && !menu.open)) {
+    if (!menu.open || menu.editing_marks || menu.jumping_marks) {
         return std::nullopt;
     }
-
-    // Get mouse/touch position
-    Vec2 mouse_pos = mouse_position();
-    bool clicked = mouse_pressed(SDL_BUTTON_LEFT);
-    Camera2D camera;
-
-    int player_idx = (global_data.player_num == PlayerNum::P1) ? 0 : 1;
-    int other_idx = (global_data.player_num == PlayerNum::P1) ? 1 : 0;
-
-    // If menu is open, let the menu handle mouse input
-    if (menu.open) {
-        auto action =
-            menu.handle_mouse_input(camera, mouse_pos, clicked, practice_player && practice_player->is_auto_play());
-        return handle_menu_action(action);
-    }
-
-    auto button_hit = [&](TextureObject* tex_obj, int index, const TextureResizeAnimation* anim) {
-        auto rect = get_practice_button_rect(tex_obj, index, anim ? static_cast<float>(anim->attribute) : 1.0f);
-        return point_in_rect(mouse_pos.x, mouse_pos.y, rect.x, rect.y, rect.width, rect.height);
-    };
-
-    // Also check for touch input (raylib handles touch as mouse on mobile)
-    // Note: touch input is already converted to virtual keys in input.cpp,
-    // but we also want to allow direct clicking on the practice drums when paused
-
-    // Check resume_don (index = player_idx)
-    if (button_hit(t_resume_don, player_idx, resume_don_anim)) {
-        if (clicked) {
-            resume_practice();
-            audio.play_sound("don", VolumePreset::HITSOUND);
-        }
-        return std::nullopt;
-    }
-
-    // Check skip_l_kat (index = player_idx * 2)
-    if (button_hit(t_skip_l_kat, player_idx * 2, skip_l_kat_anim)) {
-        if (clicked && !bars.empty()) {
-            scrobble_step_bar(false);
-        }
-        return std::nullopt;
-    }
-
-    // Check skip_r_kat (index = player_idx * 2 + 1)
-    if (button_hit(t_skip_r_kat, player_idx * 2 + 1, skip_r_kat_anim)) {
-        if (clicked && !bars.empty()) {
-            scrobble_step_bar(true);
-        }
-        return std::nullopt;
-    }
-
-    // Check menu_don (index = other_idx)
-    if (button_hit(t_menu_don, other_idx, menu_don_anim)) {
-        if (clicked) {
-            open_practice_menu();
-            audio.play_sound("don", VolumePreset::HITSOUND);
-        }
-        return std::nullopt;
-    }
-
-    // Check speed_l_kat (index = other_idx * 2 + 1)
-    if (button_hit(t_speed_l_kat, other_idx * 2 + 1, speed_l_kat_anim)) {
-        if (clicked) {
-            change_practice_speed(true, false);
-            audio.play_sound("kat", VolumePreset::HITSOUND);
-        }
-        return std::nullopt;
-    }
-
-    // Check speed_r_kat (index = other_idx * 2)
-    if (button_hit(t_speed_r_kat, other_idx * 2, speed_r_kat_anim)) {
-        if (clicked) {
-            change_practice_speed(false, true);
-            audio.play_sound("kat", VolumePreset::HITSOUND);
-        }
-        return std::nullopt;
-    }
-
-    // Also allow clicking on the large drums (index 0 and 1 for player)
-    // Left drum (index = player_idx * 2) - DON
-    if (button_hit(t_large_drum, player_idx * 2, nullptr)) {
-        if (clicked && practice_player) {
-            practice_player->spawn_hit_effects(DrumType::DON, Side::LEFT);
-            practice_player->spawn_scrobble_effect(DrumType::DON, Side::LEFT, player_idx);
-            audio.play_sound("don", VolumePreset::HITSOUND);
-        }
-        return std::nullopt;
-    }
-
-    // Right drum (index = player_idx * 2 + 1) - DON
-    if (button_hit(t_large_drum, player_idx * 2 + 1, nullptr)) {
-        if (clicked && practice_player) {
-            practice_player->spawn_hit_effects(DrumType::DON, Side::RIGHT);
-            practice_player->spawn_scrobble_effect(DrumType::DON, Side::RIGHT, player_idx);
-            audio.play_sound("don", VolumePreset::HITSOUND);
-        }
-        return std::nullopt;
-    }
-
-    return std::nullopt;
+    const Camera2D camera = compute_camera2d(tex.screen_width, tex.screen_height);
+    const auto action = menu.handle_mouse_input(camera, click_.value_or(mouse_position()), click_.has_value(),
+                                                practice_player && practice_player->is_auto_play());
+    return handle_menu_action(action);
 }
 
 // "Other player" practice controls (pause / menu / speed / mark-edit exit) must
@@ -824,29 +745,33 @@ std::optional<Screens> PracticeGameScreen::global_keys_practice() {
         return std::nullopt;
     }
     if (phase == Phase::REVIEW && !menu.open) {
-        bool step_l = is_l_kat_pressed(global_data.player_num);
-        bool step_r = is_r_kat_pressed(global_data.player_num);
+        bool step_l = is_l_kat_pressed(global_data.player_num) || take_click(t_skip_l_kat, player_idx * 2);
+        bool step_r = is_r_kat_pressed(global_data.player_num) || take_click(t_skip_r_kat, player_idx * 2 + 1);
         if (step_l || step_r) {
             scrobble_step_bar(!step_l && step_r);
         }
-        if (is_l_don_pressed(global_data.player_num) || is_r_don_pressed(global_data.player_num)) {
+        if (is_l_don_pressed(global_data.player_num) || is_r_don_pressed(global_data.player_num) ||
+            take_click(t_finish, player_idx)) {
             audio.play_sound("don", VolumePreset::HITSOUND);
             mark_finish_anim->start();
             menu.open_review_end();
-        } else if (is_l_kat_pressed(other_player)) {
+        } else if (is_l_kat_pressed(other_player) || take_click(t_jump_buttons[0], other_idx * 2)) {
             review_jump(0);
-        } else if (is_l_don_pressed(other_player) || is_r_don_pressed(other_player)) {
+        } else if (is_l_don_pressed(other_player) || is_r_don_pressed(other_player) ||
+                   take_click(t_jump_buttons[1], other_idx)) {
             review_jump(1);
-        } else if (is_r_kat_pressed(other_player)) {
+        } else if (is_r_kat_pressed(other_player) || take_click(t_jump_buttons[2], other_idx * 2 + 1)) {
             review_jump(2);
         }
         return std::nullopt;
     }
 
     if (!clock.is_paused()) {
-        bool other_don = other_don_pressed(global_data.player_num);
-        bool other_l_kat = other_drum_pressed(global_data.player_num, PracticeDrumRole::L_KAT);
-        bool other_r_kat = other_drum_pressed(global_data.player_num, PracticeDrumRole::R_KAT);
+        bool other_don = other_don_pressed(global_data.player_num) || take_click(t_pause_don, other_idx);
+        bool other_l_kat = other_drum_pressed(global_data.player_num, PracticeDrumRole::L_KAT) ||
+                           take_click(t_pause_kat, other_idx * 2);
+        bool other_r_kat = other_drum_pressed(global_data.player_num, PracticeDrumRole::R_KAT) ||
+                           take_click(t_pause_kat, other_idx * 2 + 1);
         bool other_kat = other_l_kat || other_r_kat;
         if (other_don || other_kat) {
             pause_practice();
@@ -865,9 +790,10 @@ std::optional<Screens> PracticeGameScreen::global_keys_practice() {
             if (menu.jumping_marks) {
                 // Free-roam jump-point navigation: 1P cycles between marks
                 // and confirms with don, returning to paused practice.
-                bool step_l = is_l_kat_pressed(global_data.player_num);
-                bool step_r = is_r_kat_pressed(global_data.player_num);
-                bool p1_don = is_l_don_pressed(global_data.player_num) || is_r_don_pressed(global_data.player_num);
+                bool step_l = is_l_kat_pressed(global_data.player_num) || take_click(t_skip_l_kat, player_idx * 2);
+                bool step_r = is_r_kat_pressed(global_data.player_num) || take_click(t_skip_r_kat, player_idx * 2 + 1);
+                bool p1_don = is_l_don_pressed(global_data.player_num) || is_r_don_pressed(global_data.player_num) ||
+                              take_click(t_finish, player_idx);
 
                 if (!bars.empty() && (step_l || step_r)) {
                     std::vector<int> marks;
@@ -915,10 +841,11 @@ std::optional<Screens> PracticeGameScreen::global_keys_practice() {
             if (menu.editing_marks) {
                 // Jump-point editor: 1P moves the bar cursor and toggles a mark
                 // at the current bar, 2P confirm exits.
-                bool step_l = is_l_kat_pressed(global_data.player_num);
-                bool step_r = is_r_kat_pressed(global_data.player_num);
-                bool p1_don = is_l_don_pressed(global_data.player_num) || is_r_don_pressed(global_data.player_num);
-                bool p2_don = other_don_pressed(global_data.player_num);
+                bool step_l = is_l_kat_pressed(global_data.player_num) || take_click(t_skip_l_kat, player_idx * 2);
+                bool step_r = is_r_kat_pressed(global_data.player_num) || take_click(t_skip_r_kat, player_idx * 2 + 1);
+                bool p1_don = is_l_don_pressed(global_data.player_num) || is_r_don_pressed(global_data.player_num) ||
+                              take_click(t_confirm, player_idx);
+                bool p2_don = other_don_pressed(global_data.player_num) || take_click(t_finish, other_idx);
 
                 if (step_l || step_r) {
                     scrobble_step_bar(!step_l && step_r);
@@ -969,7 +896,7 @@ std::optional<Screens> PracticeGameScreen::global_keys_practice() {
             return std::nullopt;
         }
 
-        if (other_don_pressed(global_data.player_num)) {
+        if (other_don_pressed(global_data.player_num) || take_click(t_menu_don, other_idx)) {
             audio.play_sound("don", VolumePreset::HITSOUND);
             open_practice_menu();
             return std::nullopt;
@@ -977,20 +904,24 @@ std::optional<Screens> PracticeGameScreen::global_keys_practice() {
 
         const bool l_don = is_l_don_pressed(global_data.player_num);
         const bool r_don = is_r_don_pressed(global_data.player_num);
-        if (zdon_don_gesture(l_don, r_don)) {
+        if (take_click(t_resume_don, player_idx)) {
+            resume_practice(Side::LEFT);
+        } else if (zdon_don_gesture(l_don, r_don)) {
             // a don held for the branch gesture's window resumes later, with neither key pressed this frame
             resume_practice((r_don && !l_don) || (!l_don && !r_don && zdon_don_right) ? Side::RIGHT : Side::LEFT);
         }
 
-        bool speed_down = other_drum_pressed(global_data.player_num, PracticeDrumRole::L_KAT);
-        bool speed_up = other_drum_pressed(global_data.player_num, PracticeDrumRole::R_KAT);
+        bool speed_down = other_drum_pressed(global_data.player_num, PracticeDrumRole::L_KAT) ||
+                          take_click(t_speed_l_kat, other_idx * 2 + 1);
+        bool speed_up = other_drum_pressed(global_data.player_num, PracticeDrumRole::R_KAT) ||
+                        take_click(t_speed_r_kat, other_idx * 2);
         if (clock.is_paused() && (speed_down || speed_up)) {
             audio.play_sound("kat", VolumePreset::HITSOUND);
             change_practice_speed(speed_down, speed_up);
         }
 
-        bool scrobble_left = is_l_kat_pressed(global_data.player_num);
-        bool scrobble_right = is_r_kat_pressed(global_data.player_num);
+        bool scrobble_left = is_l_kat_pressed(global_data.player_num) || take_click(t_skip_l_kat, player_idx * 2);
+        bool scrobble_right = is_r_kat_pressed(global_data.player_num) || take_click(t_skip_r_kat, player_idx * 2 + 1);
 
         if (!bars.empty() && (scrobble_left || scrobble_right)) {
             scrobble_step_bar(!scrobble_left && scrobble_right); // one bar a kat, however quick
@@ -1005,15 +936,20 @@ std::optional<Screens> PracticeGameScreen::update() {
         return init;
     }
 
+    // touch does not emulate the mouse; drained every frame so a tap never lands late
+    click_ = take_touch_tap();
+    if (click_) {
+        click_ = Vec2{click_->x * get_render_width(), click_->y * get_render_height()};
+    } else if (mouse_pressed(SDL_BUTTON_LEFT)) {
+        click_ = mouse_position();
+    }
+
     double current_ms = get_frame_ms();
     now_ms = current_ms;
     transition->update(current_ms);
     clock.update(current_ms);
 
-    if (song_started && song_music && audio.is_sound_playing(*song_music)) {
-        double audio_ms = audio.get_sound_time_played(*song_music) * 1000.0;
-        clock.follow_audio(current_ms, audio_ms + audio_start_ms());
-    }
+    resync_song(current_ms);
 
     poll_pending_song();
     if (transition->is_finished()) {

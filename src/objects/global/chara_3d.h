@@ -326,6 +326,8 @@ public:
     // Z-DON: the AI stage's top band shows the Don alone, without its puchi (skin_config zdon_ai_no_puchi)
     void set_puchi_hidden(bool hidden) { puchi_hidden = hidden; }
 
+    float puchi_scale = 1.0f;
+
     void set_don_colors(Color body, Color face, Color rim);
 
     void set_tint(Color color, float amount);

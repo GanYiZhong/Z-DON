@@ -43,6 +43,7 @@ struct GeneralConfig {
     bool zdon_coin_mode = false;
     int zdon_coin_credits = 0;
     int zdon_ai_wins = 0; // Z-DON AI battle: matches won so far
+    bool offset_bar = false;
     std::string log_level = "info";
     int practice_mode_bar_delay = 1;
     std::string score_method = "shinuchi";

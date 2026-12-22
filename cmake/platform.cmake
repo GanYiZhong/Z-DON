@@ -82,7 +82,7 @@ elseif(ANDROID)
   target_link_options(${PROJECT_NAME} PRIVATE -Wl,-z,max-page-size=16384)
 elseif(EMSCRIPTEN)
   set_target_properties(${PROJECT_NAME} PROPERTIES SUFFIX ".html" LINK_DEPENDS
-    "${CMAKE_SOURCE_DIR}/platform/web/persist.js;${CMAKE_SOURCE_DIR}/platform/web/shell.html")
+    "${CMAKE_SOURCE_DIR}/platform/web/worklet_env.js;${CMAKE_SOURCE_DIR}/platform/web/persist.js;${CMAKE_SOURCE_DIR}/platform/web/replay.js;${CMAKE_SOURCE_DIR}/platform/web/shell.html")
   target_compile_definitions(${PROJECT_NAME} PRIVATE PLATFORM_WEB)
   if(TARGET SDL3::SDL3-static)
     target_link_libraries(${PROJECT_NAME} PRIVATE SDL3::SDL3-static)
@@ -93,6 +93,9 @@ elseif(EMSCRIPTEN)
   target_compile_options(${PROJECT_NAME} PRIVATE -fexceptions)
   target_link_options(${PROJECT_NAME} PRIVATE
     -sUSE_SDL=3
+    -sAUDIO_WORKLET=1
+    -sWASM_WORKERS=1
+    -sFETCH=1
     -sMAX_WEBGL_VERSION=2
     -sALLOW_MEMORY_GROWTH=1
     -sPTHREAD_POOL_SIZE=32
@@ -100,14 +103,11 @@ elseif(EMSCRIPTEN)
     $<$<CONFIG:Debug>:-sASSERTIONS=1>
     -sNO_DISABLE_EXCEPTION_CATCHING
     -lidbfs.js
+    "SHELL:--pre-js ${CMAKE_SOURCE_DIR}/platform/web/worklet_env.js"
     "SHELL:--pre-js ${CMAKE_SOURCE_DIR}/platform/web/persist.js"
+    "SHELL:--pre-js ${CMAKE_SOURCE_DIR}/platform/web/replay.js"
     "SHELL:--shell-file ${CMAKE_SOURCE_DIR}/platform/web/shell.html"
-    "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/shader@/shader"
-    "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/Songs@/Songs"
-    "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/Skins/PyTaikoGreen@/Skins/PyTaikoGreen"
-    "SHELL:--exclude-file */Videos/*"
-    "SHELL:--exclude-file */.git/*"
-    "SHELL:--exclude-file */checksums.sha256"
+    -sFORCE_FILESYSTEM=1
   )
 elseif(UNIX)
   target_link_libraries(${PROJECT_NAME} PRIVATE
@@ -124,7 +124,9 @@ elseif(UNIX)
   elseif(TARGET SDL3::SDL3)
     target_link_libraries(${PROJECT_NAME} PRIVATE SDL3::SDL3)
   endif()
-  if(EXISTS "/usr/bin/mold")
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_BUILD_TYPE STREQUAL "Release" AND EXISTS "/usr/bin/ld.lld")
+    target_link_options(${PROJECT_NAME} PRIVATE -fuse-ld=lld)
+  elseif(EXISTS "/usr/bin/mold")
     target_link_options(${PROJECT_NAME} PRIVATE -fuse-ld=mold)
   endif()
   find_library(JACK_LIB jack)
@@ -152,7 +154,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_compile_options(${PROJECT_NAME} PRIVATE
             -O0
             -g
-            -fmax-errors=0
+            $<$<CXX_COMPILER_ID:GNU>:-fmax-errors=0>
             -fsanitize=address
             $<$<NOT:$<PLATFORM_ID:Darwin>>:-fsanitize=leak>
             -fsanitize=undefined
@@ -169,7 +171,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
             -O0
             -g
             -gdwarf-4
-            -fmax-errors=0
+            $<$<CXX_COMPILER_ID:GNU>:-fmax-errors=0>
             -fno-omit-frame-pointer
         )
   endif()
@@ -242,9 +244,9 @@ else()
           -O2
           -march=x86-64
           -DNDEBUG
-          -flto=auto
+          $<IF:$<CXX_COMPILER_ID:Clang>,-flto=thin,-flto=auto>
       )
-    target_link_options(${PROJECT_NAME} PRIVATE -flto=auto)
+    target_link_options(${PROJECT_NAME} PRIVATE $<IF:$<CXX_COMPILER_ID:Clang>,-flto=thin,-flto=auto>)
   endif()
 endif()
 

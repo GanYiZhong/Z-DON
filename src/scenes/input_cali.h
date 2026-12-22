@@ -13,6 +13,9 @@ public:
     void draw() override;
     bool pause_menu_allowed() const override { return false; } // Z-DON: Escape leaves calibration
 
+protected:
+    std::string_view builtin_chart() const override;
+
     std::vector<double> latencies;
     double average_latency = 0.0;
     std::optional<OutlinedText> average_latency_text;

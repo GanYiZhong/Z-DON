@@ -217,6 +217,7 @@ public:
         hit_offset_sum_ms = 0.0;
         hit_offset_count = 0;
         hit_offsets.clear();
+        recent_hit_offsets.clear();
         was_gauge_full = false;
         was_gauge_clear = false;
         miss_streak = 0;
@@ -265,6 +266,7 @@ public:
     void draw_overlays(float y);
     void draw_arena_don();
     void draw_arena_ai(float x, float y, float scale, float rot_y);
+    void draw_offset_bar() const;
     void draw_lane_cover(float y);
 
 protected:
@@ -309,10 +311,15 @@ private:
     int total_drumroll{0};
     double hit_offset_sum_ms = 0.0;
     int hit_offset_count = 0;
-    std::vector<float> hit_offsets;     // Z-DON: each judged hit's offset (ResultData::hit_offsets)
-    IndexMap<Judgments> note_judgments; // Z-DON: by note index (was an unordered_map)
-    IndexMap<float> note_offsets;       // Z-DON: get_note_offset
-    bool auto_used = false;             // Z-DON: zdon_auto_used
+    struct HitOffset {
+        double offset_ms; // negative is early
+        double hit_at_ms;
+    };
+    std::deque<HitOffset> recent_hit_offsets; // the last 30, for draw_offset_bar
+    std::vector<float> hit_offsets;           // Z-DON: each judged hit's offset (ResultData::hit_offsets)
+    IndexMap<Judgments> note_judgments;       // Z-DON: by note index (was an unordered_map)
+    IndexMap<float> note_offsets;             // Z-DON: get_note_offset
+    bool auto_used = false;                   // Z-DON: zdon_auto_used
     IndexMap<int> roll_hits;
 
     float judge_x{0};

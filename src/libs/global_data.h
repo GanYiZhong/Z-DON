@@ -89,10 +89,9 @@ struct SessionData {
     int genre_index = 0;
     std::string genre_label;
     fs::path selected_dan_folder;
-    fs::path selected_tutorial;
     DanCourse dan;
     bool ai_assigned = false;
-    std::shared_ptr<const ReplayData> replay; // set when song select starts a downloaded replay
+    std::shared_ptr<const ReplayData> replay; // web replay viewer only
     ResultData result_data;
     ZdonLiveData zdon_live;
     // Z-DON: why the last song's score was not saved (GameScreen::zdon_unsaved_reasons: "auto", "replay",
@@ -233,6 +232,7 @@ struct GlobalData {
     bool needs_onboarding = false;
     bool returned_from_result = false;
     bool force_auto_play = false;
+    bool replay_viewer = false;
     bool mode_switch = false;
     bool hold_genre_voice = false; // a song select story/intro is running: folder voices wait for it
     int live_skip_count = -1;

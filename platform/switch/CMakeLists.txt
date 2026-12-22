@@ -63,14 +63,17 @@ include(sdl.cmake)
 
 file(GLOB_RECURSE game_sources CONFIGURE_DEPENDS "${game_root}/src/*.cpp")
 list(FILTER game_sources EXCLUDE REGEX "/src/platform/|/src/libs/optional/|/gfx_raylib\\.cpp$")
+list(FILTER game_sources EXCLUDE REGEX "/src/libs/network/http_[a-z]+\\.cpp$")
+list(APPEND game_sources "${game_root}/src/libs/network/http_none.cpp")
 add_executable(YataiDON ${game_sources} "${game_root}/src/platform/platform_switch.cpp" sqlite-vfs.c heap.c input.cpp keyboard.cpp)
 target_link_options(YataiDON PRIVATE "-Wl,--wrap=__nx_exit")
 target_include_directories(YataiDON PRIVATE
   ${SWITCH_MEDIA_INCLUDE_DIRS}
   "${game_root}/src" "${CMAKE_BINARY_DIR}/generated"
-  "${vendor}/rapidjson/include" "${vendor}/tomlplusplus/include"
+  "${vendor}/rapidjson/include"
   "${vendor}/spdlog/include" "${vendor}/sol2/include"
   "${vendor}/raylib/src/external")
+target_include_directories(YataiDON SYSTEM PRIVATE "${vendor}/tomlplusplus/include")
 target_compile_definitions(YataiDON PRIVATE YATAIDON_USE_SDL2 SDL_MAIN_HANDLED
   YATAIDON_GFX_BGFX=1 YATAIDON_SNDFILE_PCM_ONLY
   $<$<CONFIG:Debug>:SOL_ALL_SAFETIES_ON=1>)

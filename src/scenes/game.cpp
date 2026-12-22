@@ -39,7 +39,8 @@ void GameScreen::on_screen_start() {
     JudgePos::Y = tex.get_skin_config(SC::GAME_JUDGE_POS)->y;
     TJAParser::jpos_field_width = (tex.screen_width - JudgePos::X) / tex.screen_scale;
     SessionData& session_data = global_data.session_data[static_cast<int>(global_data.player_num)];
-    if (session_data.selected_song.empty() || !exists(session_data.selected_song)) {
+    const bool builtin = !builtin_chart().empty();
+    if (!builtin && (session_data.selected_song.empty() || !exists(session_data.selected_song))) {
         auto songs = get_song_files(global_data.config->paths.tja_path);
         if (songs.empty()) {
             throw std::runtime_error("No songs found in tja_path, cannot load fallback song");
@@ -74,7 +75,7 @@ void GameScreen::on_screen_start() {
         spdlog::info("Movie initialized");
     }
     transition.emplace(session_data.song_title, session_data.song_subtitle, true);
-    if (exists(session_data.selected_song.parent_path() / "Loading.png")) {
+    if (!builtin && exists(session_data.selected_song.parent_path() / "Loading.png")) {
         transition->add_loading_graphic((session_data.selected_song.parent_path() / "Loading.png").string());
     }
     transition->start();
@@ -200,9 +201,13 @@ void GameScreen::adopt_movie(bool wait) {
 }
 
 void GameScreen::initialize_chart(const fs::path& song) {
-    start_delay = (song.extension() == ".osu") ? 0 : start_delay;
     const auto t0 = std::chrono::steady_clock::now();
-    parser = std::make_shared<SongParser>(song, start_delay);
+    if (builtin_chart().empty()) {
+        start_delay = (song.extension() == ".osu") ? 0 : start_delay;
+        parser = std::make_shared<SongParser>(song, start_delay);
+    } else {
+        parser = std::make_shared<SongParser>(SongParser::from_tja_text(builtin_chart(), start_delay));
+    }
     const auto t1 = std::chrono::steady_clock::now();
     initialize_song_movie();
     set_session_song_info(global_data.player_num);
@@ -255,12 +260,13 @@ void GameScreen::apply_personal_best(Player& player) {
 
 void GameScreen::create_players() {
     const auto player_index = static_cast<int>(global_data.player_num);
-    players.push_back(std::make_unique<Player>(parser, global_data.player_num,
-                                               global_data.session_data[player_index].selected_difficulty, false,
-                                               get_player_modifiers(global_data.player_num)));
+    const auto& replay = global_data.session_data[player_index].replay;
+    players.push_back(std::make_unique<Player>(
+        parser, global_data.player_num, global_data.session_data[player_index].selected_difficulty, false,
+        replay ? replay->modifiers : get_player_modifiers(global_data.player_num)));
     players.back()->allow_papamama();
 
-    if (const auto& replay = global_data.session_data[player_index].replay) {
+    if (replay) {
         InputLog typed_log;
         for (const auto& [ms, type] : replay->input_log) {
             typed_log.emplace_back(ms, static_cast<InputLogType>(type));

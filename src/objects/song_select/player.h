@@ -22,12 +22,12 @@ public:
     double last_r_kat_ms = -1000.0;
     double next_repeat = 0;
     int hold_dir = 0;
-    double pending_select_ms = -1; // a don pressed while the wheel still scrolls, taken once it settles
-    bool touch_select = false;     // a tapped box: opened like a don once the wheel settles on it
+    double pending_select_ms = -1;
+    bool touch_select = false;
     std::optional<Difficulty> touch_difficulty;
-    bool touch_ura_swipe = false; // a sideways swipe: swap Oni and Ura
+    bool touch_ura_swipe = false;
     double last_browse_ms = 0;
-    int open_frames = 0; // frames the current box has been open (drawn open by the skin)
+    int open_frames = 0;
     bool selected_song;
     bool is_ready;
     bool is_ura;
@@ -84,7 +84,10 @@ public:
     void reset_selection();
     SongSelectState handle_input_browsing(double current_ms);
     SongSelectState handle_input_selecting();
-    // Course or back / option slot under a canvas point in the difficulty select.
+    void confirm_on_timeout();
+    bool close_panels_on_timeout();
+    void lock_back();
+    bool back_locked = false;
     std::optional<Difficulty> difficulty_at(Vec2 world);
     std::optional<std::pair<int, int>> handle_input_diff_sort(DiffSortSelect* diff_sort_selector);
     std::optional<std::string> handle_input_search();
@@ -93,7 +96,6 @@ public:
     void draw_background_diffs(SongSelectState state);
     void draw(SongSelectState state, bool is_half, float diff_fade_in);
     void toggle_ura_mode();
-    // Walks the cursor to a slot with the normal left/right moves, stopping at the last available course.
     void walk_difficulty_to(Difficulty target);
 
 private:
@@ -118,6 +120,5 @@ private:
     void handle_level_select(bool l_kat, bool r_kat, bool l_don, bool r_don);
     bool level_done = false, level_panel_on = false;
     int level_sel = 1, level_top = 4, level_song = 0, level_course = -1;
-    // The panel just closed: keep the account's server-side copy in step
     void push_modifiers();
 };

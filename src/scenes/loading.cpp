@@ -123,6 +123,11 @@ void LoadingScreen::load_song_hashes() {
             online_songs::sync(global_data.config->paths.song_manifests, progress, known_hashes);
         progress = 0.0f;
         // Listed here, not in on_screen_start: the screen keeps drawing while a large library is walked
+        const float listing_share = cache.empty() ? 0.0f : 0.5f; // of the loading bar
+        const size_t expected = std::max<size_t>(1, cache.size());
+        const auto on_found = [&](size_t found) {
+            progress = listing_share * std::min(1.0f, static_cast<float>(found) / static_cast<float>(expected));
+        };
         std::shared_ptr<const LibraryIndex> index;
         std::unique_ptr<std::future<LibraryWalk>> early(std::exchange(g_early_walk, nullptr));
         if (early && online_changed) {
@@ -138,8 +143,9 @@ void LoadingScreen::load_song_hashes() {
             song_stamps = std::move(w.stamps);
             index = std::move(w.index);
         } else {
-            songs = get_song_files(global_data.config->paths.tja_path, &song_stamps, &index);
+            songs = get_song_files(global_data.config->paths.tja_path, &song_stamps, &index, on_found);
         }
+        progress = listing_share;
         // the song select answers its folder questions from this walk (nullptr: from the disk)
         publish_library_index(std::move(index));
         std::atomic<int> songs_loaded = 0;
@@ -271,7 +277,7 @@ void LoadingScreen::load_song_hashes() {
                         library_entries.emplace_back(songs[i], std::move(*library_meta));
                     }
 
-                    progress = static_cast<float>(++songs_loaded) / songs.size();
+                    progress = listing_share + (1.0f - listing_share) * ++songs_loaded / songs.size();
                 } catch (const std::exception& e) {
                     spdlog::error("Failed to record song {}: {}", path, e.what());
                 }

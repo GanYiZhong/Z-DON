@@ -26,6 +26,7 @@ protected:
     // Z-DON: no pause menu (its update never runs here, so an opened menu froze the tutorial);
     // Escape leaves to song select
     bool pause_menu_allowed() const override { return false; }
+    std::string_view builtin_chart() const override;
 
 private:
     static constexpr int SKIP_HITS = 5;
@@ -37,7 +38,6 @@ private:
     int rim_count = 0;
     std::vector<double> pending_rims;
     double last_kat_ms = 0;
-    fs::path prev_song;
     int prev_difficulty = 0;
     Screens return_screen = Screens::SONG_SELECT;
     Screens select_screen() const override { return return_screen; }

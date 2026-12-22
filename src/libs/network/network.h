@@ -15,15 +15,17 @@
 #undef ShowCursor
 #undef GetObject // renames rapidjson's GetObject() to GetObjectA in every file including this
 #endif
+#else
+#include <rapidjson/document.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <future>
 #include <map>
 #include <memory>
 #include <optional>
-#include <rapidjson/document.h>
 #include <set>
 #include <string>
 #include <thread>
@@ -88,6 +90,8 @@ struct ReplayData {
     PlayerData player_data;
     int score = 0;              // Z-DON: the play's score (a challenge's target)
     std::string modifiers_json; // Z-DON: its options (random / inverse / seed / subdiff rebuild its chart)
+    Modifiers modifiers;
+    std::string chart;
 };
 
 // Z-DON online challenge: someone's play of a chart that kept its hits
@@ -101,6 +105,8 @@ struct ChallengeList {
     bool ok = false; // the server answered
     std::vector<ChallengeEntry> entries;
 };
+
+ReplayData parse_replay(const std::string& json);
 
 struct GachaResult {
     int puchichara = -1;
@@ -320,7 +326,6 @@ public:
     void update_costume(const std::string& access_code, int head_index, int body_index, int cos_index, bool is_costume);
     void apply_outfit(const std::string& access_code, int slot);
 
-    // One GET /poll_jump fills both the song and replay jump results
     void poll_jump(const std::string& access_code);
     std::optional<std::string> take_song_jump_result();
     std::optional<int> take_replay_jump_result();
@@ -347,9 +352,11 @@ public:
     void request_challenges(const std::string& hash, int difficulty);
     std::optional<ChallengeList> take_challenges();
 
-    std::vector<RemoteScore> fetch_scores(const std::string& access_code);
+    // merge ab9218a8: upstream plays replays in its web viewer only; Z-DON keeps them (and challenges) in the game
     void request_replay(int score_id);
     std::optional<ReplayData> take_replay_result();
+
+    std::vector<RemoteScore> fetch_scores(const std::string& access_code);
 
     std::optional<std::vector<RankingEntry>> song_leaderboard(const std::string& hash);
 
@@ -386,7 +393,7 @@ public:
     void reset_don_points() { don_seats[0] = {}, don_seats[1] = {}; }
     void submit_medals(int seat, const std::string& access_code, bool online_battle);
     void submit_revive_result(const std::string& access_code, bool success);
-    const MedalSeat& medal_seat(int seat) const { return medal_seats[seat]; }
+    const MedalSeat& medal_seat(int seat) const { return medal_seats[std::clamp(seat, 0, 1)]; }
     void reset_medals() { medal_seats[0] = {}, medal_seats[1] = {}; }
     void request_reward_shop(int seat, const std::string& access_code);
     const ShopSeat& shop_seat(int seat) const { return shop_seats[seat]; }

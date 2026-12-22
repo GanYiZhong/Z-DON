@@ -131,6 +131,7 @@ protected:
     void select_song(SongBox* box) override;
     bool hides_dan() override { return true; }
     bool allows_second_player_join() override { return false; }
+    bool holds_select_timers() override { return modal != Modal::None; }
     // the guest stays in the host's song: backing out of the course window opens it again
     void on_diff_select_cancelled(double current_ms) override;
 

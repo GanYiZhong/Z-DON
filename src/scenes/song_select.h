@@ -16,8 +16,6 @@
 #include "../objects/song_select/search_box.h"
 #include "../objects/song_select/song_select_script.h"
 
-struct ReplayData;
-
 class SongSelectScreen : public Screen {
 protected:
     FadeAnimation* diff_fade_out = nullptr;
@@ -76,14 +74,31 @@ protected:
     void zdon_draw_search();
 
     virtual void select_song(SongBox* song);
-    // Z-DON: when the difficulty timer runs out on back / options / neiro, the player gets the song's lowest course;
-    // false if the song has none
-    static bool pick_course_on_timeout(SongSelectPlayer& p);
     void start_song_download(const fs::path& song);
     bool song_download_pending() const;
     virtual std::optional<Screens> on_download_failed();
+    // The timer callbacks only flag the timeout: update() acts on it, since a callback must not move the
+    // wheel or replace the timer that is calling it.
     virtual void on_select_timeout();
     void on_diff_select_timeout();
+    bool select_timeout_pending = false;
+    bool select_time_up = false; // the wheel countdown has run out: the song it lands on cannot be backed out of
+    bool diff_select_timeout_pending = false;
+    double timeout_moved_ms = -1e9; // the timeout put the cursor on a random song at this time
+    double timeout_retry_ms = 0.0;
+    int timeout_open_frames = 0;
+    bool timeout_opened_folder = false;
+    static constexpr int SELECT_SECONDS = 100;
+    static constexpr int PICK_FLOOR_SECONDS = 30;
+    static constexpr int OPTIONS_GRACE_SECONDS = 10;
+    bool back_refill_used = false; // backing out has restored the countdown once already
+    bool options_grace_used = false;
+    void resolve_select_timeout(double current_ms);
+    void resolve_diff_select_timeout(double current_ms);
+    void restart_select_timer(double current_ms, int seconds = SELECT_SECONDS);
+    void lock_back_out();
+    // Opens the song under the cursor once the select timeout has settled the wheel on one
+    virtual SongSelectState select_on_timeout() { return player->select_song(); }
     virtual SongSelectPlayer* second_player() { return nullptr; }
     virtual void release_players() { player.reset(); }
 
@@ -105,7 +120,6 @@ protected:
     virtual void handle_input_diff_sorting();
     virtual void handle_input_search();
 
-    // Polls /poll_jump; song jumps are applied here, replay jumps are left for take_replay_jump()
     void poll_song_jump(double current_ms);
     double last_jump_poll_ms = -1e9;
 
@@ -125,18 +139,15 @@ protected:
     virtual void draw_overlays();
     virtual void draw_extra_players() {} // Z-DON: after the player (ZdonAiSongSelectScreen: the AI on the 2P side)
 
-    // Z-DON: the course select's timer (seconds), the cue when a timer runs out, backing out of the course select
-    virtual int diff_select_seconds() { return 60; }
+    // Z-DON: the cue when a timer runs out, backing out of the course select
     virtual void on_select_time_up() {}
     virtual void on_diff_select_cancelled(double /*current_ms*/) {}
-    // a time-up on the course select with the option / neiro panel open: close it and give this many seconds more
-    // (once; 0 = pick the course right away)
-    virtual int options_time_up_extra_seconds() { return 0; }
+    // upstream's arcade rule: backing out of the course select tops the countdown up only once, then back is closed
+    virtual bool limits_back_refill() { return true; }
+    // a window over the select (online battle) stops the countdowns and what they do when they run out
+    virtual bool holds_select_timers() { return false; }
     // runs right after the select timers (a state set here is seen by this frame's state change)
     virtual void after_select_timers(double /*current_ms*/) {}
-    void arm_diff_select_timer(int seconds, double current_ms);
-    bool diff_timer_extend_pending = false;
-    bool diff_timer_extended = false;
     virtual bool popup_open() { return player->neiro_selector.has_value() || player->modifier_selector.has_value(); }
 
     virtual bool hides_dan() { return tex.options[SCO::DISABLE_DAN] || tex.get_skin_config(SC::ENTRY_DAN) != nullptr; }

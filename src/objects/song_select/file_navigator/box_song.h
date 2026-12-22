@@ -43,7 +43,8 @@ public:
     bool diff_fade_prestarted = false;
     void prestart_diff_fade(); // the board's fade runs from now, enter_box comes later
     bool is_ura = false;
-    bool oni_locked = false; // hidden_oni skin option: the oni slot stays hidden until opened
+    bool oni_locked = false;
+    static inline bool back_locked = false;
     int popular_rank = -1;
     GenreIndex song_genre_index = GenreIndex::DEFAULT;
     std::string song_genre_label;

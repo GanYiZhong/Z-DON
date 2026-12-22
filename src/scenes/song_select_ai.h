@@ -106,16 +106,11 @@ protected:
 
     // ai_song_select_all.lua: one timer, 100 s on the song list; the course board keeps what is left, at least
     // 30 s (30 s after a time-up on the list); backing out tops it up to 30 s; each time-up sounds don_big
-    int diff_select_seconds() override { return std::max(30, select_timer ? select_timer->time() : 0); }
-    int options_time_up_extra_seconds() override { return 10; }
+    bool limits_back_refill() override { return false; }
+    void on_select_timeout() override { list_time_up(); }
     void on_select_time_up() override {
         if (audio.has_sound("ai_don_big")) {
             audio.play_sound("ai_don_big", VolumePreset::SOUND);
-        }
-    }
-    void on_diff_select_cancelled(double current_ms) override {
-        if (!select_timer || select_timer->time() <= 30) {
-            select_timer = std::make_unique<Timer>(30, current_ms, [this] { list_time_up(); });
         }
     }
 
@@ -469,7 +464,6 @@ public:
             levels != tex.skin_config_by_name.end() && levels->second.x != 0.0f) {
             support_menu.emplace();
         }
-        select_timer = std::make_unique<Timer>(100, get_current_ms(), [this] { list_time_up(); });
         seek_steps = 0;
         diff_leave = false;
         diff_cursor = 5;

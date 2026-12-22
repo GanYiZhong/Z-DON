@@ -355,6 +355,8 @@ void UpstreamOnlineSongSelectScreen::on_screen_start() {
 void UpstreamOnlineSongSelectScreen::search() {
     online = {};
     fetching_song = false;
+    restart_select_timer(get_current_ms()); // every search gets the full countdown
+    search_timed_out = false;
     choosing_since_ms = -1.0;
     set_status(nullptr);
     opponent_chara.reset();
@@ -592,6 +594,10 @@ std::optional<Screens> UpstreamOnlineSongSelectScreen::update() {
         search();
         return std::nullopt;
     }
+    if (search_timed_out && !online.matched) {
+        spdlog::info("Online: no opponent found before the countdown ran out, leaving the search");
+        return on_screen_end(Screens::ENTRY);
+    }
     if (online.matched && online.host && navigator.online_shared.empty()) {
         std::unordered_set<std::string> seen;
         for (const std::string& hash : online.shared) {
@@ -654,7 +660,10 @@ void UpstreamOnlineSongSelectScreen::handle_input(double current_ms) {
     }
 }
 
-void UpstreamOnlineSongSelectScreen::on_select_timeout() {}
+// The host's song pick has its own idle kick; this only ends a search nobody answered.
+void UpstreamOnlineSongSelectScreen::on_select_timeout() {
+    search_timed_out = true;
+}
 
 // the guest is already on its way to the game, so the host cannot just pick again
 std::optional<Screens> UpstreamOnlineSongSelectScreen::on_download_failed() {

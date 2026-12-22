@@ -559,6 +559,7 @@ struct ChartWalk {
     std::vector<fs::path>* osz_out;
     std::vector<SongFileStamp>* stamps;
     std::vector<fs::path>& song_lists; // merge 0ed42ec: upstream's song_list.txt / box.def collection
+    const std::function<void(size_t)>& on_found;
     // Resolved path of every folder entered: a link back to one of them is not followed again.
     // A plain folder resolves to its parent's resolved path plus its name, so only links are opened.
     std::unordered_set<std::wstring> visited_dirs;
@@ -576,6 +577,9 @@ struct ChartWalk {
             if (!e.is_dir) {
                 collect_navigation_file(p, song_lists);
                 add_chart_file(songs, osz_out, p, under_fumen, stamps, stamp_of(e));
+                if (on_found) {
+                    on_found(songs.size());
+                }
                 continue;
             }
             std::wstring child_resolved = e.is_reparse ? win32_final_path(p) : resolved + L'\\' + e.name;
@@ -694,7 +698,7 @@ struct PosixChartWalk {
 
 static void collect_charts_from(const fs::path& path, std::vector<fs::path>& songs, std::vector<fs::path>* osz_out,
                                 std::vector<SongFileStamp>* stamps, LibraryIndex* index,
-                                std::vector<fs::path>& song_lists) {
+                                std::vector<fs::path>& song_lists, const std::function<void(size_t)>& on_found) {
     // upstream: a platform with its own directory listing (Switch) walks with it; Windows / Linux return false
     std::vector<PlatformFileEntry> native_entries;
     const bool native_listed = platform_list_directory(path, native_entries);
@@ -702,6 +706,9 @@ static void collect_charts_from(const fs::path& path, std::vector<fs::path>& son
         native_listed ? walk_native_directories(std::move(native_entries), platform_list_directory) : std::nullopt;
     if (native_files) {
         for (const auto& entry : *native_files) {
+            if (on_found) {
+                on_found(songs.size());
+            }
             collect_navigation_file(entry.path, song_lists);
             // Z-DON: the shared chart filter; the native listing has no stamps (the loader stats those files)
             add_chart_file(songs, osz_out, entry.path,
@@ -719,7 +726,7 @@ static void collect_charts_from(const fs::path& path, std::vector<fs::path>& son
                                    std::make_error_code(std::errc::no_such_file_or_directory));
     }
     const bool under_fumen = path_is_under_fumen(path);
-    ChartWalk w{songs, osz_out, stamps, song_lists, {}, index, {}};
+    ChartWalk w{songs, osz_out, stamps, song_lists, on_found, {}, index, {}};
     std::wstring root = win32_final_path(path);
     if (root.empty()) {
         root = fs::absolute(path).wstring();
@@ -771,6 +778,9 @@ static void collect_charts_from(const fs::path& path, std::vector<fs::path>& son
             break;
         }
         const auto& entry = *it;
+        if (on_found) {
+            on_found(songs.size());
+        }
 
         std::error_code dir_ec;
         bool is_dir = entry.is_directory(dir_ec);
@@ -806,7 +816,8 @@ static void collect_charts_from(const fs::path& path, std::vector<fs::path>& son
 }
 
 std::vector<fs::path> get_song_files(const std::vector<fs::path>& root_path, std::vector<SongFileStamp>* stamps_out,
-                                     std::shared_ptr<const LibraryIndex>* index_out) {
+                                     std::shared_ptr<const LibraryIndex>* index_out,
+                                     const std::function<void(size_t)>& on_found) {
     std::shared_ptr<LibraryIndex> index;
 #ifdef _WIN32
     if (index_out) {
@@ -827,7 +838,7 @@ std::vector<fs::path> get_song_files(const std::vector<fs::path>& root_path, std
 
         std::vector<fs::path> osz_files;
         try {
-            collect_charts_from(path, songs, &osz_files, stamps_ptr, index.get(), song_lists);
+            collect_charts_from(path, songs, &osz_files, stamps_ptr, index.get(), song_lists, on_found);
             covered_roots.push_back(path);
         } catch (const std::filesystem::filesystem_error& e) {
             spdlog::error("Error scanning song directory: {}", e.what());
@@ -846,7 +857,7 @@ std::vector<fs::path> get_song_files(const std::vector<fs::path>& root_path, std
                     continue;
                 }
                 try {
-                    collect_charts_from(out_dir, songs, nullptr, stamps_ptr, nullptr, song_lists);
+                    collect_charts_from(out_dir, songs, nullptr, stamps_ptr, nullptr, song_lists, on_found);
                 } catch (const std::filesystem::filesystem_error& e) {
                     spdlog::error("Error scanning extracted archive {}: {}", out_dir.string(), e.what());
                 }

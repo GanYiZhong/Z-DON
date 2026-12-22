@@ -7,9 +7,6 @@ void SongSelect2PScreen::on_screen_start() {
     SongSelectScreen::on_screen_start();
     player_2 = std::make_unique<SongSelectPlayer>(PlayerNum::P2);
     player_2->script = script.get();
-    // Z-DON: the song timer opens the difficulty select for both players (1P's timer only opened it for player 1,
-    // which left the screen browsing with no difficulty timer)
-    select_timer = std::make_unique<Timer>(100, get_current_ms(), [this] { on_select_timeout(); });
     for (auto* p : {player.get(), player_2.get()}) {
         p->solo = false;
         p->shared_start_voice = p->own_start_voice();
@@ -22,24 +19,6 @@ static void init_player_diffs(SongSelectPlayer* p, SongBox* song) {
     p->init_diff_cursor();
     p->selected_diff_bounce->start();
     p->selected_diff_fadein->start();
-}
-
-void SongSelect2PScreen::on_select_timeout() {
-    if (state != SongSelectState::BROWSING) {
-        return;
-    }
-    SongSelectState s = player->select_song();
-    if (s == SongSelectState::TUTORIAL_SELECTED) {
-        return; // the tutorial is single-player
-    }
-    if (s == SongSelectState::SONG_SELECTED) {
-        auto* song = dynamic_cast<SongBox*>(navigator.get_current_item());
-        if (song == nullptr) {
-            return;
-        }
-        init_player_diffs(player_2.get(), song);
-    }
-    state = s;
 }
 
 void SongSelect2PScreen::handle_input_browsing(double current_ms) {
@@ -65,6 +44,16 @@ void SongSelect2PScreen::handle_input_browsing(double current_ms) {
     } else if (s2 != SongSelectState::BROWSING) {
         state = s2;
     }
+}
+
+SongSelectState SongSelect2PScreen::select_on_timeout() {
+    const SongSelectState next = player->select_song();
+    if (next == SongSelectState::SONG_SELECTED) {
+        if (auto* song = dynamic_cast<SongBox*>(navigator.get_current_item())) {
+            init_player_diffs(player_2.get(), song);
+        }
+    }
+    return next;
 }
 
 void SongSelect2PScreen::handle_input_selecting() {
@@ -93,9 +82,10 @@ std::optional<Screens> SongSelect2PScreen::update() {
     allnet_indicator.update(current_time);
     update_selection_ui(current_time, true);
     update_diff_sort(current_time);
+    resolve_select_timeout(current_time);
+    resolve_diff_select_timeout(current_time);
 
     poll_song_jump(current_time);
-    network.take_replay_jump_result(); // 2P has no replays; drop it so 1P doesn't start a stale one later
     handle_input(current_time);
 
     player->update(current_time);
@@ -125,12 +115,13 @@ std::optional<Screens> SongSelect2PScreen::update() {
         game_transition->update(current_time);
         if (game_transition->is_finished() && !player->is_voice_playing() && !player_2->is_voice_playing() &&
             !song_download_pending()) {
-            return song_download.get() ? on_screen_end(get_game_screen_target()) : on_download_failed();
+            return (!song_download.valid() || song_download.get()) ? on_screen_end(get_game_screen_target())
+                                                                   : on_download_failed();
         }
     }
 
     if (check_key_pressed(global_data.config->keys.back_key) && !game_transition.has_value() &&
-        global_data.config->limits.song_limit <= 0) {
+        global_data.config->limits.song_limit <= 0 && !select_time_up) {
         return on_screen_end(Screens::ENTRY);
     }
 

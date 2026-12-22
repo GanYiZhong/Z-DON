@@ -17,6 +17,7 @@
 #include <rapidjson/writer.h>
 #include <spdlog/spdlog.h>
 #include <sstream>
+#include <type_traits>
 
 #include "../file/scores.h"
 #include "../fixed_step.h"
@@ -102,6 +103,89 @@ PlayerData player_data_from_json(const rapidjson::Value& doc) {
         pd.chara_paint_index = doc["chara_paint"].GetInt();
     }
     return pd;
+}
+
+static Modifiers modifiers_from_json(const rapidjson::Value& doc) {
+    Modifiers m;
+    if (!doc.HasMember("modifiers") || !doc["modifiers"].IsObject()) {
+        return m;
+    }
+    const auto& v = doc["modifiers"];
+    auto get = [&v](const char* key, auto& out) {
+        if (!v.HasMember(key)) {
+            return;
+        }
+        using T = std::remove_reference_t<decltype(out)>;
+        if constexpr (std::is_same_v<T, bool>) {
+            if (v[key].IsBool()) {
+                out = v[key].GetBool();
+            }
+        } else if (v[key].IsInt64()) {
+            out = static_cast<T>(v[key].GetInt64());
+        }
+    };
+    get("speed", m.speed);
+    get("display", m.display);
+    get("inverse", m.inverse);
+    get("random", m.random);
+    get("subdiff", m.subdiff);
+    get("seed", m.seed);
+    return m;
+}
+
+ReplayData parse_replay(const std::string& json) {
+    ReplayData result;
+    rapidjson::Document doc;
+    if (doc.Parse(json.c_str()).HasParseError() || !doc.IsObject()) {
+        return result;
+    }
+    if (!doc.HasMember("hash") || !doc["hash"].IsString()) {
+        return result;
+    }
+    if (!doc.HasMember("difficulty") || !doc["difficulty"].IsInt()) {
+        return result;
+    }
+    if (!doc.HasMember("input_log") || !(doc["input_log"].IsObject() || doc["input_log"].IsArray())) {
+        return result;
+    }
+
+    result.hash = doc["hash"].GetString();
+    result.difficulty = doc["difficulty"].GetInt();
+    if (doc["input_log"].IsArray()) {
+        for (auto& hit : doc["input_log"].GetArray()) {
+            if (!hit.IsArray() || hit.Size() != 2 || !hit[0].IsNumber() || !hit[1].IsInt()) {
+                spdlog::warn("Replay contains an invalid hit");
+                return {};
+            }
+            result.input_log.emplace_back(hit[0].GetDouble(), hit[1].GetInt());
+        }
+    } else { // {"ms": type} from clients before the list format; same-frame hits are already lost
+        for (auto& m : doc["input_log"].GetObject()) {
+            if (!m.value.IsInt()) {
+                continue;
+            }
+
+            rapidjson::Document timestamp;
+            timestamp.Parse<rapidjson::kParseFullPrecisionFlag>(m.name.GetString(), m.name.GetStringLength());
+
+            if (timestamp.HasParseError() || !timestamp.IsNumber()) {
+                spdlog::warn("Replay contains an invalid timestamp");
+                return {};
+            }
+
+            result.input_log.emplace_back(timestamp.GetDouble(), m.value.GetInt());
+        }
+        std::ranges::stable_sort(result.input_log, {}, &std::pair<double, int>::first);
+    }
+
+    result.player_data = player_data_from_json(doc);
+    result.modifiers = modifiers_from_json(doc);
+    if (doc.HasMember("chart") && doc["chart"].IsString()) {
+        result.chart = doc["chart"].GetString();
+    }
+
+    result.ok = true;
+    return result;
 }
 
 std::string judge_params_to_json(const JudgeParams& p) {
@@ -286,7 +370,7 @@ std::vector<std::string> network_signed_header_lines(const std::string& method, 
                                                      const std::map<std::string, std::string>& params) {
     std::vector<std::string> lines;
     for (const auto& [name, value] : signed_headers(method, path, params)) {
-        lines.push_back(name + ": " + value);
+        lines.push_back(std::format("{}: {}", name, value));
     }
     return lines;
 }
@@ -733,64 +817,46 @@ std::vector<RemoteScore> NetworkClient::fetch_scores(const std::string& access_c
 }
 
 static ReplayData parse_replay_response(const cpr::Response& response) {
-    ReplayData result;
     if (response.status_code != 200) {
+        return {};
+    }
+    ReplayData result = parse_replay(response.text);
+    if (!result.ok) {
         return result;
     }
-
+    // Z-DON's server sends the score, and the options as a JSON string
     rapidjson::Document doc;
-    if (doc.Parse(response.text.c_str()).HasParseError() || !doc.IsObject()) {
-        return result;
-    }
-    if (!doc.HasMember("hash") || !doc["hash"].IsString()) {
-        return result;
-    }
-    if (!doc.HasMember("difficulty") || !doc["difficulty"].IsInt()) {
-        return result;
-    }
-    if (!doc.HasMember("input_log") || !(doc["input_log"].IsObject() || doc["input_log"].IsArray())) {
-        return result;
-    }
-
-    result.hash = doc["hash"].GetString();
-    result.difficulty = doc["difficulty"].GetInt();
-    if (doc["input_log"].IsArray()) {
-        for (auto& hit : doc["input_log"].GetArray()) {
-            if (!hit.IsArray() || hit.Size() != 2 || !hit[0].IsNumber() || !hit[1].IsInt()) {
-                spdlog::warn("Replay contains an invalid hit");
-                return {};
-            }
-            result.input_log.emplace_back(hit[0].GetDouble(), hit[1].GetInt());
-        }
-    } else { // {"ms": type} from clients before the list format; same-frame hits are already lost
-        for (auto& m : doc["input_log"].GetObject()) {
-            if (!m.value.IsInt()) {
-                continue;
-            }
-
-            rapidjson::Document timestamp;
-            timestamp.Parse<rapidjson::kParseFullPrecisionFlag>(m.name.GetString(), m.name.GetStringLength());
-
-            if (timestamp.HasParseError() || !timestamp.IsNumber()) {
-                spdlog::warn("Replay contains an invalid timestamp");
-                return {};
-            }
-
-            result.input_log.emplace_back(timestamp.GetDouble(), m.value.GetInt());
-        }
-        std::ranges::stable_sort(result.input_log, {}, &std::pair<double, int>::first);
-    }
-
-    result.player_data = player_data_from_json(doc);
+    doc.Parse(response.text.c_str());
     if (doc.HasMember("score") && doc["score"].IsInt()) {
         result.score = doc["score"].GetInt();
     }
     if (doc.HasMember("modifiers") && doc["modifiers"].IsString()) {
         result.modifiers_json = doc["modifiers"].GetString();
+        rapidjson::Document mods;
+        if (!mods.Parse(result.modifiers_json.c_str()).HasParseError() && mods.IsObject()) {
+            rapidjson::Document wrapped(rapidjson::kObjectType);
+            wrapped.AddMember("modifiers", rapidjson::Value(mods, wrapped.GetAllocator()), wrapped.GetAllocator());
+            result.modifiers = modifiers_from_json(wrapped);
+        }
     }
-
-    result.ok = true;
     return result;
+}
+
+void NetworkClient::request_replay(int score_id) {
+    if (!network_enabled()) {
+        return;
+    }
+    if (pending_replay_fetch.has_value()) {
+        return;
+    }
+    std::string score_id_str = std::to_string(score_id);
+    pending_replay_fetch =
+        cpr::GetAsync(cpr::Url{network_url("/replay")}, signed_headers("GET", "/replay", {{"score_id", score_id_str}}),
+                      cpr::Parameters{{"score_id", score_id_str}}, cpr::Timeout{10000} NETWORK_CA_OPT);
+}
+
+std::optional<ReplayData> NetworkClient::take_replay_result() {
+    return std::exchange(replay_fetch_result, std::nullopt);
 }
 
 void NetworkClient::start_leaderboard_fetch(const std::string& hash) {
@@ -910,28 +976,6 @@ const std::vector<NetworkClient::PopularSong>* NetworkClient::popular_songs() {
         return nullptr;
     }
     return &popular_list;
-}
-
-void NetworkClient::request_replay(int score_id) {
-    if (!network_enabled()) {
-        return;
-    }
-    if (pending_replay_fetch.has_value()) {
-        return;
-    }
-    std::string score_id_str = std::to_string(score_id);
-    pending_replay_fetch =
-        cpr::GetAsync(cpr::Url{network_url("/replay")}, signed_headers("GET", "/replay", {{"score_id", score_id_str}}),
-                      cpr::Parameters{{"score_id", score_id_str}}, cpr::Timeout{10000} NETWORK_CA_OPT);
-}
-
-std::optional<ReplayData> NetworkClient::take_replay_result() {
-    if (!replay_fetch_result.has_value()) {
-        return std::nullopt;
-    }
-    std::optional<ReplayData> result = std::move(replay_fetch_result);
-    replay_fetch_result.reset();
-    return result;
 }
 
 bool NetworkClient::import_scores(const std::string& access_code, const std::string& scores_json) {
@@ -2421,6 +2465,9 @@ std::optional<ChallengeList> NetworkClient::take_challenges() {
     return ChallengeList{};
 }
 void NetworkClient::request_replay(int) {}
+std::optional<ReplayData> NetworkClient::take_replay_result() {
+    return std::nullopt;
+}
 std::optional<std::vector<RankingEntry>> NetworkClient::song_leaderboard(const std::string&) {
     return std::nullopt;
 }
@@ -2435,9 +2482,6 @@ const std::vector<NetworkClient::TopPlayer>* NetworkClient::top_players() {
 }
 const std::vector<NetworkClient::PopularSong>* NetworkClient::new_songs() {
     return nullptr;
-}
-std::optional<ReplayData> NetworkClient::take_replay_result() {
-    return std::nullopt;
 }
 void NetworkClient::update(double) {}
 void NetworkClient::shutdown() {}

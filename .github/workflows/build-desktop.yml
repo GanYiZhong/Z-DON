@@ -1,8 +1,7 @@
-name: Build YataiDON Desktop (Release)
+name: Build YataiDON Desktop
 
 on:
-  pull_request:
-  workflow_dispatch:
+  workflow_call:
 
 jobs:
   build-linux:
@@ -114,10 +113,38 @@ jobs:
           key: cmake-deps-${{ runner.os }}-${{ hashFiles('cmake/deps.cmake') }}
           restore-keys: cmake-deps-${{ runner.os }}-
 
+      - name: Cache CMake configure
+        uses: actions/cache@v4
+        with:
+          path: |
+            build
+            !build/**/*.o
+            !build/**/*.obj
+          key: cmake-configure-desktop-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/build-desktop.yml') }}
+          # after a CMake change, reconfigure the last tree instead of starting over: Ninja keeps
+          # its record of what is built, so the dependencies are not all rebuilt
+          restore-keys: cmake-configure-desktop-${{ runner.os }}-
+
+      - name: Shaderc cache key
+        id: shaderc-key
+        # only the bgfx lines of deps.cmake and the bgfx patch, so other dependency changes keep it
+        run: |
+          echo "key=shaderc-${{ runner.os }}-$({ grep -E 'bgfx|bimg|/bx/|_bx_|BGFX_' cmake/deps.cmake; cat cmake/patches/bgfx.patch; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache shaderc
+        uses: actions/cache@v4
+        with:
+          path: .shaderc
+          # bgfx's tools are most of a bgfx build; reuse the shaderc built for the same bgfx pins
+          key: ${{ steps.shaderc-key.outputs.key }}
+
       - name: Configure CMake
         run: |
+          shaderc=""
+          [ -x .shaderc/shaderc ] && shaderc="$PWD/.shaderc/shaderc"
           cmake -B build \
             -G Ninja \
+            -DYATAIDON_HOST_SHADERC="$shaderc" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
@@ -132,7 +159,12 @@ jobs:
             -DNETWORK_AUTH_KEY="${{ secrets.NETWORK_AUTH_KEY }}"
 
       - name: Build
-        run: cmake --build build --config Release
+        run: |
+          cmake --build build --config Release
+          ccache --show-stats
+          if [ ! -x .shaderc/shaderc ]; then
+            mkdir -p .shaderc && cp .cmake-deps/bgfx-build/cmake/bgfx/shaderc .shaderc/
+          fi
 
       - name: Prepare release package
         run: |
@@ -146,7 +178,7 @@ jobs:
           # libsamplerate and libnfc still ship as shared libraries.
           mkdir -p release/YataiDON-Linux/lib
           ldd build/bin/YataiDON | awk '$2 == "=>" && $3 ~ /^\// {print $3}' | \
-            grep -E '/(libsamplerate|libnfc)\.so' | \
+            { grep -E '/(libsamplerate|libnfc)\.so' || true; } | \
             xargs -r -I{} cp -L {} release/YataiDON-Linux/lib/
 
           # libnfc and its dependency tree, excluding the host's glibc/loader.
@@ -207,25 +239,25 @@ jobs:
         with:
           submodules: false
 
-      - name: Setup MSYS2
+      - name: Install dependencies
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-cppwinrt
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ccache
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-pkg-config
-            mingw-w64-x86_64-libsndfile
-            mingw-w64-x86_64-libsamplerate
-            mingw-w64-x86_64-lua
-            mingw-w64-x86_64-ffmpeg
-            mingw-w64-x86_64-sdl3
-            mingw-w64-x86_64-libidn2
-            mingw-w64-x86_64-opus
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cppwinrt
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ccache
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkg-config
+            mingw-w64-ucrt-x86_64-libsndfile
+            mingw-w64-ucrt-x86_64-libsamplerate
+            mingw-w64-ucrt-x86_64-lua
+            mingw-w64-ucrt-x86_64-ffmpeg
+            mingw-w64-ucrt-x86_64-sdl3
+            mingw-w64-ucrt-x86_64-libidn2
+            mingw-w64-ucrt-x86_64-opus
             git
             make
 
@@ -243,6 +275,18 @@ jobs:
           key: cmake-deps-${{ runner.os }}-${{ hashFiles('cmake/deps.cmake') }}
           restore-keys: cmake-deps-${{ runner.os }}-
 
+      - name: Cache CMake configure
+        uses: actions/cache@v4
+        with:
+          path: |
+            build
+            !build/**/*.o
+            !build/**/*.obj
+          key: cmake-configure-desktop-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/build-desktop.yml') }}
+          # after a CMake change, reconfigure the last tree instead of starting over: Ninja keeps
+          # its record of what is built, so the dependencies are not all rebuilt
+          restore-keys: cmake-configure-desktop-${{ runner.os }}-
+
       - name: Configure CMake
         run: |
           cmake -B build \
@@ -258,7 +302,9 @@ jobs:
             -DNETWORK_AUTH_KEY="${{ secrets.NETWORK_AUTH_KEY }}"
 
       - name: Build
-        run: cmake --build build --config Release
+        run: |
+          cmake --build build --config Release
+          ccache --show-stats
 
       - name: Prepare release package
         shell: bash
@@ -341,10 +387,38 @@ jobs:
           key: cmake-deps-${{ runner.os }}-${{ hashFiles('cmake/deps.cmake') }}
           restore-keys: cmake-deps-${{ runner.os }}-
 
+      - name: Cache CMake configure
+        uses: actions/cache@v4
+        with:
+          path: |
+            build
+            !build/**/*.o
+            !build/**/*.obj
+          key: cmake-configure-desktop-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/build-desktop.yml') }}
+          # after a CMake change, reconfigure the last tree instead of starting over: Ninja keeps
+          # its record of what is built, so the dependencies are not all rebuilt
+          restore-keys: cmake-configure-desktop-${{ runner.os }}-
+
+      - name: Shaderc cache key
+        id: shaderc-key
+        # only the bgfx lines of deps.cmake and the bgfx patch, so other dependency changes keep it
+        run: |
+          echo "key=shaderc-${{ runner.os }}-$({ grep -E 'bgfx|bimg|/bx/|_bx_|BGFX_' cmake/deps.cmake; cat cmake/patches/bgfx.patch; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache shaderc
+        uses: actions/cache@v4
+        with:
+          path: .shaderc
+          # bgfx's tools are most of a bgfx build; reuse the shaderc built for the same bgfx pins
+          key: ${{ steps.shaderc-key.outputs.key }}
+
       - name: Configure CMake
         run: |
           export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          shaderc=""
+          [ -x .shaderc/shaderc ] && shaderc="$PWD/.shaderc/shaderc"
           cmake -B build \
+            -DYATAIDON_HOST_SHADERC="$shaderc" \
             -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
@@ -360,7 +434,12 @@ jobs:
             -DNETWORK_AUTH_KEY="${{ secrets.NETWORK_AUTH_KEY }}"
 
       - name: Build
-        run: cmake --build build --config Release
+        run: |
+          cmake --build build --config Release
+          ccache --show-stats
+          if [ ! -x .shaderc/shaderc ]; then
+            mkdir -p .shaderc && cp .cmake-deps/bgfx-build/cmake/bgfx/shaderc .shaderc/
+          fi
 
       - name: Prepare release package
         run: |
@@ -422,102 +501,3 @@ jobs:
           include-hidden-files: true
           path: release/YataiDON-macOS/
           if-no-files-found: error
-
-  release:
-    needs: [build-linux, build-windows, build-macos]
-    runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch'
-    steps:
-      - name: Configure Git credentials
-        run: |
-          git config --global url."https://${{ secrets.GITEA_USER }}:${{ secrets.GITEA_TOKEN }}@ese.tjadataba.se/".insteadOf "https://ese.tjadataba.se/"
-
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          submodules: false
-
-      - name: Download Linux artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: YataiDON-Linux
-          path: linux/
-
-      - name: Download Windows artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: YataiDON-Windows
-          path: windows/
-
-      - name: Download macOS artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: YataiDON-macOS
-          path: macos/
-
-      - name: Package updater assets
-        run: |
-          # Metadata files
-          cp linux/checksums-linux.sha256     ./checksums-linux.sha256
-          cp windows/checksums-windows.sha256 ./checksums-windows.sha256
-          cp macos/checksums-macos.sha256     ./checksums-macos.sha256
-
-          # Update packages: binary + shader + lib or dlls. The in-game updater reads the zips;
-          # the tar.gz copies let installs that still have update.sh / update.bat reach it.
-          # The binaries lost their exec bit passing through the artifacts.
-          chmod +x linux/YataiDON macos/YataiDON
-
-          UPDATE_LINUX="YataiDON shader"
-          [ -d linux/lib ] && UPDATE_LINUX="$UPDATE_LINUX lib"
-          UPDATE_WIN="YataiDON.exe shader"
-          for dll in windows/*.dll; do
-            [ -f "$dll" ] && UPDATE_WIN="$UPDATE_WIN $(basename "$dll")"
-          done
-          UPDATE_MACOS="YataiDON shader"
-          [ -d macos/lib ] && UPDATE_MACOS="$UPDATE_MACOS lib"
-
-          (cd linux   && zip -qr ../update-linux.zip   $UPDATE_LINUX)
-          (cd windows && zip -qr ../update-windows.zip $UPDATE_WIN)
-          (cd macos   && zip -qr ../update-macos.zip   $UPDATE_MACOS)
-          tar -czf update-linux.tar.gz   -C linux   $UPDATE_LINUX
-          tar -czf update-windows.tar.gz -C windows $UPDATE_WIN
-          tar -czf update-macos.tar.gz   -C macos   $UPDATE_MACOS
-
-      # Separate channel so updater files don't clutter the main release.
-      - name: Upload updater files
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            update-linux.zip
-            update-windows.zip
-            update-macos.zip
-            update-linux.tar.gz
-            update-windows.tar.gz
-            update-macos.tar.gz
-            checksums-linux.sha256
-            checksums-windows.sha256
-            checksums-macos.sha256
-          name: "Updater channel"
-          tag_name: "updater"
-          prerelease: true
-          make_latest: false
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Package full release
-        run: |
-          # Full zips for manual download
-          (cd linux   && zip -r ../YataiDON-Linux.zip .)
-          (cd windows && zip -r ../YataiDON-Windows.zip .)
-          (cd macos   && zip -r ../YataiDON-macOS.zip .)
-
-      - name: Upload Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            YataiDON-Linux.zip
-            YataiDON-Windows.zip
-            YataiDON-macOS.zip
-          name: "YataiDON [Latest Release]"
-          tag_name: "latest"
-          make_latest: true
-          token: ${{ secrets.GITHUB_TOKEN }}

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <rapidjson/istreamwrapper.h>
@@ -38,10 +39,12 @@ struct SongFileStamp {
 class LibraryIndex;
 
 // `stamps`, when given, gets one entry per returned path; `index`, the listing of every folder walked
-// (Windows; nullptr elsewhere and when .osz archives were extracted during the walk)
+// (Windows; nullptr elsewhere and when .osz archives were extracted during the walk); `on_found` hears the number
+// of charts so far (upstream: the loading bar)
 std::vector<fs::path> get_song_files(const std::vector<fs::path>& root_path,
                                      std::vector<SongFileStamp>* stamps = nullptr,
-                                     std::shared_ptr<const LibraryIndex>* index = nullptr);
+                                     std::shared_ptr<const LibraryIndex>* index = nullptr,
+                                     const std::function<void(size_t)>& on_found = {});
 
 rapidjson::Document read_json_file(const fs::path& file_path);
 // Z-DON: the same document without the copy: a skin JSON comes straight from the parse cache (shared,

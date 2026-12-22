@@ -61,6 +61,7 @@ Player::Player(const std::shared_ptr<SongParser>& parser_ref, PlayerNum player_n
     nameplate = Nameplate(pd ? pd->username : "", pd ? pd->title : "", player_num, pd ? pd->dan : -1,
                           pd ? pd->gold : false, pd ? pd->rainbow : false, pd ? pd->title_bg : 0);
     chara = make_chara_from_player_data(pd ? &*pd : nullptr, false, true);
+    chara->puchi_scale = tex.chara_3d_config.game_puchi_scale;
     if (pd) {
         chara->set_don_colors(pd->chara_color_1, pd->chara_color_2, pd->chara_color_3);
         chara->apply_face(pd->chara_face_index);
@@ -78,6 +79,7 @@ void Player::apply_replay_appearance(const PlayerData& pd) {
     nameplate = Nameplate(pd.username, pd.title, zdon_ai ? PlayerNum::AI : player_num, pd.dan, pd.gold, pd.rainbow,
                           pd.title_bg);
     chara = make_chara_from_player_data(&pd, false, true);
+    chara->puchi_scale = tex.chara_3d_config.game_puchi_scale;
     chara->set_don_colors(pd.chara_color_1, pd.chara_color_2, pd.chara_color_3);
     chara->apply_face(pd.chara_face_index);
     chara->set_anim(AnimIndex::DON_NORMAL);
@@ -88,6 +90,7 @@ void Player::use_costume(int cos_index) {
     pd.chara_is_costume = true;
     pd.chara_cos_index = cos_index;
     chara = make_chara_from_player_data(&pd, false, true);
+    chara->puchi_scale = tex.chara_3d_config.game_puchi_scale;
     chara->set_anim(AnimIndex::DON_NORMAL);
 }
 
@@ -1938,6 +1941,10 @@ void Player::check_note(double ms_from_start, DrumType drum_type, double current
         hit_offset_sum_ms += offset_ms;
         hit_offset_count++;
         hit_offsets.push_back(static_cast<float>(offset_ms));
+        recent_hit_offsets.push_back({offset_ms, current_ms}); // upstream's offset bar
+        if (recent_hit_offsets.size() > 30) {
+            recent_hit_offsets.pop_front();
+        }
         ZdonLiveData& live = global_data.session_data[static_cast<int>(player_num)].zdon_live;
         live.last_hit_offset_ms = offset_ms;
         live.last_hit_at_ms = current_ms;
@@ -2875,6 +2882,56 @@ void Player::use_ai_lane(bool show_name) {
     }
 }
 
+// Hit error bar: the width is the bad window either side of a perfect hit
+void Player::draw_offset_bar() const {
+    if (!global_data.config->general.offset_bar || modifiers.auto_play) {
+        return;
+    }
+    const bool easy = difficulty <= 1;
+    const float good = easy ? Timing::GOOD_EASY : Timing::GOOD;
+    const float ok = easy ? Timing::OK_EASY : Timing::OK;
+    const float bad = easy ? Timing::BAD_EASY : Timing::BAD;
+    static constexpr Color GOOD_COLOR{80, 200, 255, 255}, OK_COLOR{100, 220, 60, 255}, BAD_COLOR{220, 170, 70, 255};
+
+    const float s = tex.screen_scale;
+    const float half = 180.0f * s;
+    const float mid_x = tex.screen_width * (is_2p ? 0.8f : 0.5f);
+    const float mid_y = tex.screen_height - 24.0f * s;
+    const auto span = [&](float window, float height, Color color) {
+        const float w = half * window / bad;
+        draw_rectangle(Rect{mid_x - w, mid_y - height / 2.0f, w * 2.0f, height}, color);
+    };
+    const auto mark = [&](double offset_ms, float top, float height, Color color) {
+        const float x = mid_x + half * static_cast<float>(std::clamp(offset_ms / bad, -1.0, 1.0));
+        draw_rectangle(Rect{x - 1.5f * s, top, 3.0f * s, height}, color);
+    };
+
+    draw_rectangle(Rect{mid_x - half - 4.0f * s, mid_y - 16.0f * s, half * 2.0f + 8.0f * s, 32.0f * s},
+                   fade(Color::BLACK, 0.5f));
+    span(bad, 6.0f * s, BAD_COLOR);
+    span(ok, 6.0f * s, OK_COLOR);
+    span(good, 6.0f * s, GOOD_COLOR);
+    mark(0.0, mid_y - 14.0f * s, 28.0f * s, Color::WHITE);
+
+    if (recent_hit_offsets.empty()) {
+        return;
+    }
+    static constexpr double FADE_MS = 4000.0;
+    double sum = 0.0;
+    for (const HitOffset& hit : recent_hit_offsets) {
+        sum += hit.offset_ms;
+        const double alpha = 1.0 - (get_frame_ms() - hit.hit_at_ms) / FADE_MS;
+        if (alpha <= 0.0) {
+            continue;
+        }
+        const double distance = std::abs(hit.offset_ms);
+        const Color color = distance <= good ? GOOD_COLOR : distance <= ok ? OK_COLOR : BAD_COLOR;
+        mark(hit.offset_ms, mid_y - 11.0f * s, 22.0f * s, fade(color, static_cast<float>(alpha)));
+    }
+    // average of the recent hits
+    mark(sum / static_cast<double>(recent_hit_offsets.size()), mid_y - 22.0f * s, 7.0f * s, Color::WHITE);
+}
+
 void Player::draw_overlays(float y) {
     // Z-DON 3D view: the drum, its hit flashes, the soul arcs and flower, the ending, the score, combo, plate and
     // labels and the combo announce are the HUD, in their usual order (the score and combo stay over the arcs); the
@@ -2970,6 +3027,7 @@ void Player::draw_overlays(float y) {
     if (judge_counter.has_value() && !(practice_lyric && zdon_lane3d::layered())) {
         judge_counter->draw();
     }
+    draw_offset_bar();
 
     // Z-DON: the auto marker is an extra for normal play; in an AI battle the cabinet's plate (title + name) shows
     // skin_config "zdon_auto_badge" (Nijiiro): the cabinet always shows the plate, so auto play keeps it and the

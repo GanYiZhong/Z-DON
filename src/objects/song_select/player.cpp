@@ -244,6 +244,7 @@ void SongSelectPlayer::reset_selection() {
         zdon_ai_level_panel_close();
     }
     level_course = -1;
+    back_locked = false;
 }
 
 void SongSelectPlayer::start_background_diffs() {
@@ -278,8 +279,6 @@ SongSelectState SongSelectPlayer::select_song() {
         return SongSelectState::DAN_SELECTED;
     }
     if (navigator.is_directory(item) && item->genre_index == GenreIndex::TUTORIAL) {
-        global_data.session_data[static_cast<int>(global_data.player_num)].selected_tutorial =
-            item->path / TUTORIAL_CHART;
         return SongSelectState::TUTORIAL_SELECTED;
     }
 
@@ -693,6 +692,46 @@ std::optional<Difficulty> SongSelectPlayer::difficulty_at(Vec2 world) {
     return std::nullopt;
 }
 
+void SongSelectPlayer::lock_back() {
+    if (back_locked) {
+        return;
+    }
+    back_locked = true;
+    if (selected_difficulty == Difficulty::BACK && !is_ready && !curr_diffs.empty()) {
+        walk_difficulty_to(curr_diffs.front());
+    }
+}
+
+bool SongSelectPlayer::close_panels_on_timeout() {
+    if (voice_played || is_ready || (!modifier_selector.has_value() && !neiro_selector.has_value())) {
+        return false;
+    }
+    for (int row = 0; modifier_selector.has_value() && !modifier_selector->is_confirmed && row < 64; row++) {
+        modifier_selector->confirm(); // steps past each row, the last one closes the panel
+    }
+    if (neiro_selector.has_value()) {
+        neiro_selector->confirm();
+        if (!neiro_selector->is_confirmed) { // still sliding in, nothing picked yet
+            neiro_selector.reset();
+            chara->set_anim(AnimIndex::DON_SELECT_PANELDOWN);
+        }
+    }
+    return true;
+}
+
+void SongSelectPlayer::confirm_on_timeout() {
+    if (voice_played || is_ready || curr_diffs.empty()) {
+        return;
+    }
+    close_panels_on_timeout();
+    // the cursor may rest on back or an option slot
+    if (selected_difficulty < Difficulty::EASY || !std::ranges::contains(curr_diffs, selected_difficulty)) {
+        selected_difficulty = curr_diffs.front();
+    }
+    audio.play_player_sound("don", player_num, VolumePreset::HITSOUND);
+    decide_course();
+}
+
 SongSelectState SongSelectPlayer::handle_input_selecting() {
     bool l_kat = is_l_kat_pressed(player_num);
     bool r_kat = is_r_kat_pressed(player_num);
@@ -817,7 +856,7 @@ SongSelectState SongSelectPlayer::handle_input_selecting() {
                 if (!(zdon_ai_arcade_sort() && !level_done && begin_level_select())) {
                     decide_course();
                 }
-            } else if (selected_difficulty == Difficulty::BACK) {
+            } else if (selected_difficulty == Difficulty::BACK && !back_locked) {
                 is_ready = true;
             }
         }
@@ -839,6 +878,8 @@ void SongSelectPlayer::navigate_difficulty_left() {
         }
         selected_difficulty =
             (below != Difficulty::BACK) ? below : (neiro_slot_used() ? Difficulty::NEIRO : Difficulty::MODIFIER);
+    } else if (back_locked && selected_difficulty == Difficulty::MODIFIER) {
+        // no-op: back is closed once time is up
     } else if (selected_difficulty == Difficulty::NEIRO || selected_difficulty == Difficulty::MODIFIER) {
         diff_selector_move_2->start();
         prev_diff = selected_difficulty;

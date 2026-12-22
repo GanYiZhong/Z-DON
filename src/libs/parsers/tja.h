@@ -363,6 +363,7 @@ public:
     TJAParser() = default;
 
     TJAParser(std::filesystem::path path, int start_delay = 0, int player_num = 0);
+    static TJAParser from_text(std::string_view text, int start_delay = 0, int player_num = 0);
 
     std::filesystem::path file_path;
     TJAMetadata metadata;
@@ -396,6 +397,8 @@ private:
     std::deque<NoteList> branch_e;
     std::deque<NoteList> branch_n;
     bool warned_nextsong = false;
+
+    void parse(const std::vector<std::string>& lines);
 
     static std::string to_lower(const std::string& str);
     static std::string split_after_colon(const std::string& str);

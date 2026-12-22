@@ -14,6 +14,12 @@
 #include <unordered_set>
 
 #include "../notify.h"
+#include "http.h"
+#include "miniz.h" // IWYU pragma: keep
+
+#ifdef GetObject
+#undef GetObject
+#endif
 
 namespace fs = std::filesystem;
 
@@ -36,22 +42,6 @@ namespace online_songs {
             return fs::path("cache") / "songs" / host;
         }
     } // namespace
-
-} // namespace online_songs
-
-#if defined(YATAIDON_HAS_HTTP)
-
-#include <cpr/cpr.h>
-#include <curl/curl.h>
-
-#ifdef GetObject
-#undef GetObject
-#endif
-
-#include "android_ca.h"
-#include "miniz.h" // IWYU pragma: keep
-
-namespace online_songs {
 
     namespace {
 
@@ -104,14 +94,6 @@ namespace online_songs {
             return out;
         }
 
-        void init_session(cpr::Session& session) {
-#if defined(__ANDROID__)
-            session.SetOption(android_ca());
-            curl_easy_setopt(session.GetCurlHolder()->handle, CURLOPT_SSL_EC_CURVES, "X25519:P-256:P-384");
-#endif
-            curl_easy_setopt(session.GetCurlHolder()->handle, CURLOPT_ACCEPT_ENCODING, "");
-        }
-
         std::string parent_of(const std::string& rel) {
             const auto u8 = utf8_path(rel).parent_path().generic_u8string();
             return {u8.begin(), u8.end()};
@@ -139,7 +121,7 @@ namespace online_songs {
             return !ec;
         }
 
-        bool download(cpr::Session& session, const std::string& url, const fs::path& target) {
+        bool download(const std::string& url, const fs::path& target, const std::stop_token& stop = {}) {
             std::error_code ec;
             fs::create_directories(target.parent_path(), ec);
             fs::path tmp = target;
@@ -148,12 +130,9 @@ namespace online_songs {
             {
                 std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
                 if (out) {
-                    session.SetUrl(cpr::Url{url});
-                    session.SetTimeout(cpr::Timeout{300000});
-                    session.SetConnectTimeout(cpr::ConnectTimeout{5000});
-                    const cpr::Response r = session.Download(out);
+                    ok = http::download(url, out, stop);
                     out.close();
-                    ok = r.status_code == 200 && r.error.code == cpr::ErrorCode::OK && out;
+                    ok = ok && out;
                 }
             }
             if (ok) {
@@ -206,7 +185,7 @@ namespace online_songs {
 
         // one file from the servers of the manifest: job `i` starts at the (i % alive)-th server that is not failing,
         // the others take over when it does not answer
-        bool download_any(Mirror& m, cpr::Session& session, size_t i, const std::string& rel, const fs::path& target) {
+        bool download_any(Mirror& m, size_t i, const std::string& rel, const fs::path& target) {
             constexpr int kGiveUp = 6;
             std::vector<Source*> order;
             for (const auto& src : m.sources) {
@@ -223,7 +202,7 @@ namespace online_songs {
                 }
             }
             for (Source* src : order) {
-                if (download(session, src->url + url_encode(rel), target)) {
+                if (download(src->url + url_encode(rel), target)) {
                     src->failures = 0;
                     return true;
                 }
@@ -240,11 +219,9 @@ namespace online_songs {
             std::atomic<size_t> next{0};
             std::atomic<bool> complete{true};
             auto worker = [&] {
-                cpr::Session session;
-                init_session(session);
                 for (size_t i = next++; i < jobs.size() && !stop.stop_requested(); i = next++) {
                     const auto& [rel, blob] = jobs[i];
-                    if (download_any(m, session, i, rel, m.dir / utf8_path(rel))) {
+                    if (download_any(m, i, rel, m.dir / utf8_path(rel))) {
                         std::scoped_lock lock(result_mutex);
                         m.local[rel] = blob;
                     } else {
@@ -284,27 +261,22 @@ namespace online_songs {
             cached.Parse(cached_text.c_str());
             const bool have_cached = !cached.HasParseError() && cached.IsObject() && cached.HasMember("files");
 
-            cpr::Session session;
-            init_session(session);
-            session.SetUrl(cpr::Url{url});
-            session.SetParameters(
-                {{"since", have_cached && cached["version"].IsString() ? cached["version"].GetString() : ""}});
-            session.SetTimeout(cpr::Timeout{120000});
-            session.SetConnectTimeout(cpr::ConnectTimeout{5000});
-            const cpr::Response r = session.Get();
+            const std::string since =
+                have_cached && cached["version"].IsString() ? url_encode(cached["version"].GetString()) : "";
+            const http::Response r = http::get(url + (url.contains('?') ? "&" : "?") + "since=" + since, 120000);
 
             rapidjson::Document fresh;
-            if (r.status_code == 200 && r.error.code == cpr::ErrorCode::OK) {
-                fresh.Parse(r.text.c_str());
+            if (r.status == 200) {
+                fresh.Parse(r.body.c_str());
             }
             const bool got_full = !fresh.HasParseError() && fresh.IsObject() && fresh.HasMember("files");
             if (got_full) {
-                write_file(dir / ".manifest", r.text);
+                write_file(dir / ".manifest", r.body);
             } else if (!have_cached) {
-                spdlog::warn("Online songs: no manifest for {} (HTTP {})", url, r.status_code);
+                spdlog::warn("Online songs: no manifest for {} (HTTP {})", url, r.status);
                 return false;
             } else if (!fresh.IsObject() || !fresh.HasMember("version")) {
-                spdlog::warn("Online songs: could not fetch {} (HTTP {}), using the last copy", url, r.status_code);
+                spdlog::warn("Online songs: could not fetch {} (HTTP {}), using the last copy", url, r.status);
             }
             const rapidjson::Document& doc = got_full ? fresh : cached;
             if (!doc["commit"].IsString() || !doc["repo"].IsString() || !doc["files"].IsObject() ||
@@ -555,11 +527,7 @@ namespace online_songs {
         std::error_code ec;
         fs::path archive = target;
         archive += ".zip";
-        cpr::Session session;
-        init_session(session);
-        session.SetProgressCallback(
-            cpr::ProgressCallback{[&stop](auto, auto, auto, auto, intptr_t) { return !stop.stop_requested(); }});
-        if (!download(session, url, archive)) {
+        if (!download(url, archive, stop)) {
             return stop.stop_requested() ? "Download cancelled" : "Could not download " + url;
         }
 
@@ -605,35 +573,3 @@ namespace online_songs {
     }
 
 } // namespace online_songs
-
-#else // no HTTP client
-
-namespace online_songs {
-
-    bool sync(const Manifests&, std::atomic<float>&, const std::unordered_set<std::string>&) {
-        return false;
-    }
-
-    std::optional<std::array<std::string, 5>> chart_hashes(const fs::path&) {
-        return std::nullopt;
-    }
-
-    bool fetch_song(const fs::path&) {
-        return true;
-    }
-
-    std::string title(const fs::path&) {
-        return {};
-    }
-
-    bool fetch_all(const std::string&, const fs::path&, Progress&, const std::stop_token&) {
-        return false;
-    }
-
-    std::string install_archive(const std::string&, const fs::path&, const std::stop_token&) {
-        return "This build has no HTTP client";
-    }
-
-} // namespace online_songs
-
-#endif

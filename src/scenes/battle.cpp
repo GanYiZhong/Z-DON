@@ -99,7 +99,7 @@ std::optional<Screens> BattleSongSelectScreen::update() {
         story.reset();
         global_data.hold_genre_voice = false;
         audio.play_sound("bgm", VolumePreset::MUSIC);
-        select_timer = std::make_unique<Timer>(100, current_ms, [this] { on_select_timeout(); });
+        restart_select_timer(current_ms);
     }
     return std::nullopt;
 }

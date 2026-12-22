@@ -105,27 +105,12 @@ struct AnimSource {
     std::vector<std::vector<int>> faces; // [animation][60 fps frame] expression index
 };
 
-// the bones LoadModel gives the glb: its first skin's joints, names cut to BoneInfo's 32 bytes
-static std::vector<std::string> glb_bone_names(const fs::path& path) {
-    std::vector<std::string> names;
-    cgltf_options options{};
-    cgltf_data* data = nullptr;
-    if (cgltf_parse_file(&options, path.string().c_str(), &data) != cgltf_result_success) {
-        return names;
-    }
-    if (data->skins_count > 0) {
-        const cgltf_skin& skin = data->skins[0];
-        for (cgltf_size i = 0; i < skin.joints_count; i++) {
-            const char* name = skin.joints[i]->name;
-            names.emplace_back(name ? std::string(name).substr(0, 31) : std::string());
-        }
-    }
-    cgltf_free(data);
-    return names;
-}
-
-static std::vector<std::vector<int>> read_glb_faces(const fs::path& path, const ModelAnimation* anims, int count) {
-    std::vector<std::vector<int>> faces(count);
+// Fills src.bone_names (skin 0's joints, named as the model loader names them) and src.faces.
+static void read_glb_metadata(const fs::path& path, AnimSource& src) {
+    const ModelAnimation* anims = src.anims;
+    const int count = src.count;
+    auto& faces = src.faces;
+    faces.assign(count, {});
     std::ifstream f(path, std::ios::binary);
     std::string data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     auto u32 = [&](size_t at) {
@@ -134,27 +119,38 @@ static std::vector<std::vector<int>> read_glb_faces(const fs::path& path, const 
         return v;
     };
     if (data.size() < 20 || u32(0) != 0x46546C67u || u32(16) != 0x4E4F534Au) {
-        return faces;
+        return;
     }
     const size_t json_len = u32(12);
     const size_t bin_at = 20 + json_len + 8;
     if (bin_at > data.size()) {
-        return faces;
+        return;
     }
     rapidjson::Document doc;
     doc.Parse(data.data() + 20, json_len);
-    if (doc.HasParseError() || !doc.HasMember("nodes") || !doc.HasMember("animations")) {
-        return faces;
+    if (doc.HasParseError() || !doc.HasMember("nodes")) {
+        return;
+    }
+    const auto& nodes = doc["nodes"];
+    if (doc.HasMember("skins") && doc["skins"].Size() > 0 && doc["skins"][0].HasMember("joints")) {
+        for (const auto& joint : doc["skins"][0]["joints"].GetArray()) {
+            const auto& node = nodes[joint.GetUint()];
+            const std::string name = node.HasMember("name") ? node["name"].GetString() : "";
+            src.bone_names.push_back(name.substr(0, sizeof(BoneInfo::name) - 1));
+        }
+    }
+    if (!anims || !doc.HasMember("animations")) {
+        return;
     }
     int extra = -1;
-    for (rapidjson::SizeType i = 0; i < doc["nodes"].Size(); i++) {
-        const auto& node = doc["nodes"][i];
+    for (rapidjson::SizeType i = 0; i < nodes.Size(); i++) {
+        const auto& node = nodes[i];
         if (node.HasMember("name") && std::strcmp(node["name"].GetString(), "EXTRA") == 0) {
             extra = static_cast<int>(i);
         }
     }
     if (extra < 0) {
-        return faces;
+        return;
     }
     // first float of element k of a float accessor, or nullopt past the buffer
     auto read = [&](int accessor, int k) -> std::optional<float> {
@@ -203,7 +199,6 @@ static std::vector<std::vector<int>> read_glb_faces(const fs::path& path, const 
             break;
         }
     }
-    return faces;
 }
 
 static const AnimSource& anim_source(const fs::path& path) {
@@ -226,11 +221,8 @@ static const AnimSource& anim_source(const fs::path& path) {
     src = AnimSource{};
     src.mtime = mtime;
     src.size = size;
-    src.bone_names = glb_bone_names(path);
     src.anims = load_model_animations(path.string().c_str(), &src.count);
-    if (src.anims) {
-        src.faces = read_glb_faces(path, src.anims, src.count);
-    }
+    read_glb_metadata(path, src);
     return src;
 }
 
@@ -675,6 +667,7 @@ void Chara3D::find_rotors(int part_index) {
             continue;
         }
         std::vector<int> root(mesh.vertexCount);
+        // NOLINTNEXTLINE(modernize-use-ranges): std::ranges::iota is missing from the PS5 and iOS standard libraries
         std::iota(root.begin(), root.end(), 0);
         auto find = [&](int v) {
             while (root[v] != v) {
@@ -1169,6 +1162,7 @@ void Chara3D::set_anim(AnimIndex idx) {
     if (mirror && (base == static_cast<int>(AnimIndex::DON_MISS) || base == static_cast<int>(AnimIndex::DON_MISS6))) {
         i = static_cast<int>(AnimIndex::DON_MISS6_MIRROR) + static_cast<int>(AnimIndex::DON_MISS_MIRROR) - i;
     }
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): i is range-checked against anim_count below
     idx = static_cast<AnimIndex>(i);
     int anim_count = part_anim_count.empty() ? 0 : part_anim_count[0];
     if (i >= anim_count && anim_count > 0 && base != static_cast<int>(AnimIndex::DON_NORMAL)) {
@@ -1496,7 +1490,7 @@ void Chara3D::draw_puchi(float x, float y) {
     constexpr float PUCHI_Y = -120.0f;
     constexpr float PUCHI_SIZE = 150.0f;
     constexpr float PUCHI_BOB = 6.0f;
-    const float s = tex.screen_scale * draw_scale * call_scale;
+    const float s = tex.screen_scale * draw_scale * call_scale * puchi_scale;
     const float fw = static_cast<float>(puchi_tex.width);
     const float fh = static_cast<float>(puchi_tex.height) / 2.0f;
     const int frame = static_cast<int>(puchi_ms / FRAME_MS) % 2;
