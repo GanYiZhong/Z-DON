@@ -152,7 +152,7 @@ jobs:
             -DCMAKE_C_COMPILER=gcc-14 \
             -DYATAIDON_LIBNFC=${{ secrets.NETWORK_URL != '' && secrets.NETWORK_AUTH_KEY != '' && 'ON' || 'OFF' }} \
             -DYATAIDON_STATIC_DEPS=ON \
-            -DYATAIDON_GFX_BACKEND=bgfx \
+            -DYATAIDON_GFX_BACKEND=raylib \
             -DYATAIDON_FFMPEG_PREFIX="$PWD/.linux-ffmpeg" \
             -DYATAIDON_UPDATE_CHECK=ON \
             -DNETWORK_URL="${{ secrets.NETWORK_URL }}" \
@@ -162,7 +162,7 @@ jobs:
         run: |
           cmake --build build --config Release
           ccache --show-stats
-          if [ ! -x .shaderc/shaderc ]; then
+          if [ ! -x .shaderc/shaderc ] && [ -x .cmake-deps/bgfx-build/cmake/bgfx/shaderc ]; then
             mkdir -p .shaderc && cp .cmake-deps/bgfx-build/cmake/bgfx/shaderc .shaderc/
           fi
 
@@ -429,7 +429,7 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS="-L$(brew --prefix)/lib" \
             -DYATAIDON_LIBNFC=${{ secrets.NETWORK_URL != '' && secrets.NETWORK_AUTH_KEY != '' && 'ON' || 'OFF' }} \
             -DYATAIDON_UPDATE_CHECK=ON \
-            -DYATAIDON_GFX_BACKEND=bgfx \
+            -DYATAIDON_GFX_BACKEND=raylib \
             -DNETWORK_URL="${{ secrets.NETWORK_URL }}" \
             -DNETWORK_AUTH_KEY="${{ secrets.NETWORK_AUTH_KEY }}"
 
@@ -437,7 +437,7 @@ jobs:
         run: |
           cmake --build build --config Release
           ccache --show-stats
-          if [ ! -x .shaderc/shaderc ]; then
+          if [ ! -x .shaderc/shaderc ] && [ -x .cmake-deps/bgfx-build/cmake/bgfx/shaderc ]; then
             mkdir -p .shaderc && cp .cmake-deps/bgfx-build/cmake/bgfx/shaderc .shaderc/
           fi
 

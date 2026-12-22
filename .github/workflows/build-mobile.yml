@@ -151,7 +151,7 @@ jobs:
           NETWORK_AUTH_KEY: ${{ secrets.NETWORK_AUTH_KEY }}
         run: |
           ccache -z
-          ./gradlew assembleRelease --no-daemon -PgfxBackend=bgfx
+          ./gradlew assembleRelease --no-daemon -PgfxBackend=raylib # Z-DON draws through raylib, like the released builds
 
       - name: ccache statistics
         if: always()
