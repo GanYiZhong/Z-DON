@@ -63,6 +63,7 @@ void GameScreen::on_screen_start() {
     initialize_chart(session_data.selected_song);
     spdlog::info("Chart initialized for song: {}", session_data.selected_song.string());
     load_hitsounds();
+    warm_play_scripts();
     song_info = SongInfo(session_data.song_title, session_data.song_subtitle, parser->metadata.subtitle_full_display,
                          session_data.genre_index, global_data.credit.songs_played + 1, 0, session_data.genre_label);
     result_transition = ResultTransition(scene_player_num());
@@ -133,6 +134,32 @@ Modifiers GameScreen::get_player_modifiers(PlayerNum pn) {
         m.seed = std::random_device{}();
     }
     return m;
+}
+
+void GameScreen::warm_play_scripts() {
+    if (!script_manager.lua) {
+        return;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    int ran = 0;
+    for (const char* name : {"note_arc", "drumroll_counter", "kusudama_counter", "combo_announce", "papamama",
+                             "clear_animation", "fail_animation", "fc_animation"}) {
+        // each script runs once per skin load, as LuaScript::load would run it
+        if (script_manager.script_executed(name) || !script_manager.has_lua_script(name)) {
+            continue;
+        }
+        auto result =
+            script_manager.lua->safe_script_file(script_manager.get_lua_script_path(name), sol::script_pass_on_error);
+        if (!result.valid()) {
+            continue; // reported by LuaScript::load when the effect is first wanted
+        }
+        script_manager.mark_script_executed(name);
+        ran++;
+    }
+    if (ran > 0) {
+        spdlog::info("{} play scripts run ahead in {:.1f} ms", ran,
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    }
 }
 
 void GameScreen::load_hitsounds() {

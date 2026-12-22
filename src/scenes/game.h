@@ -126,6 +126,9 @@ public:
     Screens on_screen_end(Screens next_screen) override;
 
     void load_hitsounds();
+    // Z-DON: runs the skin scripts of the effects a song shows later on (arcs, roll and combo popups, the endings)
+    // while the screen loads: read from disk on their first use, they held up the frame of the first hit
+    static void warm_play_scripts();
 
     virtual void initialize_chart(const fs::path& song);
     virtual std::string_view builtin_chart() const { return {}; }
