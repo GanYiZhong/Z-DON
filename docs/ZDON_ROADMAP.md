@@ -2,6 +2,14 @@
 
 狀態：2026-12-22。上游同步到 `ab9218a8`。所有項目都用確定性證據驗證（見「驗證工具」），數字是當時這台機器量的。
 
+## 2026-12-23 咚的動畫優先順序（上游分支 chara3d-ensogame-rewrite，已完成，使用者指示）
+
+上游還沒併入 master 的分支（`4e036f95`）先收：`Player::apply_anim` 依優先順序切換（氣球／薬玉 > 連擊、魂滿、GOGO 開始 > 平常），每 10 連擊跳一下。上游之後併入 master 或改寫時，要拿這一版重新對。
+Z-DON 另外改的：
+- 氣球結束的動作畫在判定圈上，打到下一個音符就讓開（上游會擋約一拍）。
+- GEN3 計分：氣球打破後馬上接下一顆，前一顆的 5000 分照給（`finish_balloon_counter`）。
+- 模型缺某個動作時不再每幀重播 DON_NORMAL（`resolved_target`）；`Player::bpm` 有初始值。
+
 ## 2026-12-23 目標 FPS 預設自動，舊設定改一次（已完成，使用者指示）
 
 預設本來就是 -1；Windows 上既有 `config.toml` 的固定目標（例如 165）啟動時改回 -1 一次（`[video] zdon_fps_auto_applied`），之後玩家自己再選的值會保留。skin 設定畫面的 -1 從「無限制」改寫成「自動」並加說明（PyTaikoGreen、SimpleStyle、Dark 的 `settings_template.json`；從上游同步 skin 時要保留）。
