@@ -289,7 +289,9 @@ void OnlineSongSelectScreen::guest_go_to_song() {
         if (!player->curr_diffs.empty()) {
             player->selected_difficulty =
                 std::ranges::contains(player->curr_diffs, want) ? want : player->curr_diffs.front();
+            player->prev_diff = player->selected_difficulty; // the cursor is drawn moving on from it
         }
+        on_selection_state_changed(SongSelectState::BROWSING, get_current_ms()); // its countdown, as a pick by hand
         return;
     }
     // the song select can't show it (a collection folder, ...): the course window

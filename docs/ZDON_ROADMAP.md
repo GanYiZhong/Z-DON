@@ -43,6 +43,16 @@
 - YataiDON14：段位演奏版面、雙人結算 1P 停在 0 分、軌道上多出的名牌字。輸入校正原本背景全黑、曲名壓在口唱歌上：skin 設 `zdon_cali_lane` 時改用一般演奏場景與軌道位置。
 - Nijiiro 雙人結算的曲名不再被「最高分更新」蓋住；Dark 段位魂條的標籤淺底淺字。
 
+實測線上對戰、下載中關遊戲，以及開滿顯示選項與修飾選項後又修的：
+- 暫停選單「切換模式 → AI 對戰」：Nijiiro、SimpleStyle、Dark、YataiDON14 沒有上游的 AI 舞台，進去背景全黑。改進 Z-DON 的 AI 對戰（GAME_2P）；從 AI 對戰切走時清掉對戰狀態。
+- 線上對戰：房客選難度的游標停在畫面外、沒有倒數；結算停超過 30 秒伺服器會收掉房間（結算時每 5 秒問一次 `/match/state`）。
+- 2P 的修飾圖示往上多移一次格子高度，跑到 1P 跑道；自動演奏牌位置新增 `zdon_auto_badge_2p`。
+- 判定統計面板在 2P／AI 時不畫（它在第二條跑道下面）；`zdon_shinuchi_1p_only` 讓 YataiDON14 的真打牌只畫一次。
+- YataiDON14 氣球打破後，白色氣球和「0」不再多停約 1 秒。
+- Dark 金底淺字：加分跳字、SLOW、AI 勝利、魂、略過提示。
+- 輸入測試：SimpleStyle／Dark 的設定頁底圖畫死了面板和說明文字，鼓蓋在上面。skin 有 `settings/background/input_test_background` 時改用它。
+- 兩個遊戲接本機測試伺服器：配對、傳歌、同步演奏、結算、第二輪、投降、對手中途斷線都通過。歌單同步與歌曲下載中關遊戲，1 秒內結束，沒有殘檔。
+
 測試方法：
 - `YATAIDON_JUMP_SCREEN` 可用逗號接多個 `<畫面>;<時間>`；`YATAIDON_DEV_FAULT=crash|freeze`、`ZDON_DISCORD_PIPE=<前綴>` 是測試掛勾。
 - 垃圾值版：暫時加一個 cpp 取代 operator new/delete，釋放後填 0xDD 並延後歸還，再跑亂數切畫面。MinGW 沒有 ASan，這是替代做法；那個檔案不 commit。

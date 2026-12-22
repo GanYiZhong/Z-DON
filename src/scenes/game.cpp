@@ -602,7 +602,22 @@ std::optional<Screens> GameScreen::update_pause_menu(Screens back) {
         }
         global_data.mode_switch = true;
         spdlog::info("Pause menu: switch mode");
-        return on_screen_end(pause_menu.chosen_mode);
+        // a skin without its own AI screens (zdon_ai_upstream) would show upstream's AI_GAME on black: its AI battle is
+        // Z-DON's, on GAME_2P with 1P's song
+        {
+            const bool zdon_ai = pause_menu.chosen_mode == Screens::AI_GAME && !zdon_ai_upstream();
+            const Screens target = on_screen_end(zdon_ai ? Screens::GAME_2P : pause_menu.chosen_mode);
+            global_data.zdon_ai.active = false; // the battle left behind must not follow into the next mode
+            if (zdon_ai) {
+                auto& seat = global_data.session_data[static_cast<int>(global_data.player_num)];
+                auto& p1 = global_data.session_data[static_cast<int>(PlayerNum::P1)];
+                if (&seat != &p1) {
+                    p1 = seat;
+                }
+                global_data.zdon_ai.requested = true;
+            }
+            return target;
+        }
     case PauseMenu::Action::BACK:
         pause_menu.reset();
         spdlog::info("Pause menu: back");

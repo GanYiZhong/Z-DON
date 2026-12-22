@@ -2,11 +2,29 @@
 
 #include <algorithm>
 
+#include "../libs/network/network.h"
 #include "../libs/zdon_online.h"
 #include "../objects/global/zdon_hud.h"
 
+// Z-DON online battle: the server drops a player it has not heard from for 30 s, and the result screen may stay longer:
+// ask for the room now and then, so the match goes on (the song select reads the answer that counts)
+void Result2PScreen::keep_online_room(double now) {
+    if (!zdon_online.live() || zdon_online.room.empty() || now - online_seen_ms < 5000.0) {
+        return;
+    }
+    online_seen_ms = now;
+    if (online_request >= 0) {
+        network.forget_signed(online_request);
+    }
+    online_request = network.signed_request(
+        "GET", "/match/state",
+        {{"access_code", global_data.config->network.access_code_1}, {"code", zdon_online.room}, {"chat_since", "0"}});
+}
+
 void Result2PScreen::on_screen_start() {
     ResultScreen::on_screen_start();
+    online_seen_ms = -1e9;
+    online_request = -1;
     allow_retry = false;
     if (loading_graphic.has_value()) {
         unload_texture(loading_graphic.value());
@@ -102,6 +120,7 @@ std::optional<Screens> Result2PScreen::update() {
         }
     }
     update_players(current_time);
+    keep_online_room(current_time);
 
     update_input_and_timeout(current_time);
 

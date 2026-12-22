@@ -17,7 +17,10 @@ void InputTestScreen::on_screen_start() {
     tex.load_folders("game", {"practice"});
     tex.load_folders("settings", {"background"});
 
-    t_background = tex.get_texture("background/background");
+    // Z-DON: a skin whose settings background has its panels painted in (SimpleStyle) brings a plain one
+    t_background =
+        tex.get_texture(tex.has_texture("background/input_test_background") ? "background/input_test_background"
+                                                                            : "background/background");
     t_large_drum = tex.get_texture("practice/large_drum");
 
     // Centre the drum by its drawn size (x2/y2: a skin may give it a size other than the PNG's).

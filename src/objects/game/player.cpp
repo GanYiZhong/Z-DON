@@ -2766,6 +2766,9 @@ void Player::draw_modifiers(float y) {
     // t_badges/t_mod_shinuchi are resolved once in init_player_textures() (modifiers
     // and score_method are fixed for this Player's lifetime).
     const std::vector<TextureObject*>& badges = t_badges;
+    // Z-DON: zdon_shinuchi_1p_only: one badge between the lanes tells it for both (YataiDON14)
+    const bool shinuchi = score_method == ScoreMethod::SHINUCHI && t_mod_shinuchi != nullptr &&
+                          !(is_2p && tex.skin_config_by_name.contains("zdon_shinuchi_1p_only"));
 
     const SkinInfo* grid = tex.get_skin_config(SC::MOD_BADGE_GRID);
     if (grid && grid->width > 0) {
@@ -2779,18 +2782,19 @@ void Player::draw_modifiers(float y) {
             if (is_2p) {
                 float cover_h = t_lane_score_cover->y2[0];
                 float icon_h = id->y2[0];
-                by = y + tex.get_skin_config(SC::GAME_SCORE_COUNTER_2P_Y_OFFSET)->y + cover_h - icon_h - 2.0f * gy;
+                by = y + tex.get_skin_config(SC::GAME_SCORE_COUNTER_2P_Y_OFFSET)->y + cover_h - icon_h -
+                     gy; // mirrored: drawn at by itself
             }
             tex.draw_texture(id, {.x = gx - id->x[0], .y = by - id->y[0]});
             slot++;
         }
-        if (score_method == ScoreMethod::SHINUCHI && t_mod_shinuchi) {
+        if (shinuchi) {
             tex.draw_texture(t_mod_shinuchi, {.y = icon_y(t_mod_shinuchi)});
         }
         return;
     }
 
-    if (score_method == ScoreMethod::SHINUCHI && t_mod_shinuchi) {
+    if (shinuchi) {
         tex.draw_texture(t_mod_shinuchi, {.y = icon_y(t_mod_shinuchi)});
     }
     for (TextureObject* id : badges) {
@@ -3048,7 +3052,11 @@ void Player::draw_overlays(float y) {
         }
         nameplate.draw(nx, y + ny);
         if (keep_plate && modifiers.auto_play && !zdon_ai_arena_game()) {
-            const SkinInfo& b = badge_it->second; // outline: the badge's scale (unset = full size)
+            // outline: the badge's scale (unset = full size); zdon_auto_badge_2p: the same for the 2P lane, whose plate
+            // and score change places
+            const auto badge_2p = tex.skin_config_by_name.find("zdon_auto_badge_2p");
+            const SkinInfo& b =
+                is_2p && badge_2p != tex.skin_config_by_name.end() ? badge_2p->second : badge_it->second;
             tex.draw_texture(t_auto_icon,
                              {.scale = b.outline > 0 ? b.outline : 1.0f, .x = b.x, .y = y + b.y, .index = is_2p});
         }

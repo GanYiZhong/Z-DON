@@ -141,6 +141,7 @@ void Game2PScreen::initialize_chart(const fs::path& song) {
 
     players.push_back(std::make_unique<Player>(parser, PlayerNum::P1, diff_1, false, mods_1));
     players.push_back(std::make_unique<Player>(parser_2p, PlayerNum::P2, diff_2, true, mods_2));
+    players[0]->judge_counter.reset(); // Z-DON: its panel is the 1P game's stage, where the second lane is here
     if (online) {
         players[1]->apply_replay_appearance(zdon_online.opponent);
         players[1]->load_replay(zdon_online.opponent_log); // live: empty, the hits come in as they are played
