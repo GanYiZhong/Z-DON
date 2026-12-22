@@ -615,9 +615,8 @@ std::vector<DanBoxData> DanNavigator::scan_all_data(const std::vector<fs::path>&
     return data;
 }
 
-void DanNavigator::publish(std::vector<DanBoxData>&& data) {
-    boxes.clear();
-    selected_index = 0;
+// Runs on the scan thread: the keys are strings made from paths, too slow for the main thread with 1000 courses
+static void sort_courses(std::vector<DanBoxData>& data) {
     // Order: courses grouped by the folder they sit in (the dan root's own courses first,
     // then each version set such as "Nijiiro 2026" as one block), and inside a group by the
     // leading number of the course folder, then by name. The cabinet lists one version at a
@@ -639,8 +638,23 @@ void DanNavigator::publish(std::vector<DanBoxData>&& data) {
         }
         return std::make_tuple(set, num, name);
     };
-    std::ranges::stable_sort(data,
-                             [&](const DanBoxData& x, const DanBoxData& y) { return order_key(x) < order_key(y); });
+    std::vector<std::pair<decltype(order_key(data.front())), size_t>> keys;
+    keys.reserve(data.size());
+    for (size_t i = 0; i < data.size(); i++) {
+        keys.emplace_back(order_key(data[i]), i); // the index keeps equal keys in scan order
+    }
+    std::ranges::sort(keys);
+    std::vector<DanBoxData> sorted;
+    sorted.reserve(data.size());
+    for (const auto& key : keys) {
+        sorted.push_back(std::move(data[key.second]));
+    }
+    data = std::move(sorted);
+}
+
+void DanNavigator::publish(std::vector<DanBoxData>&& data) {
+    boxes.clear();
+    selected_index = 0;
     boxes.reserve(data.size());
     for (const DanBoxData& d : data) {
         boxes.push_back(make_box(d));
@@ -699,6 +713,7 @@ void DanNavigator::begin_init(const std::vector<fs::path>& song_paths) {
         std::vector<DanBoxData> data;
         try {
             data = scan_all_data(song_paths);
+            sort_courses(data);
         } catch (const std::exception& ex) {
             spdlog::error("DanNavigator: course scan threw: {}", ex.what());
         } catch (...) {
