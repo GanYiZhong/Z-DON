@@ -4,6 +4,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -47,7 +48,7 @@ inline float scroll_distance() {
 class Player {
 public:
     double end_time;
-    float bpm;
+    float bpm = 100.0f;
     PlayerNum player_num;
     PlayerNum input_player; // whose drums play this lane: ALL for a solo #PAPAMAMA course
     double last_note_hit;
@@ -79,6 +80,12 @@ public:
     bool linked(const Note& note) const {
         return note.partner && kusudama_partner && kusudama_partner->partner_times.contains(std::llround(note.hit_ms));
     }
+
+    // Priority-based animation system
+    enum class AnimState {
+        DEFAULT,  // Priority 1: DON_MISS, DON_MISS6, DON_NORMAL, DON_SABI
+        ON_DEMAND // Priority 2-3: Combo, gauge, balloon, etc.
+    };
 
     struct SynchroArt {
         TextureObject* glow;
@@ -280,6 +287,26 @@ protected:
     bool show_lane_badges = true;       // the player icon (1P/2P) and the modifier badges
     bool upai_ai = false;               // Z-DON: use_upai_lane
     bool ai_lane = false;               // use_ai_lane
+
+    struct AnimationEntry {
+        AnimIndex index;
+        AnimState state;
+        int priority; // higher = more important
+    };
+
+    std::optional<AnimationEntry> default_state_anim;
+    std::optional<AnimationEntry> on_demand_state_anim;
+
+    // Apply animation with proper state management (use instead of chara->set_anim directly)
+    // State and priority are looked up from ANIM_PRIORITY_TABLE in player.cpp
+    void apply_anim(AnimIndex idx);
+    void update_resolved_animation();
+    void on_demand_anim_finished();
+    void finish_balloon_counter();
+    // the last target handed to the character: a model without that animation shows DON_NORMAL instead, and asking
+    // again every frame would hold it on its first frame
+    std::optional<AnimIndex> resolved_target;
+    static std::pair<AnimState, int> lookup_anim_priority(AnimIndex idx);
 
 private:
     bool is_2p;
