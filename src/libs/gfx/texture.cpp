@@ -200,14 +200,18 @@ namespace {
     // the frame leaves out: a sample at or past the edge reads zeros either way), packed in rows into a smaller
     // image that replaces `img`. Only images of at least ZDON_TRIM_ATLAS_MB (default 8; 0 = off) whose frames
     // are all inside the image, when the packed one is at most 3/4 of it. nullopt: img unchanged.
-    std::optional<std::vector<TextureObject::CropTrim>> trim_crop_atlas(Image& img, const Value& mapping,
-                                                                        const std::string& name) {
+    bool trim_candidate(const Image& img) {
         static const size_t min_bytes = [] {
             const char* v = std::getenv("ZDON_TRIM_ATLAS_MB");
             return static_cast<size_t>(v && *v ? std::max(0L, std::atol(v)) : 8L) << 20;
         }();
-        if (min_bytes == 0 || !img.data || img.format != pixel_format::RGBA8 || img.mipmaps != 1 ||
-            static_cast<size_t>(img.width) * img.height * 4 < min_bytes) {
+        return min_bytes != 0 && img.data && img.format == pixel_format::RGBA8 && img.mipmaps == 1 &&
+               static_cast<size_t>(img.width) * img.height * 4 >= min_bytes;
+    }
+
+    std::optional<std::vector<TextureObject::CropTrim>> trim_crop_atlas(Image& img, const Value& mapping,
+                                                                        const std::string& name) {
+        if (!trim_candidate(img)) {
             return std::nullopt;
         }
         const Value* first = mapping.IsArray() ? (mapping.Size() > 0 ? &mapping[0] : nullptr) : &mapping;
@@ -237,14 +241,20 @@ namespace {
             int x0 = cx + cw, y0 = cy + ch, x1 = cx, y1 = cy;
             for (int y = cy; y < cy + ch; ++y) {
                 const uint32_t* row = px + static_cast<size_t>(y) * W;
-                for (int x = cx; x < cx + cw; ++x) {
-                    if (row[x] != 0) {
-                        x0 = std::min(x0, x);
-                        x1 = std::max(x1, x + 1);
-                        y0 = std::min(y0, y);
-                        y1 = std::max(y1, y + 1);
-                    }
+                int l = cx, r = cx + cw;
+                while (l < r && row[l] == 0) {
+                    ++l;
                 }
+                if (l == r) {
+                    continue; // an empty row
+                }
+                while (row[r - 1] == 0) {
+                    --r;
+                }
+                x0 = std::min(x0, l);
+                x1 = std::max(x1, r);
+                y0 = std::min(y0, y);
+                y1 = y + 1;
             }
             if (x1 <= x0) {
                 keep.push_back({cx, cy, cx, cy});
@@ -1454,6 +1464,9 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
         return;
     }
 
+    using clock = std::chrono::steady_clock;
+    const auto t_start = clock::now();
+    clock::duration t_decode{}, t_trim{}; // the parts of a slow folder a script loads (logged below)
     int loaded_count = 0;
     std::unordered_set<std::string> ids_this_call;
     // Z-DON: on-demand prefetch (texture_ondemand.h): make the objects missing from the caches, keep
@@ -1624,7 +1637,9 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
                 }
             }
             std::vector<Image> decoded;
+            const auto t_dec = clock::now();
             decode_images_parallel(rest, decoded);
+            t_decode += clock::now() - t_dec;
             for (size_t k = 0; k < rest.size(); ++k) {
                 images[rest_index[k]] = decoded[k];
             }
@@ -1648,22 +1663,37 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
                         ++file_uses[p.first_file + i];
                     }
                 }
-                for (const auto& p : pending) {
-                    bool ok = true;
-                    // Z-DON: trim_crop_atlas; uploaded here (not left for a first draw: a refill would read the
-                    // whole file again)
-                    std::optional<std::vector<TextureObject::CropTrim>> trim;
+                // Z-DON: trim_crop_atlas of every sheet, at once on the job pool (6-16 ms each: YataiDON14's mascot
+                // folder has 14, one after another about 100 ms of its game background before the BC7 cache has them)
+                std::vector<std::optional<std::vector<TextureObject::CropTrim>>> trims(pending.size());
+                std::vector<size_t> to_trim;
+                for (size_t k = 0; k < pending.size(); ++k) {
+                    const PendingTex& p = pending[k];
                     if (!p.framed && p.file_count == 1 && density == 1 && file_uses[p.first_file] == 1 &&
-                        !gpu[p.first_file]) {
-                        trim = trim_crop_atlas(images[p.first_file], *p.mapping, p.name);
-                        if (trim) {
-                            Texture t = load_texture_from_image(images[p.first_file]);
-                            if (is_texture_valid(t)) {
-                                texture_lazy::count_eager(screen_name, t);
-                                gpu[p.first_file] = shared_texture(t);
-                            } else {
-                                trim.reset();
-                            }
+                        trim_candidate(images[p.first_file])) {
+                        to_trim.push_back(k);
+                    }
+                }
+                if (!to_trim.empty()) {
+                    const auto t0 = clock::now();
+                    jobs::parallel_for(to_trim.size(), jobs::Priority::Critical, [&](size_t i) {
+                        const PendingTex& p = pending[to_trim[i]];
+                        trims[to_trim[i]] = trim_crop_atlas(images[p.first_file], *p.mapping, p.name);
+                    });
+                    t_trim += clock::now() - t0;
+                }
+                for (size_t k = 0; k < pending.size(); ++k) {
+                    const PendingTex& p = pending[k];
+                    bool ok = true;
+                    // trimmed: uploaded here (not left for a first draw: a refill would read the whole file again)
+                    std::optional<std::vector<TextureObject::CropTrim>>& trim = trims[k];
+                    if (trim) {
+                        Texture t = load_texture_from_image(images[p.first_file]);
+                        if (is_texture_valid(t)) {
+                            texture_lazy::count_eager(screen_name, t);
+                            gpu[p.first_file] = shared_texture(t);
+                        } else {
+                            trim.reset();
                         }
                     }
                     std::vector<std::shared_ptr<Texture>> texs;
@@ -1804,6 +1834,11 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
             spdlog::error("No textures loaded for {}/{}", screen_name, subset);
         }
     } else {
+        const auto ms = [](clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+        if (const double took = ms(clock::now() - t_start); !image_prefetch && took > 10.0) {
+            spdlog::info("Texture folder {}/{} took {:.1f} ms (decoding {:.1f}, trimming sheets {:.1f})", screen_name,
+                         subset, took, ms(t_decode), ms(t_trim));
+        }
         loaded_subsets.insert(dedup_key);
         subset_loaded_ids[dedup_key] = ids_this_call;
         for (const std::string& id : ids_this_call) {
