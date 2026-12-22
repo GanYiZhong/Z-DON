@@ -156,6 +156,27 @@ static SessionData& current_session() {
     return global_data.session_data[idx];
 }
 
+// Z-DON: the account in a seat, for the bindings a skin calls every frame (player_board, medals): a query takes
+// about 0.2 ms, so the row is kept until something is written to scores.db
+static const std::optional<PlayerData>& lua_player_data(int player_num) {
+    struct Entry {
+        std::string code;
+        long long writes = -1;
+        std::optional<PlayerData> data;
+    };
+    static std::array<Entry, 2> seats;
+    const auto& net = global_data.config->network;
+    const std::string& code = player_num == 2 ? net.access_code_2 : net.access_code_1;
+    Entry& e = seats[player_num == 2 ? 1 : 0];
+    const long long writes = scores_manager.write_count(); // before the query: a write during it asks again
+    if (e.writes != writes || e.code != code || is_guest_id(code)) {
+        e.data = scores_manager.get_player_data(code);
+        e.code = code;
+        e.writes = writes;
+    }
+    return e.data;
+}
+
 static DrawTextureParams parse_draw_params_legacy(const sol::optional<sol::table>& params_table) {
     DrawTextureParams params;
     if (!params_table) {
@@ -419,6 +440,7 @@ void ScriptManager::init(const fs::path& script_path) {
     scripts.clear();
     executed_scripts.clear();
     instantiated_classes.clear();
+    settled_kb = 0;
 
     // the parent's Scripts, and its parent's ..., nearest first
     std::vector<fs::path> ancestor_scripts;
@@ -543,6 +565,9 @@ void ScriptManager::shutdown() {
     scripts.clear();
     executed_scripts.clear();
     instantiated_classes.clear();
+    if (lua) {
+        zdon_lua_profile::shutdown(lua->lua_state());
+    }
     lua.reset();
 }
 
@@ -1122,22 +1147,17 @@ void ScriptManager::register_lua_bindings() {
     });
 
     tex.set_function("player_board", [](sol::optional<int> player_num) -> int {
-        const auto& net = global_data.config->network;
-        const std::string& code = (player_num.value_or(1) == 2) ? net.access_code_2 : net.access_code_1;
-        const auto pd = scores_manager.get_player_data(code);
+        const auto& pd = lua_player_data(player_num.value_or(1));
         return pd ? pd->player_board : 3;
     });
 
     tex.set_function("medals", [](sol::optional<int> player_num) -> int {
-        const auto& net = global_data.config->network;
-        const std::string& code = (player_num.value_or(1) == 2) ? net.access_code_2 : net.access_code_1;
-        const auto pd = scores_manager.get_player_data(code);
+        const auto& pd = lua_player_data(player_num.value_or(1));
         return pd ? pd->don_medals : 0;
     });
 
     tex.set_function("medals_max", [] -> int {
-        const auto& net = global_data.config->network;
-        const auto pd = scores_manager.get_player_data(net.access_code_1);
+        const auto& pd = lua_player_data(1);
         return pd && pd->medals_max > 0 ? pd->medals_max : 10000;
     });
 
@@ -1320,7 +1340,32 @@ void ScriptManager::full_collect() {
     const auto t0 = std::chrono::steady_clock::now();
     lua_gc(L, LUA_GCCOLLECT, 0);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    spdlog::debug("Lua full GC: {:.2f} ms, {} -> {} KB", ms, kb_before, lua_gc(L, LUA_GCCOUNT, 0));
+    settled_kb = lua_gc(L, LUA_GCCOUNT, 0);
+    spdlog::debug("Lua full GC: {:.2f} ms, {} -> {} KB", ms, kb_before, settled_kb);
+    limit_young_garbage(settled_kb);
+}
+
+void ScriptManager::settle_heap() {
+    constexpr int MIN_GROWTH_KB = 1024;
+    if (!lua) {
+        return;
+    }
+    const int kb = lua_gc(lua->lua_state(), LUA_GCCOUNT, 0);
+    if (kb > settled_kb + std::max(settled_kb / 2, MIN_GROWTH_KB)) {
+        full_collect();
+    } else {
+        limit_young_garbage(kb);
+    }
+}
+
+// Lua starts a minor collection when the heap has grown by a share of its size (20 %), and frees all of that garbage
+// in one step: with a 15 MB heap (YataiDON14's result) that was 3 MB and 10-25 ms in one frame. The share is set so
+// that a step frees about YOUNG_KB, whatever the heap's size.
+void ScriptManager::limit_young_garbage(int heap_kb) {
+    constexpr int YOUNG_KB = 128;
+    constexpr int LUA_DEFAULT_PERCENT = 20;
+    const int percent = std::clamp(YOUNG_KB * 100 / std::max(heap_kb, 1), 1, LUA_DEFAULT_PERCENT);
+    lua_gc(lua->lua_state(), LUA_GCGEN, percent, 0);
 }
 
 ScriptManager script_manager;

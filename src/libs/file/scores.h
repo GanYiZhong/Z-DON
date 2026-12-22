@@ -262,6 +262,9 @@ public:
     void save_dan_score(const std::string& player_id, const std::string& course_id, const DanResultData& rd,
                         int arrival, const std::vector<DanExamBest>& exam_bests = {});
     std::optional<PlayerData> get_player_data(const std::string& player_id);
+    // Z-DON: rows written to scores.db since it was opened: while it stays the same, so does what a query returns
+    // (guests are not in the database: guest_data)
+    long long write_count() const;
     std::vector<std::string> get_player_ids();
     void save_player_data(const PlayerData& player);
     void clear_guests(); // credit over (title)

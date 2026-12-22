@@ -12,6 +12,7 @@
 
 #include "../gfx/texture.h"
 #include "../profiler.h"
+#include "../zdon_lua_profile.h"
 
 class LuaScript {
 public:
@@ -30,6 +31,7 @@ protected:
         }
         PROFILE_SCOPE_N("lua");
         PROFILE_ZONE_NAME(context);
+        const zdon_lua_profile::Scope lua_time(context);
         auto result = fn(lua_object, std::forward<Args>(args)...);
         if (!result.valid()) {
             sol::error err = result;
@@ -44,6 +46,7 @@ protected:
         }
         PROFILE_SCOPE_N("lua");
         PROFILE_ZONE_NAME(context);
+        const zdon_lua_profile::Scope lua_time(context);
         auto result = fn(lua_object, std::forward<Args>(args)...);
         if (!result.valid()) {
             sol::error err = result;
@@ -64,6 +67,8 @@ private:
     std::map<std::string, std::string> scripts;
     std::set<std::string> executed_scripts;
     std::set<std::string> instantiated_classes;
+    int settled_kb = 0; // the Lua heap after the last full collection
+    void limit_young_garbage(int heap_kb);
 
 public:
     TextureWrapper& tex;
@@ -81,6 +86,10 @@ public:
     void refresh_method_cache();
     // Z-DON: a full collection (the generational GC's minor ones leave the old screen's objects behind)
     void full_collect();
+    // Z-DON: after a script was loaded: collects now if the scripts and their tables grew the heap by half since the
+    // last full collection. Lua would otherwise do that (all in one step) some frames later, in the middle of
+    // whatever is showing.
+    void settle_heap();
 
     bool script_executed(const std::string& script_name) const { return executed_scripts.contains(script_name); }
     void mark_script_executed(const std::string& script_name) { executed_scripts.insert(script_name); }
@@ -158,6 +167,9 @@ bool LuaScript::load(const std::string& class_name, const std::string& script_na
     // a NoteArc is built on every hit.
     if (script_manager.first_instance(class_name) || loaded_script) {
         script_manager.refresh_method_cache();
+    }
+    if (loaded_script) {
+        script_manager.settle_heap();
     }
     return true;
 }
