@@ -156,6 +156,12 @@ void SongSelectScreen::select_song(SongBox* song) {
 
     start_song_download(song->path);
     zdon_readahead::prepare_song(song->path); // Z-DON: the chart, audio and video, during the transition
+    // Z-DON: tex.skip_enabled() for this loading card; GameScreen::init_skip sets it again. It was still the last
+    // song's
+    const auto pd = global_data.player_num == PlayerNum::TWO_PLAYER
+                        ? std::nullopt
+                        : scores_manager.get_player_data(get_player_id(global_data.player_num));
+    global_data.live_skip_count = tex.options[SCO::OPTION_SKIP_ROW] && pd && pd->modifier_skip ? 0 : -1;
     game_transition.emplace(song->text_name, song->text_subtitle, false);
 
     if (exists(song->path.parent_path() / "Loading.png")) {

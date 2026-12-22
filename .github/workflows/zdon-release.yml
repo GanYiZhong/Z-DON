@@ -244,7 +244,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libx11-dev libgl1-mesa-dev
-          BGFX_TAG=$(grep -A1 'bgfx.cmake.git' cmake/deps.cmake | sed -n 's/.*GIT_TAG *//p')
+          BGFX_TAG=$(sed -n 's|.*bgfx\.cmake/archive/refs/tags/\(.*\)\.tar\.gz.*|\1|p' cmake/deps.cmake)
+          [ -n "$BGFX_TAG" ] || { echo "No bgfx.cmake tag found in cmake/deps.cmake" >&2; exit 1; }
           git clone --depth 1 --branch "$BGFX_TAG" --recurse-submodules --shallow-submodules \
             https://github.com/bkaradzic/bgfx.cmake.git "$RUNNER_TEMP/bgfx"
           cmake -S "$RUNNER_TEMP/bgfx" -B "$RUNNER_TEMP/bgfx-build" -DCMAKE_BUILD_TYPE=Release \
