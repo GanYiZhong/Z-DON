@@ -111,11 +111,11 @@ namespace zdon_os {
 #endif
     }
 
-    void raise_thread_priority() {
+    void raise_thread_priority([[maybe_unused]] bool above_main) {
 #if defined(_WIN32)
         const char* v = std::getenv("ZDON_PRIORITY");
         if (!(v && *v == '0')) {
-            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+            SetThreadPriority(GetCurrentThread(), above_main ? THREAD_PRIORITY_TIME_CRITICAL : THREAD_PRIORITY_HIGHEST);
         }
 #endif
     }

@@ -33,7 +33,9 @@ namespace zdon_os {
     // Puts the calling thread above other programs' normal threads, so that a busy machine (a video
     // encode, a build) cannot keep the frame or the input poll waiting. Only for threads that sleep most
     // of the time. Windows (THREAD_PRIORITY_HIGHEST); elsewhere a no-op. ZDON_PRIORITY=0 turns it off.
-    void raise_thread_priority();
+    // `above_main`: also above the main thread (THREAD_PRIORITY_TIME_CRITICAL, still below the audio callback). At the
+    // same priority an input poll that wakes on the main thread's core waits for it when every core is busy.
+    void raise_thread_priority(bool above_main = false);
 
     // Sleeps for about `us` microseconds on a timer that wakes on time (the frame limiter and the input
     // thread spin the rest). Windows: a high-resolution waitable timer (plain sleeps round up to the
