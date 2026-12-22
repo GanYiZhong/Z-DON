@@ -1,0 +1,44 @@
+# Z-DON: runs the published Linux and macOS builds (the rolling release's zips) through a few screens on a virtual
+# display and keeps the screenshots and logs. By hand: gh workflow run zdon-smoke.yml
+name: Z-DON smoke test (Linux, macOS)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-26.04, zip: Z-DON-linux.zip }
+          - { os: macos-15, zip: Z-DON-macos.zip }
+    name: ${{ matrix.zip }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools
+      - name: Virtual display and software OpenGL
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0 libgl1 libasound2t64 libpulse0 libjack-jackd2-0 \
+            libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 libxtst6
+      - name: Download the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download rolling -R "$GITHUB_REPOSITORY" -p "${{ matrix.zip }}"
+          unzip -q "${{ matrix.zip }}" -d game
+      - name: Run the screens
+        run: bash tools/zdon_smoke.sh game shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ runner.os }}
+          path: shots/
