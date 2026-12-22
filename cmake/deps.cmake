@@ -121,6 +121,7 @@ if(YATAIDON_GFX_BACKEND STREQUAL "raylib")
   # Z-DON: the SDL platform ignored FLAG_WINDOW_HIDDEN (the window was always created shown and focused);
   # test runs (YATAIDON_TEST=1) create theirs hidden
   execute_process(COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/raylib-sdl-hidden-window.patch
+                          "-DPATCH_MARKER=honour FLAG_WINDOW_HIDDEN" -DPATCH_MARKER_FILE=src/platforms/rcore_desktop_sdl.c
                           -DSOURCE_DIR=${raylib_SOURCE_DIR} -DPATCH_REQUIRED=1 -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake COMMAND_ERROR_IS_FATAL ANY)
   # Z-DON: BC7 textures (PIXELFORMAT_COMPRESSED_BPTC_RGBA, GL 4.2 / GL_ARB_texture_compression_bptc; src/libs/texture_bc7.h)
   execute_process(COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/raylib-bptc.patch

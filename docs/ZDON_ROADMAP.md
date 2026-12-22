@@ -53,6 +53,7 @@
 - 輸入測試：SimpleStyle／Dark 的設定頁底圖畫死了面板和說明文字，鼓蓋在上面。skin 有 `settings/background/input_test_background` 時改用它。
 - 「演奏スキップON」提示：選曲決定時就設定 `live_skip_count`，SimpleStyle 的載入卡才看得到，也不會沿用上一首的狀態。
 - CI：產生的同音字表不排版（格式檢查失敗時，其他平台都不編譯）；`zdon-release.yml` 的 bgfx 版本改從封存檔網址讀（上游改了 `deps.cmake`，Android 編不起來）。只編譯不發布：`gh workflow run zdon-release.yml -f upload=false`。
+- raylib 修補檔：換行不同或 git 找到外層專案時會套不上，原本只警告（Linux 少了 `raylib-texture-flush`，CI 的 Windows 全缺）。現在忽略換行差異、不找外層專案，套完檢查標記字串，缺了就中止編譯。
 - 兩個遊戲接本機測試伺服器：配對、傳歌、同步演奏、結算、第二輪、投降、對手中途斷線都通過。歌單同步與歌曲下載中關遊戲，1 秒內結束，沒有殘檔。
 
 測試方法：
