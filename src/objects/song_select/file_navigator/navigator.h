@@ -50,6 +50,17 @@ private:
     // difficulty filter reads this instead of re-parsing every chart on disk
     std::unordered_map<std::string, std::array<int, 5>> song_levels;
     std::unordered_map<std::string, std::pair<int, std::string>> zdon_genre_cache; // zdon_genre_of
+    // The search panel looks at every song on every key typed: one row per song_files entry, in its order, with the
+    // map entries that go with it (main thread; made by the first search, dropped with song_files)
+    struct ZdonSearchRow {
+        const fs::path* path;
+        const std::string* text;                       // song_search_text's, or null: `own_text`
+        const std::array<int, 5>* levels;              // song_levels', or null
+        const std::pair<int, std::string>* genre = {}; // zdon_genre_of's, once asked
+        std::string own_text = {};
+    };
+    std::vector<ZdonSearchRow> zdon_search_rows;
+    void build_zdon_search_rows();
     int open_index;
     bool is_init = false;
     bool is_preloaded = false;
@@ -268,7 +279,7 @@ public:
     std::vector<fs::path> zdon_search(const std::string& query, const std::string& genre, int course, int level,
                                       size_t limit, size_t& total);
     std::vector<std::string> zdon_genres();
-    std::pair<int, std::string> zdon_genre_of(const fs::path& song_path);
+    const std::pair<int, std::string>& zdon_genre_of(const fs::path& song_path);
     std::array<int, 5> zdon_levels_of(const fs::path& song_path) const;
     size_t song_file_count() const { return song_files.size(); }
 
