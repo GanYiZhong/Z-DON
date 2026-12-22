@@ -116,18 +116,21 @@ if(YATAIDON_GFX_BACKEND STREQUAL "raylib")
   # longer flush the batch) + draw counters (rlGetDrawStats); a flush uploads the normals only for a shader
   # that reads them and keeps its VAO bound from the upload to the draws. Applied at configure time, idempotent.
   execute_process(COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/raylib-lazy-blend.patch
-                          -DSOURCE_DIR=${raylib_SOURCE_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake)
+                          -DPATCH_MARKER=rlSetBlendModeLazy -DPATCH_MARKER_FILE=src/rlgl.h
+                          -DSOURCE_DIR=${raylib_SOURCE_DIR} -DPATCH_REQUIRED=1 -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake COMMAND_ERROR_IS_FATAL ANY)
   # Z-DON: the SDL platform ignored FLAG_WINDOW_HIDDEN (the window was always created shown and focused);
   # test runs (YATAIDON_TEST=1) create theirs hidden
   execute_process(COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/raylib-sdl-hidden-window.patch
-                          -DSOURCE_DIR=${raylib_SOURCE_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake)
+                          -DSOURCE_DIR=${raylib_SOURCE_DIR} -DPATCH_REQUIRED=1 -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake COMMAND_ERROR_IS_FATAL ANY)
   # Z-DON: BC7 textures (PIXELFORMAT_COMPRESSED_BPTC_RGBA, GL 4.2 / GL_ARB_texture_compression_bptc; src/libs/texture_bc7.h)
   execute_process(COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/raylib-bptc.patch
-                          -DSOURCE_DIR=${raylib_SOURCE_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake)
+                          -DPATCH_MARKER=PIXELFORMAT_COMPRESSED_BPTC_RGBA -DPATCH_MARKER_FILE=src/raylib.h
+                          -DSOURCE_DIR=${raylib_SOURCE_DIR} -DPATCH_REQUIRED=1 -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake COMMAND_ERROR_IS_FATAL ANY)
   # Z-DON: a texture deleted or rewritten while the batch still holds quads of it is drawn first (OpenGL gives a
   # deleted texture's name to the next one made: those quads showed another image)
   execute_process(COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/raylib-texture-flush.patch
-                          -DSOURCE_DIR=${raylib_SOURCE_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake)
+                          -DPATCH_MARKER=rlFlushTextureUses -DPATCH_MARKER_FILE=src/rlgl.h
+                          -DSOURCE_DIR=${raylib_SOURCE_DIR} -DPATCH_REQUIRED=1 -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake COMMAND_ERROR_IS_FATAL ANY)
   # three vertex buffers used in turn: a flush no longer rewrites the buffer the GPU may still be reading
   target_compile_definitions(raylib PRIVATE RL_DEFAULT_BATCH_BUFFERS=3)
   if(IOS)
