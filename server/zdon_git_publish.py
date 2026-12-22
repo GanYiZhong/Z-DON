@@ -262,10 +262,23 @@ def write_song_manifest(body: dict) -> None:
 # git servers the game downloads each mirrored repo from at once (all hold the manifest's commit)
 DEFAULT_MIRRORS = {"ESE": ["https://git.taiko.ac/zdon/ESE", "https://git2.taiko.ac/zdon/ESE",
                            "https://ese.tjadataba.se/ESE/ESE"]}
-# Z-DON's own folders at the root of the song list (not in ESE): path -> box.def text. The Search Song folder opens the
-# song search; ESE only has such folders inside each version of "ESE Version Sorting".
-ROOT_DEFS = {"18 Search/box.def": "#TITLE:Search Song\n#TITLEJA:曲検索\n#TITLEZH_TW:搜尋歌曲\n#COLLECTION:SEARCH\n"
-                                  "#BACKCOLOR:#800000\n"}
+# Z-DON's own folders at the root of the song list (not in ESE): path -> box.def text. ESE only has such folders inside
+# each version of "ESE Version Sorting"; without the Recently Played and Favorites ones the game keeps no such lists.
+ROOT_DEFS = {f"{folder}/box.def": text for folder, text in {
+    "13 Recommended": "#TITLE:Recommended\n#TITLEJA:おすすめ曲\n#TITLEZH_TW:推薦歌曲\n"
+                      "#COLLECTION:RECOMMENDED\n#FORECOLOR:#8c275c\n",
+    "14 Favorites": "#TITLE:Favorites\n#TITLEJA:お気に入り\n#TITLEZH_TW:我的最愛\n"
+                    "#COLLECTION:FAVORITE\n#FORECOLOR:#97391e\n",
+    "15 Recently Played": "#TITLE:Recently Played\n#TITLEJA:最近あそんだ曲\n#TITLEZH_TW:最近遊玩\n"
+                          "#COLLECTION:RECENT\n#FORECOLOR:#237b67\n#BOXCOLOR:#6BEFB0\n",
+    "16 Difficulty Sort": "#TITLE:Diff Sort\n#TITLEJA:むずかしさからえらぶ\n#TITLEZH_TW:依難度選擇\n"
+                          "#COLLECTION:DIFFICULTY\n#BACKCOLOR:#ff555f\n#FORECOLOR:#9d0d1f\n",
+    "17 New": "#TITLE:New Songs\n#TITLEJA:新曲\n#TITLEZH_TW:新曲\n#FORECOLOR:#630052\n"
+              "#BOXCOLOR:#F79242,#F79242,#F7A860,#FFC17E,#FFD999,#FFEDAD,#FFECAF,#FFE0A7,#FFD19C,#FFC494,#FFB68C,"
+              "#F79C84,#E9777B,#DE5673,#D0356B,#C61863,#C61863\n#COLLECTION:NEW\n",
+    "18 Search": "#TITLE:Search Song\n#TITLEJA:曲検索\n#TITLEZH_TW:搜尋歌曲\n#COLLECTION:SEARCH\n"
+                 "#BACKCOLOR:#800000\n",
+}.items()}
 TEXT_STUBS = (".def", ".txt", ".json", ".csv")   # small text files the game gets whole from the manifest
 
 
