@@ -440,6 +440,7 @@ void ScriptManager::init(const fs::path& script_path) {
     scripts.clear();
     executed_scripts.clear();
     instantiated_classes.clear();
+    settled_kb = 0;
 
     // the parent's Scripts, and its parent's ..., nearest first
     std::vector<fs::path> ancestor_scripts;
@@ -1339,7 +1340,32 @@ void ScriptManager::full_collect() {
     const auto t0 = std::chrono::steady_clock::now();
     lua_gc(L, LUA_GCCOLLECT, 0);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    spdlog::debug("Lua full GC: {:.2f} ms, {} -> {} KB", ms, kb_before, lua_gc(L, LUA_GCCOUNT, 0));
+    settled_kb = lua_gc(L, LUA_GCCOUNT, 0);
+    spdlog::debug("Lua full GC: {:.2f} ms, {} -> {} KB", ms, kb_before, settled_kb);
+    limit_young_garbage(settled_kb);
+}
+
+void ScriptManager::settle_heap() {
+    constexpr int MIN_GROWTH_KB = 1024;
+    if (!lua) {
+        return;
+    }
+    const int kb = lua_gc(lua->lua_state(), LUA_GCCOUNT, 0);
+    if (kb > settled_kb + std::max(settled_kb / 2, MIN_GROWTH_KB)) {
+        full_collect();
+    } else {
+        limit_young_garbage(kb);
+    }
+}
+
+// Lua starts a minor collection when the heap has grown by a share of its size (20 %), and frees all of that garbage
+// in one step: with a 15 MB heap (YataiDON14's result) that was 3 MB and 10-25 ms in one frame. The share is set so
+// that a step frees about YOUNG_KB, whatever the heap's size.
+void ScriptManager::limit_young_garbage(int heap_kb) {
+    constexpr int YOUNG_KB = 128;
+    constexpr int LUA_DEFAULT_PERCENT = 20;
+    const int percent = std::clamp(YOUNG_KB * 100 / std::max(heap_kb, 1), 1, LUA_DEFAULT_PERCENT);
+    lua_gc(lua->lua_state(), LUA_GCGEN, percent, 0);
 }
 
 ScriptManager script_manager;
