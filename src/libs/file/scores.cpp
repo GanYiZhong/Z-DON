@@ -1837,7 +1837,7 @@ std::optional<PlayerData> ScoresManager::get_player_data(const std::string& play
 }
 
 long long ScoresManager::write_count() const {
-    return sqlite3_total_changes64(db_fsd);
+    return db_fsd ? sqlite3_total_changes64(db_fsd) : 0;
 }
 
 std::vector<std::string> ScoresManager::get_player_ids() {
