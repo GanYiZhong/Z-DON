@@ -491,8 +491,10 @@ namespace vblank_pacing {
         return S.active;
     }
 
-    double refresh_period_ms() {
-        return S.active && S.grid ? S.period_ms : 0.0;
+    void log_song_time(double song_ms) {
+        if (S.log) {
+            std::println(S.log, "c,{:.4f}", song_ms);
+        }
     }
 
     bool present_this_frame() {

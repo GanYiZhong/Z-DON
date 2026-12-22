@@ -842,12 +842,13 @@ void GameScreen::resync_song(double current_ms) {
     double audio_ms = audio.get_sound_time_played(*song_music) * 1000.0f;
     double audio_ms_adjusted = audio_ms + audio_start_ms();
 
-    // Z-DON: with vblank pacing, the refresh rate DWM measures (e.g. 119.88 Hz where the mode says 120); the
-    // shown frames advance by exactly that period
-    clock.synchronize(current_ms, audio_ms_adjusted, [] {
-        const double period_ms = vblank_pacing::refresh_period_ms();
-        return period_ms > 0.0 ? 1000.0 / period_ms : static_cast<double>(get_monitor_refresh_rate());
-    });
+    // Z-DON: no snapping to refreshes while the pacing runs: the notes are already drawn for the refresh their frame
+    // is shown at (vblank_pacing::display_lead_ms), and for a frame that started late the snap undid that: the notes
+    // alone jerked 0.3 to 1.25 ms, once or twice a second. With the plain limiter near the refresh rate (165 fps on
+    // 180 Hz) frames are not whole refreshes, and the snap only held the notes back.
+    clock.synchronize(current_ms, audio_ms_adjusted,
+                      [] { return vblank_pacing::active() ? 0.0 : static_cast<double>(get_monitor_refresh_rate()); });
+    vblank_pacing::log_song_time(clock.position());
 }
 
 void GameScreen::init_skip() {

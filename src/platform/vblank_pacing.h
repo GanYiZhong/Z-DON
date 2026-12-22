@@ -43,8 +43,8 @@ namespace vblank_pacing {
     // the grid paces the target frame rate: the plain limiter must not run as well
     bool paces_target();
     bool active();
-    // the refresh period measured from DWM while pacing is active, else 0
-    double refresh_period_ms();
+    // ZDON_PACING_LOG: the song time this frame draws ("c" rows)
+    void log_song_time(double song_ms);
     // the frame clock for a frame that starts at `now_ms` (get_current_ms timebase)
     double frame_ms(double now_ms);
     // how long after this frame's clock its picture reaches the screen: the time to the refresh it is presented
@@ -71,9 +71,7 @@ namespace vblank_pacing {
     inline bool active() {
         return false;
     }
-    inline double refresh_period_ms() {
-        return 0.0;
-    }
+    inline void log_song_time(double) {}
     inline double frame_ms(double now_ms) {
         return now_ms;
     }
