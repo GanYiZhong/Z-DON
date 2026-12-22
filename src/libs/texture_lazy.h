@@ -45,9 +45,9 @@
 //
 // Warm-up: a texture first drawn in the middle of a screen (song select's difficulty select: 12 textures,
 // 12 ms in one frame; a crown 16 ms in another) still uploads in the frame that draws it. Every first-use
-// upload is recorded as (screen whose load made it, file), in cache/warm_upload.txt (at most 512 per screen,
-// written at a screen change when it changed). After a screen loads, warm_tick() uploads the recorded
-// textures it holds still pending, in the order they were first drawn, a 1 MB band of rows per call
+// upload is recorded as (screen whose load made it, file), in cache/warm_upload.txt (at most 512 per screen and skin,
+// 1024 for the game screen, written at a screen change when it changed). After a screen loads, warm_tick() uploads the
+// recorded textures it holds still pending, in the order they were first drawn, a 1 MB band of rows per call
 // (glTexSubImage2D) until ZDON_WARM_UPLOAD_MS of the frame (default 1.0) is spent; it runs after the
 // frame's present, in the time the frame limiter would sleep. Each texture is drawn once into a 1x1 target
 // right after it is allocated and once when complete, so the driver moves it into video memory while

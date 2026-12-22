@@ -109,7 +109,12 @@ namespace texture_lazy {
 
         // Warm-up (texture_lazy.h): the files whose pending textures were first drawn on each screen, in
         // the order they were first drawn, kept in cache/warm_upload.txt ("<owner>\t<source>" lines).
-        constexpr size_t kWarmMaxPerOwner = 512;
+        // At most this many per screen and skin, the oldest dropped first. One list for all skins filled up with two
+        // skins played (512: Nijiiro alone draws about 400 game textures), and every new texture then pushed out
+        // one the game screen draws in every song, which went back to uploading in the middle of the song.
+        size_t warm_max(const std::string& owner) {
+            return owner == "game" ? 1024 : 512;
+        }
         constexpr size_t kWarmBandBytes = size_t{1} << 20; // rows uploaded per glTexSubImage2D
 
         // Draws t once into a 1x1 target. The driver (NVIDIA) moves a texture into video memory on its first
@@ -136,11 +141,23 @@ namespace texture_lazy {
             return ms;
         }
 
+        // the skin folder's name in "Skins/<name>/Graphics/..." (a parent's textures count for the parent)
+        std::string_view warm_skin(std::string_view source) {
+            constexpr std::string_view kSkins = "Skins/";
+            const size_t at = source.find(kSkins);
+            if (at == std::string_view::npos) {
+                return {};
+            }
+            source.remove_prefix(at + kSkins.size());
+            return source.substr(0, source.find('/'));
+        }
+
         struct WarmRecords {
             bool loaded = false;
             bool dirty = false;
             std::map<std::string, std::vector<std::string>> by_owner;
             std::map<std::string, std::unordered_set<std::string>> known;
+            std::map<std::string, std::map<std::string, size_t, std::less<>>> per_skin; // owner: files of each skin
         };
         WarmRecords& warm_records() {
             static auto* r = new WarmRecords();
@@ -158,9 +175,10 @@ namespace texture_lazy {
                     }
                     std::string owner = line.substr(0, tab);
                     std::string source = line.substr(tab + 1);
-                    auto& list = r->by_owner[owner];
-                    if (list.size() < kWarmMaxPerOwner && r->known[owner].insert(source).second) {
-                        list.push_back(std::move(source));
+                    size_t& count = r->per_skin[owner][std::string(warm_skin(source))];
+                    if (count < warm_max(owner) && r->known[owner].insert(source).second) {
+                        ++count;
+                        r->by_owner[owner].push_back(std::move(source));
                     }
                 }
             }
@@ -177,10 +195,17 @@ namespace texture_lazy {
                 return;
             }
             auto& list = r.by_owner[owner];
-            if (list.size() >= kWarmMaxPerOwner) {
-                r.known[owner].erase(list.front());
-                list.erase(list.begin());
+            const std::string skin(warm_skin(key));
+            size_t& count = r.per_skin[owner][skin];
+            if (count >= warm_max(owner)) {
+                if (auto old = std::ranges::find_if(list, [&](const std::string& s) { return warm_skin(s) == skin; });
+                    old != list.end()) {
+                    r.known[owner].erase(*old);
+                    list.erase(old);
+                    --count;
+                }
             }
+            ++count;
             list.push_back(key);
             r.dirty = true;
         }
