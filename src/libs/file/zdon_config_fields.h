@@ -57,5 +57,6 @@ void visit_zdon_config_fields(ConfigType& config, Visitor&& visit) {
     section("video", config.video, [](auto field) {
         field("zdon_texture_compression", &VideoConfig::zdon_texture_compression, false);
         field("zdon_composited_fullscreen", &VideoConfig::zdon_composited_fullscreen, false);
+        field("zdon_fps_auto_applied", &VideoConfig::zdon_fps_auto_applied, false);
     });
 }

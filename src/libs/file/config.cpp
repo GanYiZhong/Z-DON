@@ -455,6 +455,17 @@ Config get_config() {
         config.network.zdon_manifest_offered = true;
     }
 #endif
+    // Z-DON (Windows): -1 paces the frames on the monitor's refresh. A fixed target that does not fit it (165 on 180
+    // Hz) repeats pictures many times a second, so a target set earlier goes back to -1 once; one set after that stays.
+#ifdef _WIN32
+    if (!config.video.zdon_fps_auto_applied) {
+        if (!config_file.empty() && config.video.target_fps > 0) {
+            spdlog::info("target_fps {} set to -1 once: frames follow the monitor's refresh", config.video.target_fps);
+            config.video.target_fps = -1;
+        }
+        config.video.zdon_fps_auto_applied = true;
+    }
+#endif
     config.paths.start_path = fs::path(config_file["paths"]["start_path"].value_or(""));
     config.paths.skin = fs::path(config_file["paths"]["skin"].value_or(""));
 

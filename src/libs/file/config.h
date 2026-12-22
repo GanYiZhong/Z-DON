@@ -188,6 +188,7 @@ struct VideoConfig {
     bool zdon_texture_compression = true; // Z-DON: skin textures as BC7 (texture_bc7.h)
     // Z-DON (Windows, raylib): borderless is a window one pixel taller than the monitor, which keeps DWM composing
     bool zdon_composited_fullscreen = false;
+    bool zdon_fps_auto_applied = false; // Z-DON (Windows): target_fps went back to -1 once (config.cpp)
     bool song_videos = true;
 };
 
