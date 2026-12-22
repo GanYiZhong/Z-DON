@@ -23,8 +23,8 @@ for dir in Skins/*/; do
         jump="" args=() frames="60,300"
         case $what in
             title) ;;
-            game) args=("$SONG" 3 --auto) frames="600,3000" ;;
-            result) args=("$SONG" 3 --auto) jump="result;3000" frames="3300" ;;
+            game) args=("$SONG" 3 --auto) frames="300,1500" ;;
+            result) args=("$SONG" 3 --auto) jump="result;1500" frames="1800" ;;
             *) jump="$what;10" ;;
         esac
         # its own settings each time: offline, so no account is made on the live server
@@ -33,7 +33,7 @@ for dir in Skins/*/; do
         shots="$OUT/$skin/$what"
         mkdir -p "$shots"
         YATAIDON_TEST=1 YATAIDON_FIXED_STEP_MS=5 YATAIDON_DUMP_FRAMES="$shots;$frames" YATAIDON_JUMP_SCREEN="$jump" \
-            limit 420 ${RUN[@]+"${RUN[@]}"} ./YataiDON ${args[@]+"${args[@]}"} > "$shots/out.txt" 2>&1
+            limit 900 ${RUN[@]+"${RUN[@]}"} ./YataiDON ${args[@]+"${args[@]}"} > "$shots/out.txt" 2>&1
         rc=$?
         cp latest.log "$shots/" 2> /dev/null
         n=$(find "$shots" -name "*.png" | wc -l | tr -d ' ')

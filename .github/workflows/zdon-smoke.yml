@@ -18,7 +18,7 @@ jobs:
           - { os: macos-15, zip: Z-DON-macos.zip }
     name: ${{ matrix.zip }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,6 +35,15 @@ jobs:
         run: |
           gh release download rolling -R "$GITHUB_REPOSITORY" -p "${{ matrix.zip }}"
           unzip -q "${{ matrix.zip }}" -d game
+      # what a first start downloads: the skins SimpleStyle builds on
+      - name: Parent skins
+        run: |
+          S="$(dirname "$(find game -type d -name YataiDONSimpleStyle | head -1)")"
+          for skin in YataiDONNijiiro PyTaikoGreen; do
+            git clone -q --depth 1 "https://git.taiko.ac/zdon/$skin" "$S/$skin"
+            rm -rf "$S/$skin/.git"
+          done
+          du -sh "$S"/*
       - name: Run the screens
         run: bash tools/zdon_smoke.sh game shots
       - uses: actions/upload-artifact@v4

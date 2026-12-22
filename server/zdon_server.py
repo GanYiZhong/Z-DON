@@ -1306,6 +1306,12 @@ def cmd_publish(cfg: dict, args) -> None:
     skins_dir = str(cfg.get("bundled_skins_dir") or "")
     if skins_dir:
         root = Path(skins_dir) if Path(skins_dir).is_absolute() else HERE.parent / skins_dir
+        # made again from the installed skins each time (they once shipped three weeks old)
+        installed = HERE.parent / "build" / "bin" / "Skins"
+        for skin in sorted(p.name for p in root.iterdir() if p.is_dir()) if root.is_dir() else []:
+            if (installed / skin).is_dir():
+                subprocess.run([sys.executable, "-X", "utf8", str(HERE.parent / "tools" / "zdon_standalone_skin.py"),
+                                str(installed), skin, str(root), "--keep-parent"], check=True)
         if not root.is_dir():
             sys.exit(f"bundled_skins_dir {root} isn't there (tools/zdon_bundle_simplestyle.sh makes it)")
         for skin in sorted(p for p in root.iterdir() if p.is_dir()):
