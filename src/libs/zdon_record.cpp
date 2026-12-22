@@ -238,9 +238,15 @@ void main() {
         }
         const char* kNull = "NUL";
 #else
+#ifdef YATAIDON_PLATFORM_IOS
+        int run(const std::string&) {
+            return -1; // an app cannot start other programs there: no ffmpeg, no recording
+        }
+#else
         int run(const std::string& cmd) {
             return std::system(cmd.c_str());
         }
+#endif
         FILE* open_pipe(const std::string& cmd) {
             return popen(cmd.c_str(), "w");
         }
