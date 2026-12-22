@@ -1811,17 +1811,22 @@ fs::path Navigator::find_box_def_folder(const fs::path& song_path) {
 }
 
 void Navigator::add_to_recent(const SongBox* song) {
+    add_to_recent(song->parser);
+    promote_recent_box(song);
+}
+
+void Navigator::add_to_recent(const SongParser& song) {
     if (!recent_folder_path || hide_collections) {
         return;
     }
     FolderBox::invalidate_scan_cache(); // song_list.txt counts change
     fs::path song_list_path = song_list_file(*recent_folder_path);
 
-    auto& titles = song->parser.metadata.title;
-    auto& subtitles = song->parser.metadata.subtitle;
+    auto& titles = song.metadata.title;
+    auto& subtitles = song.metadata.subtitle;
     std::string title = localized_text(titles, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
     std::string subtitle = localized_text(subtitles, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
-    std::string hash = scores_manager.get_single_hash(song->parser.file_path);
+    std::string hash = scores_manager.get_single_hash(song.file_path);
 
     auto entries = read_song_list(song_list_path);
     std::erase_if(entries, [&](const SongListEntry& e) { return is_listed_song(e, hash, title, subtitle); });
@@ -1832,7 +1837,6 @@ void Navigator::add_to_recent(const SongBox* song) {
 
     queue_song_list_write(song_list_path, entries);
     push_song_list(entries, "recent");
-    promote_recent_box(song);
 }
 
 void Navigator::promote_recent_box(const SongBox* song) {

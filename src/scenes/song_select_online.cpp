@@ -395,6 +395,7 @@ std::optional<Screens> OnlineSongSelectScreen::start_live() {
     s2.selected_song = *path;
     s2.selected_difficulty = theirs;
     s2.song_hash = hashes[theirs];
+    navigator.add_to_recent(SongParser(*path)); // a match starts without select_song()
     zdon_online.reset();
     zdon_online.start_round(room_round);
     zdon_online.room = room;

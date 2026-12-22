@@ -222,6 +222,7 @@ public:
     // The song folders changed on disk: the next init() rescans everything.
     void reset_library();
     void add_to_recent(const SongBox* song);
+    void add_to_recent(const SongParser& song);
     void toggle_favorite(SongBox* song);
     void refresh_scores();
     BoxDef parse_box_def(const fs::path& path);
