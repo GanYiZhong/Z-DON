@@ -14,6 +14,10 @@ adb install -r -g "$APK" || exit 1
 adb shell appops set --uid $PKG MANAGE_EXTERNAL_STORAGE allow
 adb shell input keyevent WAKEUP
 adb shell wm dismiss-keyguard
+# no system hint over the game, and the screen on its side as a player holds it
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1
 bad=0
 for dir in "$SKINS"/*/; do
     skin=$(basename "$dir")
