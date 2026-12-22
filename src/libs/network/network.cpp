@@ -2364,6 +2364,7 @@ void NetworkClient::shutdown() {
 #else
 
 void NetworkClient::start_probe() {}
+void NetworkClient::check_for_client_update() {}
 std::string NetworkClient::register_user(const std::string&, const std::string&) {
     return "";
 }
