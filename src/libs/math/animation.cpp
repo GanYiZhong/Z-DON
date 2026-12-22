@@ -627,7 +627,7 @@ std::unique_ptr<BaseAnimation> AnimationParser::createAnimation(const Value& ani
     throw std::runtime_error("Unknown animation type: " + type);
 }
 
-std::unordered_map<int, std::unique_ptr<BaseAnimation>> AnimationParser::parse_animations(const Value& animation_json) {
+std::unordered_map<int, std::shared_ptr<BaseAnimation>> AnimationParser::parse_animations(const Value& animation_json) {
     if (!animation_json.IsArray()) {
         throw std::runtime_error("Animation JSON must be an array");
     }
@@ -636,7 +636,7 @@ std::unordered_map<int, std::unique_ptr<BaseAnimation>> AnimationParser::parse_a
     allocator = &temp_doc.GetAllocator();
     raw_anims.clear();
 
-    std::unordered_map<int, std::unique_ptr<BaseAnimation>> anim_dict;
+    std::unordered_map<int, std::shared_ptr<BaseAnimation>> anim_dict;
 
     try {
         // First pass: collect all animations
@@ -680,7 +680,7 @@ std::unordered_map<int, std::unique_ptr<BaseAnimation>> AnimationParser::parse_a
     return anim_dict;
 }
 
-std::unordered_map<int, std::unique_ptr<BaseAnimation>>
+std::unordered_map<int, std::shared_ptr<BaseAnimation>>
 AnimationParser::parseAnimationsFromString(const std::string& json_str) {
     Document doc;
     doc.Parse(json_str.c_str());

@@ -152,7 +152,8 @@ void register_box_lua_bindings(sol::state& lua) {
         [](SongBox& self) { return self.bpm_text.get(); }, "is_ura", &SongBox::is_ura, "oni_locked",
         &SongBox::oni_locked, "back_locked", sol::property([](SongBox&) { return SongBox::back_locked; }),
         "popular_rank", &SongBox::popular_rank, "is_favorite", &SongBox::is_favorite, "diff_fade_in",
-        &SongBox::diff_fade_in, "has_ura", &SongBox::has_ura, "ex_data_flag", &SongBox::ex_data_flag, "course_info",
+        sol::property([](SongBox&) { return SongBox::diff_fade_in(); }), "has_ura", &SongBox::has_ura, "ex_data_flag",
+        &SongBox::ex_data_flag, "course_info",
         [](SongBox& self, double diff) {
             auto info = self.course_info(static_cast<int>(diff));
             return course_table(info, diff >= 0 && diff < static_cast<int>(self.scores.size()) &&

@@ -27,6 +27,7 @@
 #include "../math/sha256.h"
 #include "../notify.h"
 #include "../parsers/tja.h"
+#include "../zdon_quit.h"
 #include "android_ca.h"
 #include "zdon_update.h"
 
@@ -1610,8 +1611,11 @@ std::pair<long, std::string> NetworkClient::signed_get_now(const std::string& pa
     for (const auto& [k, v] : params) {
         query.Add({k, v});
     }
-    cpr::Response r = cpr::Get(cpr::Url{network_url(path)}, signed_headers("GET", path, params), query,
-                               cpr::Timeout{timeout_ms}, cpr::ConnectTimeout{5000} NETWORK_CA_OPT);
+    cpr::Response r = cpr::Get(
+        cpr::Url{network_url(path)}, signed_headers("GET", path, params), query, cpr::Timeout{timeout_ms},
+        cpr::ConnectTimeout{5000}, cpr::ProgressCallback {
+            [](auto, auto, auto, auto, intptr_t) { return !zdon_quitting.load(); }
+        } NETWORK_CA_OPT);
     if (r.error.code != cpr::ErrorCode::OK) {
         return {0, {}};
     }

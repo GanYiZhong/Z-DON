@@ -124,6 +124,10 @@ if(YATAIDON_GFX_BACKEND STREQUAL "raylib")
   # Z-DON: BC7 textures (PIXELFORMAT_COMPRESSED_BPTC_RGBA, GL 4.2 / GL_ARB_texture_compression_bptc; src/libs/texture_bc7.h)
   execute_process(COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/raylib-bptc.patch
                           -DSOURCE_DIR=${raylib_SOURCE_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake)
+  # Z-DON: a texture deleted or rewritten while the batch still holds quads of it is drawn first (OpenGL gives a
+  # deleted texture's name to the next one made: those quads showed another image)
+  execute_process(COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/raylib-texture-flush.patch
+                          -DSOURCE_DIR=${raylib_SOURCE_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake)
   # three vertex buffers used in turn: a flush no longer rewrites the buffer the GPU may still be reading
   target_compile_definitions(raylib PRIVATE RL_DEFAULT_BATCH_BUFFERS=3)
   if(IOS)

@@ -615,6 +615,8 @@ bool Updater::update_skin(const std::filesystem::path& skin_dir, const std::stri
             s.SetUrl(cpr::Url{repo_url + "/archive/" + branch + ".zip"});
             s.SetTimeout(cpr::Timeout{3600000});
             s.SetConnectTimeout(cpr::ConnectTimeout{5000});
+            s.SetProgressCallback(
+                cpr::ProgressCallback{[this](auto, auto, auto, auto, intptr_t) { return !stop_.load(); }});
             const cpr::Response r = s.Download(out);
             out.close();
             downloaded = fetched(r) && out.good();
@@ -807,6 +809,9 @@ void Updater::run(std::function<void()> pass) {
             spdlog::error("Update: unhandled exception: {}", e.what());
         }
         clear_session_pool();
+        if (any_updated_) {
+            needs_reload_ = true;
+        }
         running_ = false;
         set_current_skin({});
     });
@@ -875,6 +880,10 @@ bool Updater::updated_this_pass() {
     return any_updated_.load();
 }
 
+bool Updater::take_reload() {
+    return !running_.load() && needs_reload_.exchange(false);
+}
+
 Updater::Status Updater::snapshot() {
     Status s;
     s.running = running_.load();
@@ -918,6 +927,9 @@ bool Updater::applying_updates() {
     return false;
 }
 bool Updater::updated_this_pass() {
+    return false;
+}
+bool Updater::take_reload() {
     return false;
 }
 Updater::Status Updater::snapshot() {

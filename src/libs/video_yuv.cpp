@@ -266,7 +266,7 @@ void main() {
         // called mid-frame (VideoPlayer::update runs inside BeginMode2D): EndTextureMode resets both matrices
         const Matrix proj = ray::rlGetMatrixProjection();
         const Matrix view = ray::rlGetMatrixModelview();
-        RenderTarget rt = ray::LoadRenderTexture(w, h);
+        RenderTarget rt = load_render_texture(w, h);
         begin_texture_mode(rt); // paired with end_texture_mode below (the target stack)
         ray::ClearBackground(Color::BLACK);
         draw({0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h)},
@@ -275,7 +275,7 @@ void main() {
         ray::rlSetMatrixProjection(proj);
         ray::rlSetMatrixModelview(view);
         Image img = ray::LoadImageFromTexture(rt.texture);
-        ray::UnloadRenderTexture(rt);
+        unload_render_texture(rt);
         ray::ImageFlipVertical(reinterpret_cast<ray::Image*>(&img));
         ray::ImageFormat(reinterpret_cast<ray::Image*>(&img), ray::PIXELFORMAT_UNCOMPRESSED_R8G8B8);
         const auto* got = static_cast<const uint8_t*>(img.data);

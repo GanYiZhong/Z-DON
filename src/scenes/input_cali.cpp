@@ -52,7 +52,13 @@ void InputCaliScreen::on_screen_start() {
     GameScreen::on_screen_start();
 
     background.reset();
-    background.emplace(global_data.player_num, 150, "TUTORIAL");
+    // Z-DON: a skin whose tutorial scene is drawn by its tutorial overlay (YataiDON14) has nothing for this screen; its
+    // zdon_cali_lane asks for the normal play scene and the lane's normal place
+    if (tex.skin_config_by_name.contains("zdon_cali_lane")) {
+        background.emplace(global_data.player_num, 150, "");
+    } else {
+        background.emplace(global_data.player_num, 150, "TUTORIAL");
+    }
     latencies.clear();
     average_latency = 0.0;
     if (!players.empty() && players[0]) {
@@ -107,7 +113,9 @@ void InputCaliScreen::draw() {
     if (background.has_value()) {
         background->draw_back();
     }
-    players[0]->draw(clock.position(), 0, 232 * tex.screen_scale);
+    const auto lane = tex.skin_config_by_name.find("zdon_cali_lane");
+    players[0]->draw(clock.position(), 0,
+                     lane != tex.skin_config_by_name.end() ? lane->second.y : 232 * tex.screen_scale);
     if (average_latency_text.has_value()) {
         average_latency_text->draw(
             {.x = (tex.screen_width / 2) - average_latency_text->width / 2,

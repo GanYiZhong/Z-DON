@@ -1798,9 +1798,13 @@ std::optional<PlayerData> ScoresManager::get_player_data(const std::string& play
     p.modifier_inverse = sqlite3_column_int(stmt, 10);
     p.modifier_random = sqlite3_column_int(stmt, 11);
     p.neiro_index = sqlite3_column_int(stmt, 12);
-    p.chara_color_1 = parse_hex_color(col_str(13));
-    p.chara_color_2 = parse_hex_color(col_str(14));
-    p.chara_color_3 = parse_hex_color(col_str(15));
+    try {
+        p.chara_color_1 = parse_hex_color(col_str(13));
+        p.chara_color_2 = parse_hex_color(col_str(14));
+        p.chara_color_3 = parse_hex_color(col_str(15));
+    } catch (const std::invalid_argument& e) { // Z-DON: an empty or damaged colour keeps the default one
+        spdlog::warn("Player colours in scores.db: {}", e.what());
+    }
     p.chara_head_index = sqlite3_column_int(stmt, 16);
     p.chara_body_index = sqlite3_column_int(stmt, 17);
     p.chara_cos_index = sqlite3_column_int(stmt, 18);

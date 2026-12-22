@@ -11,6 +11,8 @@ void InputTestScreen::on_screen_start() {
     // hit handlers below play. Without it the screen was silent - the
     // previous screen's on_screen_end had already unloaded everything.
     Screen::on_screen_start();
+    // Z-DON: a hit still fading when the screen was left points at that visit's animation and textures
+    hit_effects.clear();
     tex.load_animations("game");
     tex.load_folders("game", {"practice"});
     tex.load_folders("settings", {"background"});

@@ -66,6 +66,7 @@
 #include "objects/global/toast.h"
 #include "objects/global/zdon_hud.h"
 #include "objects/song_select/file_navigator/navigator.h"
+#include "platform/zdon_crash.h"
 #include "scenes/ai_battle.h"
 #include "scenes/battle.h"
 #include "scenes/campaign.h"
@@ -754,6 +755,31 @@ void reload_current_screen_scripts() {
     populate_screens(g_loop->screens);
 }
 
+// Z-DON: an error out of a screen (a chart deleted while it plays, a file that cannot be read) leaves that screen
+// instead of ending the game. Errors that keep coming are let through, to the crash report.
+static Screens leave_failed_screen(Screen& screen, Screens failed, const char* what) {
+    spdlog::critical("{} stopped by an error: {}", screen.screen_name, what);
+    static double window_start_ms = -1e9;
+    static int errors = 0;
+    if (g_frame_ms - window_start_ms > 10000.0) {
+        window_start_ms = g_frame_ms;
+        errors = 0;
+    }
+    if (++errors > 5) {
+        throw;
+    }
+    const Screens back =
+        screen.screen_name == "song_select" || failed == Screens::TITLE ? Screens::TITLE : Screens::SONG_SELECT;
+    try {
+        screen.on_screen_end(back);
+    } catch (const std::exception& e) {
+        spdlog::critical("{} could not be closed either: {}", screen.screen_name, e.what());
+        screen.screen_init = false;
+    }
+    notify("Something went wrong, back to the menu");
+    return back;
+}
+
 static void apply_pending_skin_reload() {
     if (!global_data.skin_reload_pending) {
         return;
@@ -978,13 +1004,17 @@ static void run_frame() {
         PROFILE_SCOPE_N("screen update");
         PROFILE_ZONE_TEXT(screen->screen_name);
         const auto t0 = std::chrono::steady_clock::now();
-        if (screen->in_game_over()) {
-            // The game over overlay plays over the live host screen: keep the host updating so it is
-            // not frozen under the overlay, and stay in the scene until the overlay finishes.
-            screen->update();
-            next_screen = screen->update_game_over();
-        } else {
-            next_screen = screen->update();
+        try {
+            if (screen->in_game_over()) {
+                // The game over overlay plays over the live host screen: keep the host updating so it is
+                // not frozen under the overlay, and stay in the scene until the overlay finishes.
+                screen->update();
+                next_screen = screen->update_game_over();
+            } else {
+                next_screen = screen->update();
+            }
+        } catch (const std::exception& e) {
+            next_screen = leave_failed_screen(*screen, L.current_screen, e.what());
         }
         g_spike_update_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         g_spike_screen = screen->screen_name;
@@ -998,41 +1028,24 @@ static void run_frame() {
 #endif
 
     // Dev hook:
-    // YATAIDON_JUMP_SCREEN="<entry|song_select|dan_select|title|practice_select|settings|tutorial|input_test>;<ms>"
-    // jumps there once, <ms> after the first frame (with YATAIDON_DUMP_SCREEN: screens the CLI can't start in)
+    // YATAIDON_JUMP_SCREEN="<screen name in lower case, as screens_to_string>;<ms>[,<name>;<ms>...]"
+    // jumps there once each, <ms> after the first frame (with YATAIDON_DUMP_SCREEN: screens the CLI can't start in)
     {
         const double since = dev_hook_clock(); // frames with YATAIDON_FIXED_STEP_MS
-        static bool jump_done = false;
-        static const char* jump = std::getenv("YATAIDON_JUMP_SCREEN");
-        if (!jump_done && jump && *jump) {
-            std::string j(jump);
-            size_t semi = j.find(';');
-            double at = semi == std::string::npos ? 3000.0 : std::atof(j.substr(semi + 1).c_str());
-            std::string name = j.substr(0, semi);
+        static std::string jumps = std::getenv("YATAIDON_JUMP_SCREEN") ? std::getenv("YATAIDON_JUMP_SCREEN") : "";
+        if (!jumps.empty()) {
+            const std::string j = jumps.substr(0, jumps.find(','));
+            const size_t semi = j.find(';');
+            const double at = semi == std::string::npos ? 3000.0 : std::atof(j.substr(semi + 1).c_str());
+            const std::string name = j.substr(0, semi);
             if (since >= at) {
-                jump_done = true;
-                if (name == "entry") {
-                    debug_menu.requested_screen = Screens::ENTRY;
-                } else if (name == "song_select") {
-                    debug_menu.requested_screen = Screens::SONG_SELECT;
-                } else if (name == "dan_select") {
-                    debug_menu.requested_screen = Screens::DAN_SELECT;
-                } else if (name == "title") {
-                    debug_menu.requested_screen = Screens::TITLE;
-                } else if (name == "practice_select") {
-                    debug_menu.requested_screen = Screens::PRACTICE_SELECT;
-                } else if (name == "ai_select") {
-                    debug_menu.requested_screen = Screens::AI_SELECT;
-                } else if (name == "record_select") {
-                    debug_menu.requested_screen = Screens::RECORD_SELECT;
-                } else if (name == "online_select") {
-                    debug_menu.requested_screen = Screens::ONLINE_SELECT;
-                } else if (name == "settings") {
-                    debug_menu.requested_screen = Screens::SETTINGS;
-                } else if (name == "tutorial") {
-                    debug_menu.requested_screen = Screens::TUTORIAL;
-                } else if (name == "input_test") {
-                    debug_menu.requested_screen = Screens::INPUT_TEST;
+                jumps.erase(0, j.size() + 1);
+                for (int i = 0; i <= static_cast<int>(Screens::ZDON_LOGIN); i++) {
+                    std::string known = screens_to_string(static_cast<Screens>(i));
+                    std::ranges::transform(known, known.begin(), [](unsigned char c) { return std::tolower(c); });
+                    if (known == name) {
+                        debug_menu.requested_screen = static_cast<Screens>(i);
+                    }
                 }
             }
         }
@@ -1714,7 +1727,19 @@ static int game_main(int argc, char* argv[]) {
         zdon_usio::start(settings, std::move(sinks));
     }
 
+    zdon_crash::start_watch(); // a freeze leaves the main thread's stack in latest.log
     while (!window_should_close() && !g_dump_screen_done && !g_quit_for_update && !zdon_quit_requested) {
+        zdon_crash::beat("in a frame");
+        // dev hook, to see what the crash / freeze reporter writes: YATAIDON_DEV_FAULT=crash|freeze
+        static const char* dev_fault = std::getenv("YATAIDON_DEV_FAULT");
+        static int dev_fault_frames = 0;
+        if (dev_fault && ++dev_fault_frames == 300) {
+            if (std::string_view(dev_fault) == "crash") {
+                *reinterpret_cast<volatile int*>(8) = 1;
+            } else {
+                std::this_thread::sleep_for(std::chrono::seconds(12));
+            }
+        }
         process_midi_events();
         zdon_usio_frame();
 
@@ -1726,6 +1751,8 @@ static int game_main(int argc, char* argv[]) {
         run_frame();
     }
 
+    zdon_crash::beat("closing");
+    zdon_quitting = true;
     shutdown_midi_input();
     zdon_usio::stop();
     input_thread_running = false;
@@ -1752,6 +1779,7 @@ static int game_main(int argc, char* argv[]) {
     delete global_data.config;
     global_data.config = nullptr;
     platform_close_window();
+    zdon_crash::stop_watch();
     spdlog::info("Game closed");
     return record_ok ? 0 : 1;
 #endif

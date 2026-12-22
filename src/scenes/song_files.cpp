@@ -360,7 +360,8 @@ void SongFilesScreen::list(const std::optional<fs::path>& select) {
                 entry.online = true;
                 entry.url = manifest->first;
                 entry.title = online_songs::title(path);
-                entry.name = entry.title.empty() ? entry.url : entry.title;
+                // Z-DON: online songs live in the songs folder itself (Songs): show which folder the row is
+                entry.name = to_utf8(path) + "  " + (entry.title.empty() ? entry.url : entry.title);
             }
             entries.push_back(std::move(entry));
         }

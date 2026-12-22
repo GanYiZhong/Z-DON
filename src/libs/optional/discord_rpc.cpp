@@ -8,11 +8,14 @@
 #include <cstdlib>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <unistd.h>
 #endif
 
+#include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <memory>
@@ -29,6 +32,7 @@ namespace {
 
     constexpr int TIMEOUT_MS = 1000;
     constexpr uint32_t MAX_FRAME = 64 * 1024;
+    std::atomic<bool> stopping{false}; // Z-DON: the game is closing (or the setting went off): give up waiting
     enum Opcode : uint32_t {
         HANDSHAKE = 0,
         FRAME = 1,
@@ -40,14 +44,40 @@ namespace {
     class Pipe {
 #ifdef _WIN32
         HANDLE handle = INVALID_HANDLE_VALUE;
+        HANDLE event = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+
+        // Z-DON: a read or write that ends within the timeout. A Discord that is starting (or stuck) accepts the
+        // connection and reads nothing: the plain WriteFile never came back, and closing the game waits for this
+        // thread, so the window froze for good.
+        template<class Start>
+        bool transfer(Start start, DWORD& done) {
+            OVERLAPPED io{};
+            io.hEvent = event;
+            done = 0;
+            if (start(&io)) {
+                return GetOverlappedResult(handle, &io, &done, TRUE);
+            }
+            if (GetLastError() != ERROR_IO_PENDING) {
+                return false;
+            }
+            for (int waited = 0; waited < TIMEOUT_MS && !stopping; waited += 10) {
+                if (WaitForSingleObject(event, 10) == WAIT_OBJECT_0) {
+                    return GetOverlappedResult(handle, &io, &done, TRUE);
+                }
+            }
+            CancelIoEx(handle, &io);
+            return GetOverlappedResult(handle, &io, &done, TRUE); // io is on this stack: wait until it is let go
+        }
 
     public:
         bool is_open() const { return handle != INVALID_HANDLE_VALUE; }
 
         bool open() {
+            const char* dev = std::getenv("ZDON_DISCORD_PIPE"); // dev hook: a stand-in for Discord
             for (int i = 0; i < 10 && !is_open(); i++) {
-                const std::string name = R"(\\?\pipe\discord-ipc-)" + std::to_string(i);
-                handle = CreateFileA(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+                const std::string name = R"(\\?\pipe\)" + std::string(dev ? dev : "discord-ipc-") + std::to_string(i);
+                handle = CreateFileA(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                     FILE_FLAG_OVERLAPPED, nullptr);
             }
             return is_open();
         }
@@ -71,7 +101,7 @@ namespace {
                 if (available > 0) {
                     return 1;
                 }
-                if (waited >= timeout_ms) {
+                if (waited >= timeout_ms || stopping) {
                     return 0;
                 }
                 Sleep(10);
@@ -80,12 +110,18 @@ namespace {
 
         int read_some(char* data, size_t size) {
             DWORD done = 0;
-            return ReadFile(handle, data, static_cast<DWORD>(size), &done, nullptr) ? static_cast<int>(done) : -1;
+            const bool ok = transfer(
+                [&](OVERLAPPED* io) { return ReadFile(handle, data, static_cast<DWORD>(size), nullptr, io); }, done);
+            return ok ? static_cast<int>(done) : -1;
         }
 
         bool write_all(const std::string& data) {
             DWORD done = 0;
-            return WriteFile(handle, data.data(), static_cast<DWORD>(data.size()), &done, nullptr) &&
+            return transfer(
+                       [&](OVERLAPPED* io) {
+                           return WriteFile(handle, data.data(), static_cast<DWORD>(data.size()), nullptr, io);
+                       },
+                       done) &&
                    done == data.size();
         }
 #else
@@ -102,6 +138,10 @@ namespace {
             if (fd < 0) {
                 return false;
             }
+            // Z-DON: as on Windows: a Discord that reads nothing must not hold this thread (and the quit)
+            const timeval limit{TIMEOUT_MS / 1000, 0};
+            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit));
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
 #ifdef SO_NOSIGPIPE
             const int on = 1;
             setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
@@ -163,7 +203,12 @@ namespace {
         Pipe() = default;
         Pipe(const Pipe&) = delete;
         Pipe& operator=(const Pipe&) = delete;
-        ~Pipe() { close(); }
+        ~Pipe() {
+            close();
+#ifdef _WIN32
+            CloseHandle(event);
+#endif
+        }
     };
 
     // Discord takes 2 to 128 characters per line.
@@ -337,12 +382,14 @@ void discord_update(const DiscordActivity& activity) {
         return;
     }
     if (!client) {
+        stopping = false;
         client = std::make_unique<Client>();
     }
     client->worker.submit([connection = &client->connection, activity] { connection->update(activity); });
 }
 
 void discord_shutdown() {
+    stopping = true;
     client.reset();
 }
 

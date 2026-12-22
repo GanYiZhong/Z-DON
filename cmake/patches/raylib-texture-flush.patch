@@ -1,0 +1,39 @@
+--- a/src/rlgl.h	2026-12-22 08:32:18.358093100 +0800
++++ b/src/rlgl.h	2026-12-22 08:32:18.538104500 +0800
+@@ -3721,11 +3721,28 @@
+     return id;
+ }
+ 
++// Z-DON: draws the batch when it holds quads of texture id (or a shader's extra sampler reads it): the
++// texture is about to change or go. Deleted first, those quads were drawn with whatever texture got its id next.
++static void rlFlushTextureUses(unsigned int id)
++{
++#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
++    if ((id == 0) || (RLGL.currentBatch == NULL) || (RLGL.State.vertexCounter == 0)) return;
++    bool used = false;
++    for (int i = 0; (i < RL_DEFAULT_BATCH_MAX_TEXTURE_UNITS) && !used; i++) used = (RLGL.State.activeTextureId[i] == id);
++    for (int i = 0; (i < RLGL.currentBatch->drawCounter) && !used; i++)
++    {
++        used = (RLGL.currentBatch->draws[i].textureId == id) && (RLGL.currentBatch->draws[i].vertexCount > 0);
++    }
++    if (used) rlDrawRenderBatch(RLGL.currentBatch);
++#endif
++}
++
+ // Update already loaded texture in GPU with new data
+ // WARNING: Not possible to know safely if internal texture format is the expected one...
+ void rlUpdateTexture(unsigned int id, int offsetX, int offsetY, int width, int height, int format, const void *data)
+ {
+     RLGL_RESOLVE_BLEND();
++    rlFlushTextureUses(id);
+     glBindTexture(GL_TEXTURE_2D, id);
+ 
+     unsigned int glInternalFormat, glFormat, glType;
+@@ -3817,6 +3834,7 @@
+ void rlUnloadTexture(unsigned int id)
+ {
+     RLGL_RESOLVE_BLEND();
++    rlFlushTextureUses(id);
+     glDeleteTextures(1, &id);
+ }
+ 

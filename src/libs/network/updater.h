@@ -48,6 +48,8 @@ public:
     bool applying_updates();
 
     bool updated_this_pass();
+    // Z-DON: files were replaced since the last call and no pass is running: the skin has to be loaded again
+    bool take_reload();
 
     Status snapshot();
 
@@ -79,6 +81,7 @@ private:
     std::atomic<bool> started_{false};
     std::atomic<bool> running_{false};
     std::atomic<bool> any_updated_{false};
+    std::atomic<bool> needs_reload_{false};
     std::atomic<bool> stop_{false};
 
     std::mutex status_mutex_;

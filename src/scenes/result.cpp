@@ -230,7 +230,9 @@ Screens ResultScreen::credit_end_screen() {
 }
 
 std::optional<Screens> ResultScreen::update() {
-    Screen::update();
+    if (const auto failed_start = Screen::update()) {
+        return failed_start;
+    }
     double current_time = get_current_ms();
     allnet_indicator.update(current_time);
     if (fade_in.has_value()) {

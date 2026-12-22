@@ -540,17 +540,33 @@ bool is_texture_valid(Texture tex) {
     return ray::IsTextureValid(tex);
 }
 
-RenderTarget load_render_texture(int width, int height) {
-    return ray::LoadRenderTexture(width, height);
-}
-
-void unload_render_texture(RenderTarget target) {
-    ray::UnloadRenderTexture(target);
-}
-
 // Z-DON: targets nest (an effect's own target inside the 3D lane's): ending one goes back to the one it was begun in,
 // then to the frame's density target, then to the window
 static std::vector<RenderTarget> texture_mode_stack;
+
+// raylib binds the window's framebuffer when it makes or deletes a render target. In the middle of a frame that
+// draws into a target (texture density, the 3D lane), what the batch held and everything after it went to the
+// window instead: draw the batch first, then bind the frame's target again.
+static void rebind_target() {
+    if (!texture_mode_stack.empty()) {
+        ray::rlEnableFramebuffer(texture_mode_stack.back().id);
+    } else if (zdon_density::bound) {
+        ray::rlEnableFramebuffer(zdon_density::target.id);
+    }
+}
+
+RenderTarget load_render_texture(int width, int height) {
+    ray::rlDrawRenderBatchActive();
+    const RenderTarget rt = ray::LoadRenderTexture(width, height);
+    rebind_target();
+    return rt;
+}
+
+void unload_render_texture(RenderTarget target) {
+    ray::rlDrawRenderBatchActive();
+    ray::UnloadRenderTexture(target);
+    rebind_target();
+}
 
 void begin_texture_mode(RenderTarget target) {
     texture_mode_stack.push_back(target);

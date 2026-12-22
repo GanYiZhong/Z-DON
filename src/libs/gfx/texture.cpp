@@ -332,13 +332,14 @@ namespace {
     }
 
     // Copies src (restarting it if src is running) into dst and returns the copy
-    BaseAnimation* store_animation_copy(std::vector<std::unique_ptr<BaseAnimation>>& dst, const BaseAnimation& src) {
-        auto new_anim = src.copy();
+    std::shared_ptr<BaseAnimation> store_animation_copy(std::vector<std::shared_ptr<BaseAnimation>>& dst,
+                                                        const BaseAnimation& src) {
+        std::shared_ptr<BaseAnimation> new_anim = src.copy();
         if (src.isStarted()) {
             new_anim->start();
         }
         dst.push_back(std::move(new_anim));
-        return dst.back().get();
+        return dst.back();
     }
 
 } // namespace
@@ -622,6 +623,7 @@ void TextureWrapper::unload_textures() {
     textures.clear();
     loaded_subsets.clear();
     animations.clear();
+    ++animations_generation;
     copied_animations.clear();
     screen_animations.clear();
     subset_loaded_ids.clear();
@@ -637,21 +639,20 @@ void TextureWrapper::unload_textures() {
     texture_lazy::evict_all();
 }
 
-BaseAnimation* TextureWrapper::get_animation(const int id, bool is_copy) {
+std::shared_ptr<BaseAnimation> TextureWrapper::share_animation(const int id, bool is_copy) {
     auto anim_it = animations.find(id);
     if (anim_it == animations.end()) {
         throw std::runtime_error("Unable to find animation: " + std::to_string(id));
     }
 
     if (is_copy) {
-        // Note: Returning raw pointer from unique_ptr requires careful management
         return store_animation_copy(copied_animations, *anim_it->second);
     }
 
-    return anim_it->second.get();
+    return anim_it->second;
 }
 
-BaseAnimation* TextureWrapper::get_animation(const int id, const std::string& screen_name) {
+std::shared_ptr<BaseAnimation> TextureWrapper::share_animation(const int id, const std::string& screen_name) {
     if (!screen_animations.contains(screen_name)) {
         Document anim_config;
         if (read_screen_animations(screen_name, anim_config)) {
@@ -825,6 +826,7 @@ void TextureWrapper::load_animations(const std::string& screen_name) {
     if (read_screen_animations(screen_name, anim_config)) {
         AnimationParser parser;
         animations = parser.parse_animations(anim_config);
+        ++animations_generation;
         spdlog::info("Animations loaded for screen: {}", screen_name);
     }
 }

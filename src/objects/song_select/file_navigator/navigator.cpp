@@ -20,6 +20,7 @@
 #include "../../../libs/song_library.h"
 #include "../../../libs/song_library_loader.h"
 #include "../../../libs/zdon_lang.h"
+#include "../../../libs/zdon_quit.h"
 #include "../../dan_select/dan_navigator.h"
 #include "../../game/zdon_ai_board.h"
 #include "../song_select_script.h"
@@ -393,6 +394,7 @@ bool Navigator::swap_is_early(int begin_id) const {
 }
 
 void Navigator::wait_for_song_files() {
+    std::scoped_lock lock(song_files_join_mutex); // Z-DON: asked from the main and the loader thread
     if (song_files_thread.joinable()) {
         song_files_thread.join();
     }
@@ -449,7 +451,11 @@ void Navigator::load_all_roots() {
                 break;
             }
             loading_complete = false;
-            load_current_directory_async(root);
+            try {
+                load_current_directory_async(root);
+            } catch (const std::exception& e) { // Z-DON: it ended the game from this thread
+                spdlog::error("Loading {} failed: {}", root.string(), e.what());
+            }
         }
         add_online_boxes();
         reloading_roots = false;
@@ -763,6 +769,7 @@ void Navigator::preload(std::vector<fs::path> songs_paths, std::optional<std::ve
     open_index = 0;
 
 #ifndef __EMSCRIPTEN__
+    wait_for_song_files(); // Z-DON: a preload that failed half-way left its thread behind
     song_files_ready = false;
     song_files_thread = std::thread([this, songs_paths, listed = std::move(listed), stamps = std::move(stamps)] {
         std::vector<fs::path> files = listed ? *listed : get_song_files(songs_paths);
@@ -787,7 +794,8 @@ void Navigator::preload(std::vector<fs::path> songs_paths, std::optional<std::ve
             files.size(), jobs::Priority::Background,
             [&](size_t i) {
                 {
-                    if (abort_loading) {
+                    // Z-DON: not abort_loading: leaving a folder must not cut the scan of the whole library short
+                    if (zdon_quitting) {
                         return;
                     }
                     const fs::path& file = files[i];
@@ -846,8 +854,15 @@ void Navigator::preload(std::vector<fs::path> songs_paths, std::optional<std::ve
 #endif // !__EMSCRIPTEN__
 
     for (const fs::path& root_path : songs_paths) {
-        for (const auto& entry : fs::directory_iterator(root_path)) {
-            if (!fs::is_directory(entry) || !has_def_file(entry.path())) {
+        std::error_code ec; // Z-DON: a song folder that is not there (unplugged, renamed) is only skipped
+        fs::directory_iterator it(root_path, ec);
+        if (ec) {
+            spdlog::warn("Song folder {} cannot be read: {}", root_path.string(), ec.message());
+            continue;
+        }
+        for (; it != fs::directory_iterator(); it.increment(ec)) {
+            const fs::directory_entry& entry = *it;
+            if (!entry.is_directory(ec) || !has_def_file(entry.path())) {
                 continue;
             }
             BoxDef bd = parse_box_def(entry.path());
@@ -1264,7 +1279,10 @@ void Navigator::parse_song_list(const fs::path& path, const BoxDef& box_def, boo
 void Navigator::load_current_directory_async(const fs::path path) {
     BoxDef box_def = parse_box_def(path);
 
-    setup_back_box(path, true);
+    // Z-DON: the callers did this on the main thread; here it changed `items` under the drawing thread
+    if (reloading_roots) {
+        setup_back_box(path, true);
+    }
 
 #ifdef SUPPORT_FUMEN
     fs::path own_root = gen4::find_data_root(path);
@@ -2430,11 +2448,21 @@ void Navigator::load_current_directory(const fs::path path) {
             set_positions(true, 0);
         }
 
+        auto* folder = open_index >= 0 && open_index < std::ssize(items)
+                           ? dynamic_cast<FolderBox*>(items[open_index].get())
+                           : nullptr;
+        if (!folder) { // Z-DON: the folder is gone from the list (deleted meanwhile): nothing to open in place
+            spdlog::warn("{} is not a folder on the wheel, not opened", path.string());
+            genre_bg.reset();
+            is_processing = false;
+            return;
+        }
+
         InlineState state;
         state.folder_index = open_index;
         state.first_song_index = open_index + 1;
         state.songs_count = 0;
-        pending_inline_folder = static_cast<FolderBox*>(items[open_index].get());
+        pending_inline_folder = folder;
         inline_state = std::move(state);
         pending_inline_path = path;
         pending_inline_box_def = box_def;
@@ -2462,7 +2490,15 @@ void Navigator::load_current_directory(const fs::path path) {
 
     join_loader();
 #ifndef __EMSCRIPTEN__
-    loader_thread = std::thread(&Navigator::load_current_directory_async, this, path);
+    loader_thread = std::thread([this, path] {
+        try {
+            load_current_directory_async(path);
+        } catch (const std::exception& e) { // Z-DON: it ended the game from this thread
+            spdlog::error("Loading {} failed: {}", path.string(), e.what());
+            current_path = path;
+            loading_complete = true;
+        }
+    });
     fixed_step::join(loader_thread);
 #else
     load_current_directory_async(path);
@@ -2609,7 +2645,11 @@ bool Navigator::jump_to_song_path(const fs::path& song_path) {
         items[open_index]->expand_box();
         items[open_index]->enter_box();
 
-        FolderBox* folder_box = static_cast<FolderBox*>(items[open_index].get());
+        auto* folder_box = dynamic_cast<FolderBox*>(items[open_index].get());
+        if (!folder_box) {
+            spdlog::warn("jump_to_song: {} is not a folder box", final_folder.string());
+            return false;
+        }
         for (auto& item : items) {
             if (item && item->position > folder_box->position) {
                 item->move_box(tex.screen_width + 150, 600);
@@ -2835,6 +2875,9 @@ void Navigator::prefetch_child_folders(const fs::path& parent) {
 }
 
 bool Navigator::scan_child_folders(const fs::path& path) {
+    if (std::error_code ec; !fs::is_directory(path, ec)) {
+        return false;
+    }
 #ifdef SUPPORT_FUMEN
     if (gen4::genre_of_path(path) >= 0) {
         return false;
@@ -3630,6 +3673,15 @@ void Navigator::update(double current_ms) {
 
     if (pending_inline_path) {
         if (genre_bg.has_value() && genre_bg->popped_in() && !awaiting_diff_sort) {
+            if (!dynamic_cast<FolderBox*>(items[open_index].get())) { // Z-DON: the wheel changed under the opening
+                spdlog::warn("{} is no longer under the cursor, not opened", pending_inline_path->string());
+                pending_inline_path.reset();
+                pending_inline_folder = nullptr;
+                inline_state.reset();
+                genre_bg.reset();
+                is_processing = false;
+                return;
+            }
             inline_state->saved_folder_box =
                 std::unique_ptr<FolderBox>(static_cast<FolderBox*>(items[open_index].release()));
             setup_back_box(*pending_inline_path, false);
@@ -3646,8 +3698,14 @@ void Navigator::update(double current_ms) {
             loading_complete = false;
             is_inline = true;
 #ifndef __EMSCRIPTEN__
-            loader_thread =
-                std::thread(&Navigator::load_songs_inline_async, this, *pending_inline_path, pending_inline_box_def);
+            loader_thread = std::thread([this, path = *pending_inline_path, box_def = pending_inline_box_def] {
+                try {
+                    load_songs_inline_async(path, box_def);
+                } catch (const std::exception& e) { // Z-DON: it ended the game from this thread
+                    spdlog::error("Loading {} failed: {}", path.string(), e.what());
+                    loading_complete = true;
+                }
+            });
             fixed_step::join(loader_thread);
 #else
             load_songs_inline_async(*pending_inline_path, pending_inline_box_def);
@@ -3826,10 +3884,10 @@ void Navigator::enter_wrapped_boxes(float center) {
 
 float Navigator::get_diff_fade_in() {
     SongBox* current_item = dynamic_cast<SongBox*>(get_current_item());
-    if (!current_item || !current_item->diff_fade_in) {
+    if (!current_item) {
         return 0.0f;
     }
-    return current_item->diff_fade_in->attribute;
+    return SongBox::diff_fade_in()->attribute;
 }
 
 void Navigator::draw_background() {

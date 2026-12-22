@@ -143,6 +143,14 @@ Screens TitleScreen::on_screen_end(Screens next_screen) {
     }
 #endif
 
+    // Z-DON: a check that ran past the loading screen (or the one above) replaced skin files. What is loaded is of
+    // the old files, what loads from here on of the new ones, and textures, their numbers and scripts would no
+    // longer fit each other: load the skin again before the next screen, while no one is waiting on a song.
+    if (skin_updater.take_reload()) {
+        spdlog::info("Skin files were updated; loading the skin again");
+        global_data.skin_reload_pending = true;
+    }
+
     return Screen::on_screen_end(next_screen);
 }
 

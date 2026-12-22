@@ -40,3 +40,19 @@ inline std::pair<std::string, int> zdon_lang_region(std::string_view tag) {
     }
     return {code, 1};
 }
+
+// ESE's genre folders name themselves in Simplified Chinese only (TITLEZH), whose characters the zh font lacks:
+// each missing one was drawn from another font in the middle of the name. Their Traditional names.
+inline std::string zdon_lang_traditional_genre(const std::string& name) {
+    static constexpr std::pair<std::string_view, std::string_view> kNames[] = {
+        {"流行音乐", "流行音樂"},           {"卡通动画音乐", "卡通動畫音樂"}, {"孩子音乐", "兒童音樂"},
+        {"综合音乐", "綜合音樂"},           {"古典音乐", "古典音樂"},         {"游戏音乐", "遊戲音樂"},
+        {"NAMCO原创音乐", "NAMCO原創音樂"},
+    };
+    for (const auto& [simplified, traditional] : kNames) {
+        if (name == simplified) {
+            return std::string(traditional);
+        }
+    }
+    return name;
+}

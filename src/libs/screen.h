@@ -220,6 +220,9 @@ protected:
         tex.unload_textures();
     }
 
+    // Z-DON: a song select that cannot start must not be tried again every frame
+    Screens failed_start_target() const { return screen_name == "song_select" ? Screens::TITLE : Screens::SONG_SELECT; }
+
     std::optional<Screens> _do_screen_start() {
         if (!screen_init) {
             screen_init = true;
@@ -242,13 +245,13 @@ protected:
                 tex.end_predecode();
                 screen_init = false;
                 unload_screen_resources();
-                return Screens::SONG_SELECT;
+                return failed_start_target();
             } catch (...) {
                 spdlog::critical("{} failed to initialize: unknown exception", screen_name);
                 tex.end_predecode();
                 screen_init = false;
                 unload_screen_resources();
-                return Screens::SONG_SELECT;
+                return failed_start_target();
             }
         }
         return std::nullopt;

@@ -1169,17 +1169,26 @@ static std::vector<Color> as_stops(const std::optional<Color>& color) {
     return color ? std::vector<Color>{*color} : std::vector<Color>{};
 }
 
-static std::vector<Color> parse_color_stops(const std::string& value) {
+// Z-DON: a colour that is not one is skipped with a warning (it threw out of the song scan and closed the game)
+static std::optional<Color> parse_box_color(const std::string& value, const fs::path& path) {
+    try {
+        return parse_hex_color(value);
+    } catch (const std::invalid_argument&) {
+        spdlog::warn("{}: '{}' is not a colour, ignored", (path / "box.def").string(), value);
+        return std::nullopt;
+    }
+}
+
+static std::vector<Color> parse_color_stops(const std::string& value, const fs::path& path) {
     std::vector<Color> stops;
     std::stringstream ss(value);
     std::string item;
     while (std::getline(ss, item, ',')) {
         item.erase(0, item.find_first_not_of(" \t"));
         item.erase(item.find_last_not_of(" \t") + 1);
-        stops.push_back(parse_hex_color(item));
-    }
-    if (stops.empty()) {
-        throw std::invalid_argument("Empty colour list");
+        if (const auto color = parse_box_color(item, path)) {
+            stops.push_back(*color);
+        }
     }
     return stops;
 }
@@ -1219,7 +1228,8 @@ BoxDef parse_navigation_box_def(const fs::path& path, const std::string& languag
             if (const size_t colon = line.find(':'); colon != std::string::npos) {
                 const int rank = zdon_lang_tag_rank(std::string_view(line).substr(6, colon - 6), language);
                 if (rank > title_rank) {
-                    result.name = line.substr(colon + 1);
+                    result.name = language == "zh" && rank == 1 ? zdon_lang_traditional_genre(line.substr(colon + 1))
+                                                                : line.substr(colon + 1);
                     title_rank = rank;
                     title_localized = true;
                 }
@@ -1238,13 +1248,19 @@ BoxDef parse_navigation_box_def(const fs::path& path, const std::string& languag
                 result.genre_index = get_genre_index(value);
             }
         } else if (line.starts_with("#BOXCOLOR:")) {
-            result.texture_index = TEXTURE_FLAT;
-            result.box_color = parse_color_stops(get_value("#BOXCOLOR:"));
+            if (auto stops = parse_color_stops(get_value("#BOXCOLOR:"), path); !stops.empty()) {
+                result.texture_index = TEXTURE_FLAT;
+                result.box_color = std::move(stops);
+            }
         } else if (line.starts_with("#BACKCOLOR:")) {
-            result.texture_index = TEXTURE_FLAT;
-            result.back_color = parse_color_stops(get_value("#BACKCOLOR:"));
+            if (auto stops = parse_color_stops(get_value("#BACKCOLOR:"), path); !stops.empty()) {
+                result.texture_index = TEXTURE_FLAT;
+                result.back_color = std::move(stops);
+            }
         } else if (line.starts_with("#FORECOLOR:")) {
-            result.fore_color = parse_hex_color(get_value("#FORECOLOR:"));
+            if (const auto color = parse_box_color(get_value("#FORECOLOR:"), path)) {
+                result.fore_color = *color;
+            }
         } else if (line.starts_with("#BOXEXPLANATION")) {
             for (int n = 0; n < 3; n++) {
                 std::string plain_prefix = "#BOXEXPLANATION" + std::to_string(n + 1) + ":";

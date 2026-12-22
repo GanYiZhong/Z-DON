@@ -706,9 +706,14 @@ namespace texture_bc7 {
             }
         }
 
-        void remember_border(const uint8_t* blocks, size_t n, Rect border) {
+        // by the blocks and the size: a plain 7x7 and a plain 8x8 image have the same blocks
+        uint64_t border_key(const uint8_t* blocks, uint32_t w, uint32_t h) {
+            return hash64(blocks, block_bytes(w, h)) ^ ((uint64_t{w} << 32 | h) * 0x9E3779B97F4A7C15ull);
+        }
+
+        void remember_border(const uint8_t* blocks, uint32_t iw, uint32_t ih, Rect border) {
             State& s = state();
-            const uint64_t h = hash64(blocks, n);
+            const uint64_t h = border_key(blocks, iw, ih);
             std::scoped_lock lock(s.border_mutex);
             if (s.borders.size() >= kBorderCap) {
                 s.borders.clear(); // a border is asked for right after its image is loaded
@@ -891,7 +896,7 @@ namespace texture_bc7 {
             return false;
         }
         const size_t n = block_bytes(r.width, r.height);
-        remember_border(blocks, n, r.border);
+        remember_border(blocks, r.width, r.height, r.border);
         s.raw_bytes += static_cast<size_t>(r.width) * r.height * r.bpp;
         s.bc7_bytes += n;
         ++s.hits;
@@ -942,7 +947,7 @@ namespace texture_bc7 {
             const bool rgba = image.format == ray::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
             const Rect border = rgba ? border_of(static_cast<const uint8_t*>(image.data), image.width, image.height)
                                      : Rect{0, 0, static_cast<float>(w), static_cast<float>(h)};
-            remember_border(blocks, n, border);
+            remember_border(blocks, w, h, border);
             s.raw_bytes += static_cast<size_t>(w) * h * (rgba ? 4 : 3);
             s.bc7_bytes += n;
             ++s.hits;
@@ -979,9 +984,8 @@ namespace texture_bc7 {
         State& s = state();
         const int w = image.width, h = image.height;
         const auto* blocks = static_cast<const uint8_t*>(image.data);
-        const size_t n = block_bytes(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
         {
-            const uint64_t key = hash64(blocks, n);
+            const uint64_t key = border_key(blocks, static_cast<uint32_t>(w), static_cast<uint32_t>(h));
             std::scoped_lock lock(s.border_mutex);
             auto it = s.borders.find(key);
             if (it != s.borders.end()) {

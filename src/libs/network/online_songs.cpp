@@ -14,6 +14,7 @@
 #include <unordered_set>
 
 #include "../notify.h"
+#include "../zdon_quit.h"
 #include "http.h"
 #include "miniz.h" // IWYU pragma: keep
 
@@ -219,7 +220,7 @@ namespace online_songs {
             std::atomic<size_t> next{0};
             std::atomic<bool> complete{true};
             auto worker = [&] {
-                for (size_t i = next++; i < jobs.size() && !stop.stop_requested(); i = next++) {
+                for (size_t i = next++; i < jobs.size() && !stop.stop_requested() && !zdon_quitting; i = next++) {
                     const auto& [rel, blob] = jobs[i];
                     if (download_any(m, i, rel, m.dir / utf8_path(rel))) {
                         std::scoped_lock lock(result_mutex);
@@ -237,7 +238,7 @@ namespace online_songs {
                 }
             }
             save_downloaded(m);
-            return complete;
+            return complete && !zdon_quitting;
         }
 
         // the mirror holding `chart` and the chart's path inside it

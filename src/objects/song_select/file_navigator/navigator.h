@@ -99,6 +99,7 @@ private:
     void scan_song_tree(const fs::path& path, std::vector<fs::path>& song_paths,
                         std::unordered_map<std::string, std::vector<std::pair<bool, fs::path>>>& plan);
     std::thread song_files_thread;
+    std::mutex song_files_join_mutex;
     std::mutex pending_mutex;
     std::queue<std::unique_ptr<BaseBox>> pending_boxes;
     std::queue<std::unique_ptr<BaseBox>> pending_inline_boxes;

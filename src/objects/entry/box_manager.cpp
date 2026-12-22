@@ -51,13 +51,13 @@ void BoxManager::build_board_list() {
     dan_box_index = (dan_available && !is_2p && !guest_board) ? 1 : -1;
 
     waiwai_board = waiwai_replaces_game();
+    // Z-DON: beside the normal game, not in its place (upstream's way back to it, the Waiwai Normal folder, comes
+    // from a song loader Z-DON does not use: two players without accounts could not play normally)
+    box_locations = {Screens::SONG_SELECT};
+    boxes.push_back(std::make_unique<Box>(font_manager.get_text_label("entry_game"), font_size, Screens::SONG_SELECT));
     if (waiwai_board) {
-        box_locations = {Screens::WAIWAI_SONG_SELECT};
+        box_locations.push_back(Screens::WAIWAI_SONG_SELECT);
         boxes.push_back(std::make_unique<Box>(waiwai_label, font_size, Screens::WAIWAI_SONG_SELECT));
-    } else {
-        box_locations = {Screens::SONG_SELECT};
-        boxes.push_back(
-            std::make_unique<Box>(font_manager.get_text_label("entry_game"), font_size, Screens::SONG_SELECT));
     }
     if (dan_box_index >= 0) {
         box_locations.push_back(Screens::DAN_SELECT);
@@ -116,12 +116,18 @@ void BoxManager::build_board_list() {
 
     num_boxes = boxes.size();
 
+    // Z-DON: a skin that lays the list out itself (its EntryBox takes the reset above) shows every board: paging
+    // left out the seventh and gave the boards another order than the skin's
+    const bool own_list =
+        script_manager.lua && !(*script_manager.lua)["__hss_entry_reset"].get<sol::optional<bool>>().value_or(true);
+    page_size = own_list ? std::max(num_boxes, 1) : MAX_VISIBLE;
+
     // Settings never goes past the first page
     const auto settings = std::ranges::find(box_locations, Screens::SETTINGS) - box_locations.begin();
-    if (settings < num_boxes && settings >= MAX_VISIBLE) {
-        std::rotate(box_locations.begin() + MAX_VISIBLE - 1, box_locations.begin() + settings,
+    if (settings < num_boxes && settings >= page_size) {
+        std::rotate(box_locations.begin() + page_size - 1, box_locations.begin() + settings,
                     box_locations.begin() + settings + 1);
-        std::rotate(boxes.begin() + MAX_VISIBLE - 1, boxes.begin() + settings, boxes.begin() + settings + 1);
+        std::rotate(boxes.begin() + page_size - 1, boxes.begin() + settings, boxes.begin() + settings + 1);
     }
     first_visible = 0;
     scroll_x = 0;
@@ -153,7 +159,7 @@ void BoxManager::build_board_list() {
     } else {
         float box_width = boxes[0]->width;
         box_pitch = box_width + spacing_x;
-        const int shown = std::min(num_boxes, MAX_VISIBLE);
+        const int shown = std::min(num_boxes, page_size);
         float total_width = shown * box_width + (shown - 1) * spacing_x;
         float start_x = tex.screen_width / 2.0f - total_width / 2.0f;
 
@@ -262,8 +268,8 @@ void BoxManager::scroll_to_selection() {
     }
     if (selected_box_index < first_visible) {
         first_visible = selected_box_index;
-    } else if (selected_box_index >= first_visible + MAX_VISIBLE) {
-        first_visible = selected_box_index - MAX_VISIBLE + 1;
+    } else if (selected_box_index >= first_visible + page_size) {
+        first_visible = selected_box_index - page_size + 1;
     }
 }
 
@@ -272,7 +278,7 @@ bool BoxManager::is_visible(int index) const {
         return true;
     }
     const float pos = scroll_x / box_pitch;
-    return index > pos - 1 && index < pos + MAX_VISIBLE;
+    return index > pos - 1 && index < pos + page_size;
 }
 
 void BoxManager::move_left() {

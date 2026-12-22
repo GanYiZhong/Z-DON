@@ -76,7 +76,9 @@ void SongSelect2PScreen::handle_input_selecting() {
 }
 
 std::optional<Screens> SongSelect2PScreen::update() {
-    Screen::update();
+    if (const auto failed_start = Screen::update()) {
+        return failed_start;
+    }
     SongSelectState prev_state = state;
     double current_time = get_current_ms();
     allnet_indicator.update(current_time);

@@ -22,6 +22,7 @@ namespace {
     };
     std::mutex scan_cache_mutex;
     std::map<fs::path, FolderScan> scan_cache;
+    std::map<fs::path, FolderScan> unclaimed_scans; // dropped from scan_cache before every waiting box took them
 
     std::mutex deferred_mutex;
     std::deque<fs::path> deferred_scans;
@@ -181,6 +182,11 @@ namespace {
 
 void FolderBox::invalidate_scan_cache() {
     std::scoped_lock lock(scan_cache_mutex);
+    // A box that has not taken its scan yet (the loader was faster than its first update) still gets it: the
+    // song select invalidates right after it starts the load, and those folders stayed at 0 songs, no crown
+    for (auto& [path, scan] : scan_cache) {
+        unclaimed_scans.insert_or_assign(path, std::move(scan));
+    }
     scan_cache.clear();
 }
 
@@ -268,6 +274,10 @@ void FolderBox::refresh_scores() {
 #endif
 
     scan_pending = true;
+    {
+        std::scoped_lock lock(scan_cache_mutex);
+        unclaimed_scans.erase(path); // a new scan is on its way
+    }
     std::scoped_lock lock(deferred_mutex);
     deferred_scans.push_back(path);
 }
@@ -361,7 +371,12 @@ void FolderBox::update(double current_time) {
     if (scan_pending) {
         std::scoped_lock lock(scan_cache_mutex);
         auto it = scan_cache.find(path);
-        if (it != scan_cache.end()) {
+        bool found = it != scan_cache.end();
+        if (!found) {
+            it = unclaimed_scans.find(path);
+            found = it != unclaimed_scans.end();
+        }
+        if (found) {
             crown = it->second.crown;
             crown_p2 = it->second.crown_p2;
             tja_count = it->second.tja_count;

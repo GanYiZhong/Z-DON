@@ -217,10 +217,13 @@ inline std::vector<DrawLogEntry> debug_draw_log_prev;
 
 class TextureWrapper {
 private:
-    std::unordered_map<int, std::unique_ptr<BaseAnimation>> animations;
-    std::string animations_screen; // the screen `animations` were loaded for (named in require_animation's error)
-    std::vector<std::unique_ptr<BaseAnimation>> copied_animations;
-    std::unordered_map<std::string, std::unordered_map<int, std::unique_ptr<BaseAnimation>>> screen_animations;
+    // Z-DON: shared, because scripts keep what tex.get_animation returned. A script module lives as long as the
+    // skin: one that kept an animation read freed memory from the next screen on.
+    std::unordered_map<int, std::shared_ptr<BaseAnimation>> animations;
+    uint64_t animations_generation = 0; // changes whenever `animations` does
+    std::string animations_screen;      // the screen `animations` were loaded for (named in require_animation's error)
+    std::vector<std::shared_ptr<BaseAnimation>> copied_animations;
+    std::unordered_map<std::string, std::unordered_map<int, std::shared_ptr<BaseAnimation>>> screen_animations;
     fs::path graphics_path;
     fs::path parent_graphics_path;
     std::vector<fs::path> ancestor_graphics_paths;
@@ -358,8 +361,14 @@ public:
     void unload_textures();
 
     bool has_animation(const int id) const { return animations.contains(id); }
-    BaseAnimation* get_animation(const int id, bool is_copy = false);
-    BaseAnimation* get_animation(const int id, const std::string& screen_name);
+    uint64_t get_animations_generation() const { return animations_generation; }
+    // valid until the screen's textures unload; share_animation's stays valid as long as it is held
+    BaseAnimation* get_animation(const int id, bool is_copy = false) { return share_animation(id, is_copy).get(); }
+    BaseAnimation* get_animation(const int id, const std::string& screen_name) {
+        return share_animation(id, screen_name).get();
+    }
+    std::shared_ptr<BaseAnimation> share_animation(const int id, bool is_copy = false);
+    std::shared_ptr<BaseAnimation> share_animation(const int id, const std::string& screen_name);
 
     template<class T>
     T* require_animation(int id, bool is_copy = false) {

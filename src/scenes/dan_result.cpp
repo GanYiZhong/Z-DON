@@ -509,7 +509,9 @@ void DanResultScreen::update_sounds(double now) {
 }
 
 std::optional<Screens> DanResultScreen::update() {
-    Screen::update();
+    if (const auto failed_start = Screen::update()) {
+        return failed_start;
+    }
     double current_ms = get_current_ms();
     allnet_indicator.update(current_ms);
 

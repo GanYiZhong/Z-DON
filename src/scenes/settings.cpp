@@ -12,6 +12,7 @@
 #include "../libs/global_data.h"
 #include "../libs/input/input.h"
 #include "../libs/network/network.h"
+#include "../libs/notify.h"
 #include "../objects/settings/option_box.h"
 #include "../objects/song_select/file_navigator/navigator.h"
 
@@ -283,7 +284,20 @@ Screens SettingsScreen::on_screen_end(Screens next_screen) {
     navigator.reset_for_skin_reload();
 
     unload_skin();
-    load_skin();
+    try {
+        load_skin();
+    } catch (const std::exception& e) {
+        // Z-DON: the chosen skin cannot be loaded (it ended the game, and again at every start: it was saved)
+        spdlog::error("Skin {} cannot be loaded ({}); back to {}", global_data.config->paths.skin.string(), e.what(),
+                      assets_on_entry ? assets_on_entry->skin.string() : "");
+        if (!assets_on_entry) {
+            throw;
+        }
+        global_data.config->paths.skin = assets_on_entry->skin;
+        save_config(*global_data.config);
+        load_skin();
+        notify("This skin cannot be loaded");
+    }
 
     reload_skin_screens();
 

@@ -117,7 +117,7 @@ namespace texture_lazy {
         // select 11-13 ms again, in the batch flush); a texture drawn while still empty is moved then, and the
         // bands uploaded after that go to it directly (the longest warm-up frame 15 -> 2.4 ms).
         void warm_touch(const Texture& t) {
-            static RenderTarget rt = ray::LoadRenderTexture(1, 1); // never unloaded, like the GL context
+            static RenderTarget rt = load_render_texture(1, 1); // never unloaded, like the GL context
             // back to whatever target was bound, with its matrices (a frame may be mid-draw)
             const ray::Matrix proj = ray::rlGetMatrixProjection();
             const ray::Matrix view = ray::rlGetMatrixModelview();
@@ -544,6 +544,15 @@ namespace texture_lazy {
             // the file changed since the texture was made: its object was set up for the old size
             spdlog::warn("Lazy texture upload: {} changed on disk ({}x{} -> {}x{})", p.source.string(), t->width,
                          t->height, image.width, image.height);
+            // everything drawn with it (source rectangles, crops) counts in the old pixels: give it those
+            if (image.format >= ray::PIXELFORMAT_COMPRESSED_DXT1_RGB) {
+                texture_retain::free_image_async(image);
+                image = load_image(p.source.string().c_str());
+                if (!image.data) {
+                    return;
+                }
+            }
+            ray::ImageResize(reinterpret_cast<ray::Image*>(&image), t->width, t->height);
         }
         p.image = image;
         p.bytes = image_bytes(image.width, image.height, image.format);

@@ -74,7 +74,6 @@ SongBox::SongBox(const fs::path& path, const BoxDef& box_def, SongParser parser)
     this->parser = std::move(parser);
 
     is_favorite = false;
-    diff_fade_in = tex.require_animation<FadeAnimation>(12);
 
     refresh_scores();
 }
@@ -119,9 +118,25 @@ std::string SongBox::hash_for(int difficulty) {
     return hashes[difficulty];
 }
 
+FadeAnimation* SongBox::diff_fade_in() {
+    static std::shared_ptr<BaseAnimation> held;
+    static FadeAnimation* fade = nullptr;
+    static uint64_t generation = UINT64_MAX;
+    if (!fade || generation != tex.get_animations_generation()) {
+        held = tex.has_animation(12) ? tex.share_animation(12) : nullptr;
+        fade = dynamic_cast<FadeAnimation*>(held.get());
+        if (!fade) { // a screen without the song select's animations
+            auto own = std::make_shared<FadeAnimation>(0);
+            fade = own.get();
+            held = std::move(own);
+        }
+        generation = tex.get_animations_generation();
+    }
+    return fade;
+}
+
 void SongBox::reset() {
     BaseBox::reset();
-    diff_fade_in = tex.require_animation<FadeAnimation>(12);
     if (audio.is_music_stream_valid("preview")) {
         audio.unload_music_stream("preview");
     }
@@ -192,8 +207,8 @@ void SongBox::update(double current_time) {
     }
     // Z-DON (merge 0ed42ec): no upstream early return for closed boxes; the score_history load below also runs
     // for closed boxes here
-    if (!diff_fade_in->settled(current_time)) { // one animation shared by every song box
-        diff_fade_in->update(current_time);
+    if (FadeAnimation* fade = diff_fade_in(); !fade->settled(current_time)) { // one shared by every song box
+        fade->update(current_time);
     }
 
     // update() runs every frame for every box of the list: the audio file is looked at once,
@@ -335,12 +350,12 @@ void SongBox::draw_score_history() {
 void SongBox::enter_box() {
     is_diff_select = true;
     if (!diff_fade_prestarted) {
-        diff_fade_in->start();
+        diff_fade_in()->start();
     }
     diff_fade_prestarted = false;
 }
 
 void SongBox::prestart_diff_fade() {
-    diff_fade_in->start();
+    diff_fade_in()->start();
     diff_fade_prestarted = true;
 }

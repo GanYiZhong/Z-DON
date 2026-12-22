@@ -835,13 +835,14 @@ void ScriptManager::register_lua_bindings() {
 
     sol::table tex = lua.create_table();
 
-    tex.set_function("get_animation", [](double anim_id, const sol::object& second_arg) -> BaseAnimation* {
-        if (second_arg.get_type() == sol::type::string) {
-            return ::tex.get_animation(static_cast<int>(anim_id), second_arg.as<std::string>());
-        }
-        // true: a private copy of the current screen's animation
-        return ::tex.get_animation(static_cast<int>(anim_id), second_arg.is<bool>() && second_arg.as<bool>());
-    });
+    tex.set_function(
+        "get_animation", [](double anim_id, const sol::object& second_arg) -> std::shared_ptr<BaseAnimation> {
+            if (second_arg.get_type() == sol::type::string) {
+                return ::tex.share_animation(static_cast<int>(anim_id), second_arg.as<std::string>());
+            }
+            // true: a private copy of the current screen's animation
+            return ::tex.share_animation(static_cast<int>(anim_id), second_arg.is<bool>() && second_arg.as<bool>());
+        });
 
     tex.set_function("load_folder", [](const std::string& screen_name, const std::string& subset) {
         script_manager.tex.load_folder(screen_name, subset);

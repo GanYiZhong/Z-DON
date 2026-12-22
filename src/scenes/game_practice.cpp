@@ -133,6 +133,10 @@ void PracticeGameScreen::create_players() {
                                                        false, get_player_modifiers(global_data.player_num)));
 
     players.back()->allow_papamama();
+    // Z-DON: a skin whose tempo / measure row is where the lane's badges hang (YataiDON14: over the shinuchi one)
+    if (tex.skin_config_by_name.contains("zdon_practice_no_badges")) {
+        players.back()->hide_lane_badges();
+    }
     practice_player = static_cast<PracticePlayer*>(players.back().get());
 }
 

@@ -214,7 +214,7 @@ private:
     std::unique_ptr<BaseAnimation> createAnimation(const Value& anim_obj);
 
 public:
-    std::unordered_map<int, std::unique_ptr<BaseAnimation>> parse_animations(const Value& animation_json);
+    std::unordered_map<int, std::shared_ptr<BaseAnimation>> parse_animations(const Value& animation_json);
 
-    std::unordered_map<int, std::unique_ptr<BaseAnimation>> parseAnimationsFromString(const std::string& json_str);
+    std::unordered_map<int, std::shared_ptr<BaseAnimation>> parseAnimationsFromString(const std::string& json_str);
 };

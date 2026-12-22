@@ -34,11 +34,17 @@ std::optional<Screens> ReplayViewerScreen::update() {
     if (failed) {
         return std::nullopt;
     }
-    if (screen_init && score_saved && clock.position() >= players[0]->end_time + LOOP_DELAY_MS) {
-        restart_song();
-    }
-    if (GameScreen::update() && !screen_init) {
+    try {
+        if (screen_init && score_saved && clock.position() >= players[0]->end_time + LOOP_DELAY_MS) {
+            restart_song();
+        }
+        if (GameScreen::update() && !screen_init) {
+            failed = true;
+        }
+    } catch (const std::exception& e) { // Z-DON: there is no menu to go back to here
+        spdlog::critical("Replay viewer stopped: {}", e.what());
         failed = true;
+        screen_init = false;
     }
     return std::nullopt;
 }

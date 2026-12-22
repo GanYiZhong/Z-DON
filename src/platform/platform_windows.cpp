@@ -3,6 +3,7 @@
 #include <atomic>
 #include <csignal>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <portaudio.h>
 #include <spdlog/spdlog.h>
@@ -17,6 +18,7 @@
 
 #include "../libs/gfx.h"
 #include "../libs/gfx/sdl_compat.h"
+#include "zdon_crash.h"
 // clang-format on
 
 namespace {
@@ -141,6 +143,13 @@ namespace {
         win_write(" (code ");
         win_write_hex(static_cast<std::uintptr_t>(ep->ExceptionRecord->ExceptionCode));
         win_write(")\n");
+        // Z-DON: and in latest.log, which is what a player can send
+        char line[160];
+        std::snprintf(line, sizeof(line), "Crash: %s (code 0x%lx) on thread %lu\n", exc_name,
+                      ep->ExceptionRecord->ExceptionCode, GetCurrentThreadId());
+        zdon_crash::flush_log();
+        zdon_crash::write(line);
+        zdon_crash::write_stack(ep->ContextRecord);
         log_trace_from_context(ep->ContextRecord);
         std::_Exit(1);
         return EXCEPTION_EXECUTE_HANDLER;

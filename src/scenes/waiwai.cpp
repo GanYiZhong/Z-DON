@@ -305,7 +305,9 @@ double WaiwaiResultScreen::reveal_end_ms() {
 }
 
 std::optional<Screens> WaiwaiResultScreen::update() {
-    Screen::update();
+    if (const auto failed_start = Screen::update()) {
+        return failed_start;
+    }
     const double current_ms = get_current_ms();
     allnet_indicator.update(current_ms);
     fade_in->update(current_ms);

@@ -306,7 +306,10 @@ double ZdonAiDriver::draw_offset(double bad_window_ms) {
 }
 
 bool zdon_ai_skin_arena() {
-    return tex.skin_config_by_name.contains("zdon_ai_arena");
+    // on by presence (Green sets x = 0); a child skin with its own play screen (YataiDON14: 960 x 720, other lanes)
+    // that inherits it switches it off with x < 0
+    const auto it = tex.skin_config_by_name.find("zdon_ai_arena");
+    return it != tex.skin_config_by_name.end() && it->second.x >= 0.0f;
 }
 
 // "zdon_ai_lane" is on by presence (Green sets x = 0); a child skin that inherits it switches it off with x < 0

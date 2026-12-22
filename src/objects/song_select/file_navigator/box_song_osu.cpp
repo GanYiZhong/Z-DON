@@ -7,5 +7,4 @@ SongBoxOsu::SongBoxOsu(const fs::path& path, const BoxDef& box_def, SongParser p
     text_name = this->parser.get_difficulty_name();
 
     is_favorite = false;
-    diff_fade_in = tex.require_animation<FadeAnimation>(12);
 }

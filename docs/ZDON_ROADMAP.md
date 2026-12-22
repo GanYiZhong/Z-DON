@@ -1,6 +1,51 @@
 # Z-DON roadmap
 
-狀態：2026-12-17。上游同步到 `4b83f067`。所有項目都用確定性證據驗證（見「驗證工具」），數字是當時這台機器量的。
+狀態：2026-12-22。上游同步到 `ab9218a8`。所有項目都用確定性證據驗證（見「驗證工具」），數字是當時這台機器量的。
+
+## 2026-12-22 合併上游 ab9218a8 與破圖／當機檢查
+
+上游 YataiDON `ab9218a8`、skin Nijiiro `8da7a9ec`、Green `83521736` 都已併入。接著用固定步長截圖（27 個畫面 × 5 個 skin）和亂數切畫面找問題。
+
+當機／凍結：
+- `tex.get_animation` 給 Lua 的動畫改成 shared_ptr，`SongBox::diff_fade_in` 用到時才查；原本換畫面後還指著已釋放的動畫。
+- 輸入測試畫面離開時留下的打擊特效，再進入時指向已釋放的動畫（用垃圾值版重現：進入、打、離開、再進入）。
+- Nijiiro 的 `load_parent` 取「第二個相符檔案」，被子 skin（SimpleStyle）執行時載到自己，凍約 65 秒後 stack overflow。改取最後一個相符檔案。
+- Discord RPC 的管線讀寫有時限；Discord 接受連線但不讀時，關遊戲不會再卡住。
+- 當機和超過 8 秒的凍結會把堆疊寫進 `latest.log`（`src/platform/zdon_crash*`）。位址用 `nm -C --numeric-sort` 對照，exe 的基底是 0x140000000。
+
+破圖／顯示：
+- 貼圖還在批次裡就被更新或卸載（raylib patch `raylib-texture-flush`）、render target 建立／刪除時的 flush、影片與 BC7 快取的尺寸。
+- Windows 用寬字元開檔，日文／中文路徑的 dan.json 和封面讀得到（原本 310 個讀不到）。
+- 結算 `count_up_instant` 的 skin 以分數收尾；上游把分數移到第一列後，YataiDON14 其他數字全是 0、Nijiiro 的大咚聲響錯列。
+- `zdon_ai_arena` 設 x < 0 可關掉繼承來的 AI 舞台（YataiDON14），`zdon_practice_no_badges` 讓特訓不畫判定區的徽章。
+- 選曲資料夾曲數停在 0、Nijiiro 曲名超出右緣、簡體類別名稱轉繁體。
+- skin：SimpleStyle／Dark 暫停選單 4 列＋模式清單、標題文字、2P／AI 連擊位置、Dark 淺底淺字；Nijiiro 特訓選曲的 NG 圖示；YataiDON14 特訓選曲的曲數。
+
+錯誤不再關掉遊戲：
+- 畫面 `update()` 丟出的例外由主迴圈接住，記錄後回選曲（演奏中譜面被刪、按重來）；10 秒內超過 5 次才放給當機紀錄。選曲載入執行緒的例外也接住。
+- `box.def` 顏色寫錯只警告並略過；`tja_path` 裡不存在的資料夾略過；設定選到載不起來的 skin 會退回原本的並存檔。
+- 離開資料夾不再中斷整個曲庫的掃描；載入執行緒不再改主執行緒正在畫的 `items`。
+- 下載中關遊戲會立刻停（`zdon_quitting`，skin 壓縮檔、歌曲、TaikoForge）；換歌時還沒下載完的舊歌不再卡住畫面。
+- 「自己最佳」的曲線每首重讀（原本沿用上一首的）。
+
+模式選單與選項：
+- 上游新增「一頁 6 項」分頁，自己排版的 skin（EntryBox 會清掉 `__hss_entry_reset`）第 7 項不畫、順序也錯，這些 skin 改為全部顯示。
+- 沒登入的 2P 原本只有 Waiwai、沒有一般演奏；現在兩個都有。雙人不能玩的模式在 Nijiiro、YataiDON14 也變灰。
+- Green、YataiDON14 的選項面板：10 列以上往上移，漸隱／突現、失誤就結束顯示實際數值。
+- SimpleStyle／Dark 補上 Nijiiro 的 `disable_waiwai`、`disable_reward_shop`、`disable_total_result`、`disable_campaigns`。
+- 特定背景只有 1P 圖（教學、段位、特訓），2P 進去時改用 1P 的，原本整個背景不見。
+
+之後用截圖逐張看 2P、段位、分歧、失敗、選曲深層操作又修的：
+- 段位確認框：`has_texture` 用錯鍵名（`dan_select/confirm_box/…`，應為 `confirm_box/…`），一律 false；Green 按左會往右，選項鈕選不到。
+- 段位開選項：Green、YataiDON14 的 dan_select 沒有 28–32 號動畫，一開就當機（動畫已補，引擎也會檢查）。Nijiiro 系的段位選項面板改用選曲那一塊（原本位置太低、沒標題、數值不對）。
+- 選曲再次進入時，搜尋框和 Lua 記住的資料夾框指向已釋放的物件（當機）。
+- 段位結算（Green、YataiDON14）：最大連擊和連打數對調、魂字被火焰／光暈蓋住、逐曲條件配到第一首的門檻；Green 有 4 個條件時不列魂條（上方已有）。
+- YataiDON14：段位演奏版面、雙人結算 1P 停在 0 分、軌道上多出的名牌字。輸入校正原本背景全黑、曲名壓在口唱歌上：skin 設 `zdon_cali_lane` 時改用一般演奏場景與軌道位置。
+- Nijiiro 雙人結算的曲名不再被「最高分更新」蓋住；Dark 段位魂條的標籤淺底淺字。
+
+測試方法：
+- `YATAIDON_JUMP_SCREEN` 可用逗號接多個 `<畫面>;<時間>`；`YATAIDON_DEV_FAULT=crash|freeze`、`ZDON_DISCORD_PIPE=<前綴>` 是測試掛勾。
+- 垃圾值版：暫時加一個 cpp 取代 operator new/delete，釋放後填 0xDD 並延後歸還，再跑亂數切畫面。MinGW 沒有 ASan，這是替代做法；那個檔案不 commit。
 
 ## 2026-12-17 合併上游 4b83f067（線上對戰、暫停選單模式切換、服裝預設、歌曲檔案管理、Discord RPC）
 

@@ -1,6 +1,7 @@
 #include <cpr/cpr.h>
 #include <curl/curl.h>
 
+#include "../zdon_quit.h"
 #include "android_ca.h"
 #include "http.h"
 
@@ -29,7 +30,8 @@ namespace http {
         cpr::Session& s = session();
         s.SetUrl(cpr::Url{url});
         s.SetTimeout(cpr::Timeout{timeout_ms});
-        s.SetProgressCallback(cpr::ProgressCallback{[](auto, auto, auto, auto, intptr_t) { return true; }});
+        s.SetProgressCallback(
+            cpr::ProgressCallback{[](auto, auto, auto, auto, intptr_t) { return !zdon_quitting.load(); }});
         const cpr::Response r = s.Get();
         return {r.error.code == cpr::ErrorCode::OK ? static_cast<int>(r.status_code) : 0, r.text};
     }
@@ -38,8 +40,8 @@ namespace http {
         cpr::Session& s = session();
         s.SetUrl(cpr::Url{url});
         s.SetTimeout(cpr::Timeout{300000});
-        s.SetProgressCallback(
-            cpr::ProgressCallback{[stop](auto, auto, auto, auto, intptr_t) { return !stop.stop_requested(); }});
+        s.SetProgressCallback(cpr::ProgressCallback{
+            [stop](auto, auto, auto, auto, intptr_t) { return !stop.stop_requested() && !zdon_quitting.load(); }});
         const cpr::Response r = s.Download(out);
         return r.status_code == 200 && r.error.code == cpr::ErrorCode::OK && out;
     }

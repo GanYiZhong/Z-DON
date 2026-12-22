@@ -1,10 +1,12 @@
 // image code (stb_image) ported from raylib 6.2's rtextures.c
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <spdlog/spdlog.h>
 #include <vector>
@@ -42,9 +44,15 @@ std::vector<unsigned char> load_file_bytes(const char* path) {
     if (platform_read_file(path, data)) {
         return data;
     }
+#ifdef _WIN32
+    // fopen takes the system code page: a UTF-8 path with Japanese or Chinese in it (a song folder's jacket or
+    // dan.json) was not found
+    FILE* f = _wfopen(std::filesystem::path(path).c_str(), L"rb");
+#else
     FILE* f = std::fopen(path, "rb");
+#endif
     if (!f) {
-        spdlog::warn("FILEIO: [{}] Failed to open file", path);
+        spdlog::warn("FILEIO: [{}] Failed to open file ({})", path, std::strerror(errno));
         return data;
     }
     std::fseek(f, 0, SEEK_END);

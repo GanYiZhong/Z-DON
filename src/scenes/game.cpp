@@ -30,7 +30,8 @@ std::span<const std::string> GameScreen::skipped_texture_subsets() const {
 
 void GameScreen::on_screen_start() {
     Screen::on_screen_start();
-    reset_playback();
+    unload_song();   // Z-DON: what a start that failed half-way left behind
+    zdon_ghost = {}; // the best play's curve is this song's, not the last one's
     pause_menu.init_textures();
     zdon_lane3d::reset();
     zdon_lane3d::show_hint_once();

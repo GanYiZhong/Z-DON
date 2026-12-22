@@ -105,6 +105,10 @@ ResultPlayer::ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p, const 
     sol::optional<double> crm = lua_object["count_up_row_ms"];
     sol::optional<double> csm = lua_object["count_up_score_ms"];
     count_up_instant = ci.value_or(false);
+    if (count_up_instant) {
+        // these skins land the rows one by one and close with the score (its own pause, count_up_score_ms, and sound)
+        std::ranges::rotate(update_list, update_list.begin() + 1);
+    }
     sol::optional<bool> cpar = lua_object["count_up_parallel"];
     count_up_parallel = cpar.value_or(false);
     if (count_up_parallel) {

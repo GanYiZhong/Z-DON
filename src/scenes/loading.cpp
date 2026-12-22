@@ -387,7 +387,9 @@ Screens LoadingScreen::on_screen_end(Screens next_screen) {
 }
 
 std::optional<Screens> LoadingScreen::update() {
-    Screen::update();
+    if (const auto failed_start = Screen::update()) {
+        return failed_start;
+    }
     if (allnet_indicator) {
         allnet_indicator->update(get_current_ms());
     }
@@ -398,6 +400,7 @@ std::optional<Screens> LoadingScreen::update() {
 
     if (!skin_reloaded && loading_complete && skin_updater.finished() && skin_updater.updated_this_pass()) {
         skin_reloaded = true;
+        skin_updater.take_reload();
         spdlog::info("Skin update applied; reloading skin before leaving the loading screen");
         try {
             allnet_indicator.reset();

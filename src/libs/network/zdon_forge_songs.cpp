@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "../global_data.h"
+#include "../zdon_quit.h"
 #include "network.h"
 
 namespace fs = std::filesystem;
@@ -229,7 +230,7 @@ namespace zdon_forge_songs {
         std::set<std::string> kept;
         size_t next = 0;
         auto worker = [&] {
-            for (;;) {
+            while (!zdon_quitting) {
                 std::pair<Song, fs::path> job;
                 {
                     std::scoped_lock lock(mu);
@@ -312,6 +313,10 @@ namespace zdon_forge_songs {
         }
         for (auto& f : pool) {
             f.get();
+        }
+
+        if (zdon_quitting) {
+            return changed; // not every chart was looked at: nothing may be taken for deleted
         }
 
         // charts deleted on TaikoForge (the list was answered, so this is what it holds now)

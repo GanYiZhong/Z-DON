@@ -9,6 +9,7 @@
 #include "../libs/input/input.h"
 #include "../libs/network/online_songs.h"
 #include "../libs/notify.h"
+#include "../libs/zdon_quit.h"
 #include "../objects/song_select/song_select_script.h"
 
 static constexpr double DAN_INTRO_MS = 80.0 * 1000.0 / 60.0;
@@ -157,6 +158,7 @@ void DanSelectScreen::start_dan_download() {
             songs.push_back(song.song_path);
         }
     }
+    zdon_abandon(dan_download);
     dan_download = std::async(std::launch::async, [songs = std::move(songs)] {
         bool complete = true;
         for (const fs::path& song : songs) {
@@ -299,11 +301,11 @@ std::optional<Screens> DanSelectScreen::handle_input_selected() {
 
     // Entries run OPTION, YES, NO left to right; a skin that puts YES right of NO flips that order
     const bool yes_right = [] {
-        if (!tex.has_texture("dan_select/confirm_box/yes") || !tex.has_texture("dan_select/confirm_box/no")) {
+        if (!tex.has_texture("confirm_box/yes") || !tex.has_texture("confirm_box/no")) {
             return false;
         }
-        TextureObject* yes = tex.get_texture("dan_select/confirm_box/yes");
-        TextureObject* no = tex.get_texture("dan_select/confirm_box/no");
+        TextureObject* yes = tex.get_texture("confirm_box/yes");
+        TextureObject* no = tex.get_texture("confirm_box/no");
         return yes && no && !yes->x.empty() && !no->x.empty() && yes->x[0] > no->x[0];
     }();
     const int order[3] = {CONFIRM_OPTION, yes_right ? CONFIRM_NO : CONFIRM_YES, yes_right ? CONFIRM_YES : CONFIRM_NO};
@@ -311,7 +313,8 @@ std::optional<Screens> DanSelectScreen::handle_input_selected() {
     const int prev_slot = slot;
     if (l_kat) {
         audio.play_sound("kat", VolumePreset::HITSOUND);
-        slot = std::max(slot - 1, 0);
+        // Z-DON: a confirm box without the option button could still be moved onto it, with nothing marked
+        slot = std::max(slot - 1, tex.has_texture("confirm_box/option") ? 0 : 1);
     }
     if (r_kat) {
         audio.play_sound("kat", VolumePreset::HITSOUND);
@@ -328,7 +331,11 @@ std::optional<Screens> DanSelectScreen::handle_input_selected() {
 
     if (confirm_index == CONFIRM_OPTION) {
         audio.play_sound("don", VolumePreset::HITSOUND);
-        modifier_selector.emplace(pn, &dan_player_data);
+        if (tex.has_animation(29)) { // Z-DON: a skin whose dan_select has no panel animations ended the game here
+            modifier_selector.emplace(pn, &dan_player_data);
+        } else {
+            spdlog::warn("dan_select: the skin has no option panel animations (28 to 32)");
+        }
         return std::nullopt;
     }
     if (confirm_index == CONFIRM_YES) {
@@ -344,7 +351,9 @@ std::optional<Screens> DanSelectScreen::handle_input_selected() {
 }
 
 std::optional<Screens> DanSelectScreen::update() {
-    Screen::update();
+    if (const auto failed_start = Screen::update()) {
+        return failed_start;
+    }
     double current_ms = get_current_ms();
     publish_scan_state(current_ms);
     if (!global_data.cli_dan.empty() && scan_ready) { // `--dan`: start the course as the confirm box would

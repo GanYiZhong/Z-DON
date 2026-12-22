@@ -64,7 +64,9 @@ void Result2PScreen::on_screen_start() {
 }
 
 std::optional<Screens> Result2PScreen::update() {
-    Screen::update();
+    if (const auto failed_start = Screen::update()) {
+        return failed_start;
+    }
     double current_time = get_current_ms();
     allnet_indicator.update(current_time);
     if (zdon_bgm_pending && current_time >= zdon_bgm_at_ms) {

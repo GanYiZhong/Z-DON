@@ -39,7 +39,9 @@ public:
     } wave_kind = WaveKind::UNKNOWN;
     std::unique_ptr<ScoreHistory> score_history;
     double box_opened_at = 0.0;
-    FadeAnimation* diff_fade_in;
+    // The song select's own animation, looked up when used (main thread): the boxes outlive the screen and the
+    // loader thread makes them, so a kept pointer dangled in a box that was still queued when the screen ended
+    static FadeAnimation* diff_fade_in();
     bool diff_fade_prestarted = false;
     void prestart_diff_fade(); // the board's fade runs from now, enter_box comes later
     bool is_ura = false;

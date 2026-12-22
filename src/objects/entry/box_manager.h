@@ -26,6 +26,7 @@ private:
     bool access_code_board = false; // the settings slot shows the Access Code board
 
     static constexpr int MAX_VISIBLE = 6;
+    int page_size = MAX_VISIBLE;
     int first_visible = 0;
     float scroll_x = 0;
     float box_pitch = 0;

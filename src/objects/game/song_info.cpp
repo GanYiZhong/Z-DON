@@ -214,7 +214,9 @@ void SongInfo::draw() {
 
     float title_x = text_x - title_w;
     if (const SkinInfo* c = tex.get_skin_config(SC::GAME_SONG_INFO_CENTER); c && c->width > 0 && title_w <= c->width) {
-        title_x = c->x + dx - title_w / 2.0f;
+        // centred on the plate, but never past the right edge (as upstream's song_info.lua): a title wider than
+        // the plate ran off the screen
+        title_x = std::min(title_x, c->x + dx - title_w / 2.0f);
     }
 
     auto draw_genre = [&](float y_offset) {

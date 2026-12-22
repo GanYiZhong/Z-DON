@@ -12,6 +12,7 @@
 #include "../libs/notify.h"
 #include "../libs/zdon_diff_memory.h"
 #include "../libs/zdon_online.h"
+#include "../libs/zdon_quit.h"
 #include "../objects/game/zdon_ai_board.h"
 #include "../objects/global/practice_timer.h"
 
@@ -165,6 +166,7 @@ void SongSelectScreen::select_song(SongBox* song) {
 }
 
 void SongSelectScreen::start_song_download(const fs::path& song) {
+    zdon_abandon(song_download); // Z-DON: an earlier song still coming in must not hold the game up
     song_download = std::async(std::launch::async, online_songs::fetch_song, song);
 }
 
@@ -855,6 +857,7 @@ Screens SongSelectScreen::on_screen_end(Screens next_screen) {
     diff_sort_selector.reset();
     if (search_box) {
         set_keyboard_visible(false);
+        search_box.reset(); // Z-DON: its animations go with this screen; it was updated on the next visit
     }
     stats_stop.request_stop();
 

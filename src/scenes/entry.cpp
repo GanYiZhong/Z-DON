@@ -885,7 +885,9 @@ static bool mode_voice_playing() {
 }
 
 std::optional<Screens> EntryScreen::update() {
-    Screen::update();
+    if (const auto failed_start = Screen::update()) {
+        return failed_start;
+    }
     double current_time = get_current_ms();
 
     if (login_pending() && pending_login_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
