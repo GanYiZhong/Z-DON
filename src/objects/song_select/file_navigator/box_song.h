@@ -38,6 +38,7 @@ public:
         STREAM
     } wave_kind = WaveKind::UNKNOWN;
     std::unique_ptr<ScoreHistory> score_history;
+    double score_history_since = -1.0; // when the box came into the list, until the panel is made
     double box_opened_at = 0.0;
     // The song select's own animation, looked up when used (main thread): the boxes outlive the screen and the
     // loader thread makes them, so a kept pointer dangled in a box that was still queued when the screen ended

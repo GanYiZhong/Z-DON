@@ -738,6 +738,7 @@ void Navigator::reset_library() {
     favorite_folder_path.reset();
     clear_folder_caches();
     FolderBox::invalidate_scan_cache();
+    zdon_search_rows.clear();
     song_files.clear();
     song_search_text.clear();
     song_levels.clear();
@@ -771,6 +772,7 @@ void Navigator::preload(std::vector<fs::path> songs_paths, std::optional<std::ve
 #ifndef __EMSCRIPTEN__
     wait_for_song_files(); // Z-DON: a preload that failed half-way left its thread behind
     song_files_ready = false;
+    zdon_search_rows.clear();
     song_files_thread = std::thread([this, songs_paths, listed = std::move(listed), stamps = std::move(stamps)] {
         std::vector<fs::path> files = listed ? *listed : get_song_files(songs_paths);
         std::mutex map_mutex;
@@ -1799,10 +1801,25 @@ void Navigator::toggle_favorite(SongBox* song) {
     push_song_list(entries, "favorites");
 }
 
+// `dir`/box.def, from the startup walk's listing when it has the folder: without a stat
+static bool has_own_box_def(const fs::path& dir) {
+#ifdef _WIN32
+    if (const auto index = library_index()) {
+        if (const LibraryIndex::Dir* listing = index->find(dir)) {
+            const auto def = std::ranges::find_if(listing->entries, [](const LibraryIndex::Entry& e) {
+                return _wcsicmp(e.name.c_str(), L"box.def") == 0;
+            });
+            return def != listing->entries.end() && (!def->is_reparse || fs::exists(dir / def->name));
+        }
+    }
+#endif
+    return fs::exists(dir / "box.def");
+}
+
 fs::path Navigator::find_box_def_folder(const fs::path& song_path) {
     fs::path current = song_path.parent_path();
     while (!current.empty() && current != current.parent_path()) {
-        if (fs::exists(current / "box.def")) {
+        if (has_own_box_def(current)) {
             return current;
         }
         current = current.parent_path();
@@ -4168,7 +4185,7 @@ Navigator navigator;
 // ---------------------------------------------------------------- Z-DON song search panel (scenes/song_select.cpp)
 
 // the top genre folder a song sits in (its box.def name), cached; -1 / "" when it has none
-std::pair<int, std::string> Navigator::zdon_genre_of(const fs::path& song_path) {
+const std::pair<int, std::string>& Navigator::zdon_genre_of(const fs::path& song_path) {
     const std::string key = song_path.string();
     if (auto it = zdon_genre_cache.find(key); it != zdon_genre_cache.end()) {
         return it->second;
@@ -4187,8 +4204,7 @@ std::pair<int, std::string> Navigator::zdon_genre_of(const fs::path& song_path) 
         }
         cur = folder;
     }
-    zdon_genre_cache.emplace(key, g);
-    return g;
+    return zdon_genre_cache.emplace(key, g).first->second;
 }
 
 // the genres of the library, in first-seen order
@@ -4197,13 +4213,35 @@ std::vector<std::string> Navigator::zdon_genres() {
     if (!song_files_ready) {
         return out;
     }
-    for (const auto& [key, song_path] : song_files) {
-        const std::string name = zdon_genre_of(song_path).second;
+    build_zdon_search_rows();
+    for (ZdonSearchRow& row : zdon_search_rows) {
+        row.genre = &zdon_genre_of(*row.path);
+        const std::string& name = row.genre->second;
         if (!name.empty() && !std::ranges::contains(out, name)) {
             out.push_back(name);
         }
     }
     return out;
+}
+
+void Navigator::build_zdon_search_rows() {
+    if (zdon_search_rows.size() == song_files.size()) {
+        return;
+    }
+    zdon_search_rows.clear();
+    zdon_search_rows.reserve(song_files.size());
+    for (const auto& [key, song_path] : song_files) {
+        const std::string p = song_path.string();
+        const auto text = song_search_text.find(p);
+        const auto levels = song_levels.find(p);
+        ZdonSearchRow row{.path = &song_path,
+                          .text = text != song_search_text.end() ? &text->second : nullptr,
+                          .levels = levels != song_levels.end() ? &levels->second : nullptr};
+        if (!row.text) {
+            row.own_text = search_fold(key.first);
+        }
+        zdon_search_rows.push_back(std::move(row));
+    }
 }
 
 std::vector<fs::path> Navigator::zdon_search(const std::string& query, const std::string& genre, int course, int level,
@@ -4214,40 +4252,42 @@ std::vector<fs::path> Navigator::zdon_search(const std::string& query, const std
         return hits;
     }
     const SearchQuery q = search_query(query);
-    std::vector<std::pair<int, fs::path>> ranked;
-    for (const auto& [key, song_path] : song_files) {
-        const std::string p = song_path.string();
+    build_zdon_search_rows();
+    std::vector<std::pair<int, const fs::path*>> ranked;
+    for (ZdonSearchRow& row : zdon_search_rows) {
         int rank = 0;
         if (!q.plain.empty()) {
-            auto st = song_search_text.find(p);
-            const std::string& text = (st != song_search_text.end()) ? st->second : search_fold(key.first);
-            rank = search_rank(text, q);
+            rank = search_rank(row.text ? *row.text : row.own_text, q);
             if (rank < 0) {
                 continue;
             }
         }
         if (course >= 0 || level > 0) {
-            auto lv = song_levels.find(p);
-            if (lv == song_levels.end()) {
+            if (!row.levels) {
                 continue;
             }
             bool ok = false;
             for (int c = 0; c < 5 && !ok; ++c) {
-                ok = (course < 0 || c == course) && lv->second[c] >= 0 && (level <= 0 || lv->second[c] == level);
+                ok = (course < 0 || c == course) && (*row.levels)[c] >= 0 && (level <= 0 || (*row.levels)[c] == level);
             }
             if (!ok) {
                 continue;
             }
         }
-        if (!genre.empty() && zdon_genre_of(song_path).second != genre) {
-            continue;
+        if (!genre.empty()) {
+            if (!row.genre) {
+                row.genre = &zdon_genre_of(*row.path);
+            }
+            if (row.genre->second != genre) {
+                continue;
+            }
         }
         total++;
-        ranked.emplace_back(rank, song_path);
+        ranked.emplace_back(rank, row.path);
     }
-    std::ranges::stable_sort(ranked, {}, &std::pair<int, fs::path>::first);
+    std::ranges::stable_sort(ranked, {}, &std::pair<int, const fs::path*>::first);
     for (size_t i = 0; i < ranked.size() && i < limit; ++i) {
-        hits.push_back(std::move(ranked[i].second));
+        hits.push_back(*ranked[i].second);
     }
     return hits;
 }

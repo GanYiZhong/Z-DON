@@ -67,6 +67,17 @@ void ScoreHistory::update(double current_ms) {
     }
     call(fn_update, "ScoreHistory:update", current_ms);
 }
+// Runs the panel's one-second page clock from `since` to `now`, as if it had been updated all along. Whole minutes
+// are left out: 60 steps bring any 1 to 5 pages back to where they were.
+void ScoreHistory::catch_up(double since, double now) {
+    const auto steps = static_cast<long long>((now - since) / 1000.0);
+    double t = since + (static_cast<double>(steps - (steps % 60)) * 1000.0);
+    for (long long i = 0; i < steps % 60; i++) {
+        t += 1000.0;
+        call(fn_update, "ScoreHistory:update", t);
+    }
+}
+
 void ScoreHistory::draw(double open_ms) {
     panel_shown = open_ms >= 3000; // same delay as score_history.lua
     call(fn_draw, "ScoreHistory:draw", open_ms);

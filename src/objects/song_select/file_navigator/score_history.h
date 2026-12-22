@@ -15,6 +15,7 @@ public:
                  double current_ms);
 
     void update(double current_ms);
+    void catch_up(double since, double now);
     void draw(double open_ms);
 
 private:

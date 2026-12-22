@@ -1,5 +1,6 @@
 #include "box_song.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <thread>
@@ -103,6 +104,7 @@ void SongBox::refresh_scores() {
         scores_p2[i] = navigator.is_2p ? scores_manager.get_score(hashes[i], i, p2_id) : std::nullopt;
     }
     score_history.reset();
+    score_history_since = -1.0;
 }
 
 std::string SongBox::hash_for(int difficulty) {
@@ -143,6 +145,7 @@ void SongBox::reset() {
     music_playing = false;
     stop_preview_load();
     score_history.reset();
+    score_history_since = -1.0;
     box_opened_at = 0.0;
 }
 
@@ -187,6 +190,7 @@ void SongBox::unload_text() {
         preimage.reset();
     }
     score_history.reset();
+    score_history_since = -1.0;
 }
 
 void SongBox::update(double current_time) {
@@ -205,8 +209,7 @@ void SongBox::update(double current_time) {
         }
         popular_rank = best;
     }
-    // Z-DON (merge 0ed42ec): no upstream early return for closed boxes; the score_history load below also runs
-    // for closed boxes here
+    // Z-DON (merge 0ed42ec): no upstream early return for closed boxes
     if (FadeAnimation* fade = diff_fade_in(); !fade->settled(current_time)) { // one shared by every song box
         fade->update(current_time);
     }
@@ -272,11 +275,23 @@ void SongBox::update(double current_time) {
         }
     }
 
+    // The panel is only drawn over an opened box, so it is made when the wheel first rests on the song: made for every
+    // song of the folder, it cost a Lua object and a title text each when the folder came in, and a Lua call each per
+    // frame. Its clock still runs from the folder's arrival (the pages of a song with several scores).
     if (!score_history) {
-        for (Difficulty d : get_diffs()) {
-            hash_for(static_cast<int>(d));
+        if (score_history_since < 0.0) {
+            score_history_since = current_time;
         }
-        score_history = std::make_unique<ScoreHistory>(scores, hashes, current_time);
+        if (yellow_box_opened) {
+            for (Difficulty d : get_diffs()) {
+                hash_for(static_cast<int>(d));
+            }
+            score_history = std::make_unique<ScoreHistory>(scores, hashes, score_history_since);
+            if (std::ranges::any_of(scores, [](const auto& s) { return s.has_value(); })) {
+                score_history->catch_up(score_history_since, current_time);
+            }
+            score_history_since = -1.0;
+        }
     }
 
     if (score_history) {
