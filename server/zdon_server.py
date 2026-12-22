@@ -478,6 +478,7 @@ class Api:
     MAX_SETTINGS = 64
     SONG_LIST_KINDS = ("favorites", "recent")
     MAX_LIST = 500
+    MAX_SONG_HASH = 5 * 64   # a list names a song by the hashes of all its courses, joined
 
     def update_settings(self, p):
         u = self._user(p)
@@ -506,7 +507,7 @@ class Api:
             hashes = json.loads(p.get("hashes") or "[]")
         except ValueError:
             return 400, {"detail": "bad hashes"}
-        if not isinstance(hashes, list) or not all(isinstance(h, str) and 0 < len(h) <= 64 for h in hashes):
+        if not isinstance(hashes, list) or not all(isinstance(h, str) and 0 < len(h) <= self.MAX_SONG_HASH for h in hashes):
             return 400, {"detail": "bad hashes"}
         self.s.run("INSERT OR REPLACE INTO song_lists VALUES (?,?,?)",
                    (u["access_code"], kind, json.dumps(hashes[:self.MAX_LIST])))

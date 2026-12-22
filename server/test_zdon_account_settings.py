@@ -54,7 +54,7 @@ class AccountSettingsTest(unittest.TestCase):
         self.assertEqual(self.api.update_settings({"access_code": CODE, "key": "k0", "value": "2"})[0], 200)
 
     def test_song_lists(self):
-        fav = ["a" * 32, "b" * 32]
+        fav = ["a" * 32, "b" * 160, "c" * 320]   # one to five courses, their hashes joined
         self.assertEqual(self.api.update_song_list({"access_code": CODE, "kind": "favorites",
                                                     "hashes": json.dumps(fav)})[0], 200)
         self.assertEqual(self.api.update_song_list({"access_code": CODE, "kind": "recent", "hashes": "[]"})[0], 200)
@@ -63,6 +63,8 @@ class AccountSettingsTest(unittest.TestCase):
         self.assertEqual(self.api.update_song_list({"access_code": CODE, "kind": "other", "hashes": "[]"})[0], 400)
         self.assertEqual(self.api.update_song_list({"access_code": CODE, "kind": "recent", "hashes": "{"})[0], 400)
         self.assertEqual(self.api.update_song_list({"access_code": CODE, "kind": "recent", "hashes": "[1]"})[0], 400)
+        self.assertEqual(self.api.update_song_list({"access_code": CODE, "kind": "recent",
+                                                    "hashes": json.dumps(["a" * 321])})[0], 400)
 
     def test_user_without_any(self):
         out = self.api.user({"access_code": CODE})[1]
