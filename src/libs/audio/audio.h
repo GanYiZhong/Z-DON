@@ -385,6 +385,7 @@ private:
     }
     bool is_ready;
     std::atomic<float> master_volume;
+    float limiter_gain = 1.0f; // the mixer's own
 
     SDL_AudioStream* sdl_stream = nullptr;
     PlatformAudioDevice* platform_audio = nullptr; // platform's own output, if it has one
@@ -520,8 +521,8 @@ private:
     void reclaim(bool force = false);
 
     std::string path_to_string(const fs::path& path) const;
-    float loaded_sound_gain(const fs::path& file_path, const std::string& name);
-    float loaded_song_gain(const fs::path& file_path);
+    float loaded_sound_gain(const fs::path& file_path, const std::string& name, unsigned int channels);
+    float loaded_song_gain(const fs::path& file_path, unsigned int channels);
 
 #if defined(YATAIDON_HAS_RTAUDIO)
     bool init_rtaudio_device(RtAudio::Api api, const char* label);

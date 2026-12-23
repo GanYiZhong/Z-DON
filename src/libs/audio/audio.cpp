@@ -535,12 +535,14 @@ AudioEngine::~AudioEngine() {
     }
 }
 
-// Splits one source frame into left/right: mono by pan, stereo attenuated on the far side.
+// Splits one source frame into left/right: mono at constant power by pan (the arcade's: 0.707 a side in the middle),
+// stereo attenuated on the far side.
 template<class T>
-static inline void pan_frame(const T* src, unsigned int channels, float pan, float& left, float& right) {
+static inline void pan_frame(const T* src, unsigned int channels, float pan, float mono_l, float mono_r, float& left,
+                             float& right) {
     if (channels == 1) {
-        left = static_cast<float>(src[0]) * (1.0f - pan);
-        right = static_cast<float>(src[0]) * pan;
+        left = static_cast<float>(src[0]) * mono_l;
+        right = static_cast<float>(src[0]) * mono_r;
     } else {
         left = static_cast<float>(src[0]);
         right = static_cast<float>(src[1]);
@@ -549,6 +551,24 @@ static inline void pan_frame(const T* src, unsigned int channels, float pan, flo
         } else if (pan > 0.5f) {
             left *= ((1.0f - pan) * 2.0f);
         }
+    }
+}
+
+// The source between two frames (Catmull-Rom), for a pitch other than 1; the ends hold their last frame.
+template<class T>
+static inline void frame_at(const T* data, unsigned int channels, unsigned int end, double pos, float* f) {
+    const auto i = static_cast<long>(pos);
+    const auto t = static_cast<float>(pos - static_cast<double>(i));
+    const long last = static_cast<long>(end) - 1;
+    const T* a = data + static_cast<size_t>(std::max(i - 1, 0L)) * channels;
+    const T* b = data + static_cast<size_t>(i) * channels;
+    const T* c = data + static_cast<size_t>(std::min(i + 1, last)) * channels;
+    const T* d = data + static_cast<size_t>(std::min(i + 2, last)) * channels;
+    for (unsigned int k = 0; k < std::min(channels, 2u); k++) {
+        const auto s0 = static_cast<float>(a[k]), s1 = static_cast<float>(b[k]), s2 = static_cast<float>(c[k]),
+                   s3 = static_cast<float>(d[k]);
+        f[k] =
+            s1 + 0.5f * t * (s2 - s0 + t * (2.0f * s0 - 5.0f * s1 + 4.0f * s2 - s3 + t * (3.0f * (s1 - s2) + s3 - s0)));
     }
 }
 
@@ -576,9 +596,20 @@ void AudioEngine::mix(float* out, unsigned int framesPerBuffer, AudioEngine* eng
 
     audio_dev::capture(out, framesPerBuffer);
     const float master_vol = engine->master_volume.load(std::memory_order_relaxed);
-    for (unsigned long i = 0; i < buffer_size; i++) {
-        out[i] = std::clamp(out[i] * master_vol, -1.0f, 1.0f);
+    // overlapping sounds past full scale are turned down together, back up over ~80 ms, instead of clipping
+    const float release = 1.0f - std::exp(-1.0f / (0.08f * static_cast<float>(engine->target_sample_rate)));
+    float gain = engine->limiter_gain;
+    for (unsigned long i = 0; i < buffer_size; i += 2) {
+        const float left = out[i] * master_vol, right = out[i + 1] * master_vol;
+        const float peak = std::max(std::abs(left), std::abs(right));
+        gain += (1.0f - gain) * release;
+        if (peak * gain > 1.0f) {
+            gain = 1.0f / peak;
+        }
+        out[i] = std::clamp(left * gain, -1.0f, 1.0f);
+        out[i + 1] = std::clamp(right * gain, -1.0f, 1.0f);
     }
+    engine->limiter_gain = gain > 0.99999f ? 1.0f : gain;
     if (stats) {
         audio_dev::record_callback(audio_dev::now_ns() - t_start, 0);
     }
@@ -637,6 +668,7 @@ void AudioEngine::mix_sounds(float* out, unsigned int framesPerBuffer) {
         const float volume = level * (pcm->pcm16 ? pcm->pcm16_scale : 1.0f);
 
         const float pan = snd.pan.load(std::memory_order_relaxed);
+        const float mono_l = std::sqrt(std::max(0.0f, 1.0f - pan)), mono_r = std::sqrt(std::max(0.0f, pan));
         const int route = snd.route.load(std::memory_order_relaxed); // two-player: one player's channel
         unsigned int frame = snd.current_frame.load(std::memory_order_relaxed);
 
@@ -693,7 +725,7 @@ void AudioEngine::mix_sounds(float* out, unsigned int framesPerBuffer) {
                     float* o = out + output_index * 2;
                     for (unsigned long i = 0; i < n; i++) {
                         float left, right;
-                        pan_frame(f + i * channels, channels, pan, left, right);
+                        pan_frame(f + i * channels, channels, pan, mono_l, mono_r, left, right);
                         o[i * 2] += left * volume;
                         o[i * 2 + 1] += right * volume;
                     }
@@ -705,16 +737,22 @@ void AudioEngine::mix_sounds(float* out, unsigned int framesPerBuffer) {
 
                 unsigned long dst_index = output_index * 2;
                 float left, right;
+                float between[2];
+                if (pitch != 1.0f) {
+                    frame_at(data_ptr, channels, seg_end, frame_f - base, between);
+                } else {
+                    for (unsigned int k = 0; k < std::min(channels, 2u); k++) {
+                        between[k] = static_cast<float>(data_ptr[src_frame * channels + k]);
+                    }
+                }
                 if (route >= 0) {
                     // Preserve both source channels when folding a stereo effect
                     // into its player's channel; do not drop half of the recording.
-                    const auto* f = data_ptr + src_frame * channels;
-                    const float mono = channels == 1 ? static_cast<float>(f[0])
-                                                     : 0.5f * (static_cast<float>(f[0]) + static_cast<float>(f[1]));
+                    const float mono = channels == 1 ? between[0] : 0.5f * (between[0] + between[1]);
                     left = route == 0 ? mono : 0.0f;
                     right = route == 1 ? mono : 0.0f;
                 } else {
-                    pan_frame(data_ptr + src_frame * channels, channels, pan, left, right);
+                    pan_frame(between, channels, pan, mono_l, mono_r, left, right);
                 }
 
                 out[dst_index] += left * volume;
@@ -794,6 +832,7 @@ void AudioEngine::mix_streams(float* out, unsigned int framesPerBuffer) {
             const float volume =
                 base_volume(mus.category.load(std::memory_order_relaxed), mus.volume) * mus.normalization_gain;
             const float pan = mus.pan.load(std::memory_order_relaxed);
+            const float mono_l = std::sqrt(std::max(0.0f, 1.0f - pan)), mono_r = std::sqrt(std::max(0.0f, pan));
             const unsigned long long total =
                 static_cast<unsigned long long>(std::max<sf_count_t>(mus.pcm_total_frames, 0));
             unsigned long long pos = mus.current_frame.load(std::memory_order_relaxed);
@@ -812,7 +851,7 @@ void AudioEngine::mix_streams(float* out, unsigned int framesPerBuffer) {
                     static_cast<unsigned long>(std::min<unsigned long long>(frames_to_process, total - pos));
                 for (unsigned long i = 0; i < n; i++) {
                     float left, right;
-                    pan_frame(mus.pcm_data + (pos + i) * channels, channels, pan, left, right);
+                    pan_frame(mus.pcm_data + (pos + i) * channels, channels, pan, mono_l, mono_r, left, right);
                     out[(output_index + i) * 2] += left * volume;
                     out[(output_index + i) * 2 + 1] += right * volume;
                 }
@@ -835,6 +874,7 @@ void AudioEngine::mix_streams(float* out, unsigned int framesPerBuffer) {
         const float volume =
             base_volume(mus.category.load(std::memory_order_relaxed), mus.volume) * mus.normalization_gain;
         const float pan = mus.pan.load(std::memory_order_relaxed);
+        const float mono_l = std::sqrt(std::max(0.0f, 1.0f - pan)), mono_r = std::sqrt(std::max(0.0f, pan));
         const unsigned long long rp = mus.read_pos.load(std::memory_order_relaxed);
         const unsigned long long avail = mus.write_pos.load(std::memory_order_acquire) - rp;
         const unsigned long n = static_cast<unsigned long>(std::min<unsigned long long>(framesPerBuffer, avail));
@@ -847,7 +887,7 @@ void AudioEngine::mix_streams(float* out, unsigned int framesPerBuffer) {
             float* o = out + static_cast<size_t>(done) * 2;
             for (unsigned long i = 0; i < run; i++) {
                 float left, right;
-                pan_frame(src + i * channels, channels, pan, left, right);
+                pan_frame(src + i * channels, channels, pan, mono_l, mono_r, left, right);
                 o[i * 2] += left * volume;
                 o[i * 2 + 1] += right * volume;
             }
@@ -1768,7 +1808,7 @@ std::string AudioEngine::install_progressive(const std::shared_ptr<ProgressiveHe
     snd.sample_rate = h->rate;
     snd.channels = dec->channels;
     snd.decode_job = job;
-    snd.normalization_gain = loaded_sound_gain(file_path, name);
+    snd.normalization_gain = loaded_sound_gain(file_path, name, snd.channels);
 
     auto finish = [](Decoder& d) {
         sf_close(d.file);
@@ -1850,15 +1890,19 @@ static bool is_song_sound(const std::string& name) {
     return name == "song" || name.starts_with("song_dan_");
 }
 
-float AudioEngine::loaded_sound_gain(const fs::path& file_path, const std::string& name) {
+float AudioEngine::loaded_sound_gain(const fs::path& file_path, const std::string& name, unsigned int channels) {
     if (!is_song_sound(name)) {
-        return song_loudness::skin_gain();
+        // the drum's cues are -3.5 dB (don) and -4.5 dB (kat) on the arcade; skin_gain is -3 dB
+        const float cue = name.starts_with("hitsound_don") ? 0.944f : name.starts_with("hitsound_kat") ? 0.841f : 1.0f;
+        return song_loudness::skin_gain() * cue;
     }
-    return loaded_song_gain(file_path);
+    return loaded_song_gain(file_path, channels);
 }
 
-float AudioEngine::loaded_song_gain(const fs::path& file_path) {
-    return loudness_scanner ? loudness_scanner->gain_for(file_path) : song_loudness::fallback_gain();
+float AudioEngine::loaded_song_gain(const fs::path& file_path, unsigned int channels) {
+    // measured with a mono file at half on each side; the mixer plays it at 0.707
+    const float mono = channels == 1 ? 0.70710678f : 1.0f;
+    return mono * (loudness_scanner ? loudness_scanner->gain_for(file_path) : song_loudness::fallback_gain());
 }
 
 bool AudioEngine::read_short_sound(SNDFILE* file, const SF_INFO& info, const fs::path& file_path, double target_rate,
@@ -2023,7 +2067,7 @@ std::string AudioEngine::load_sound(const fs::path& file_path, const std::string
                     }
                 }
             }
-            pre.normalization_gain = loaded_sound_gain(file_path, name);
+            pre.normalization_gain = loaded_sound_gain(file_path, name, pre.channels);
             store_sound(name, pre);
             return name;
         }
@@ -2046,7 +2090,7 @@ std::string AudioEngine::load_sound(const fs::path& file_path, const std::string
             snd.frame_count = frames;
             snd.sample_rate = rate;
             snd.channels = decoded.channels;
-            snd.normalization_gain = loaded_sound_gain(file_path, name);
+            snd.normalization_gain = loaded_sound_gain(file_path, name, snd.channels);
             install_sound(snd);
             spdlog::info("Loaded sound (G.719): {} ({} frames, {} Hz, {} ch)", name, frames, rate, snd.channels);
             return name;
@@ -2095,7 +2139,7 @@ std::string AudioEngine::load_sound(const fs::path& file_path, const std::string
                 snd.frame_count = sd.output_frames_gen;
                 snd.sample_rate = static_cast<unsigned int>(target_sample_rate);
             }
-            snd.normalization_gain = loaded_sound_gain(file_path, name);
+            snd.normalization_gain = loaded_sound_gain(file_path, name, snd.channels);
             install_sound(snd);
             spdlog::debug("Loaded sound (ffmpeg): {} ({} frames, {} Hz, {} ch)", name, snd.frame_count, snd.sample_rate,
                           snd.channels);
@@ -2123,7 +2167,7 @@ std::string AudioEngine::load_sound(const fs::path& file_path, const std::string
             return "";
         }
 
-        snd.normalization_gain = loaded_sound_gain(file_path, name);
+        snd.normalization_gain = loaded_sound_gain(file_path, name, snd.channels);
 
         store_sound(name, snd);
 
@@ -3357,7 +3401,7 @@ std::string AudioEngine::load_music_stream_prepared(PreparedPCM&& pcm, const std
     mus->file_info.channels = pcm.channels;
     mus->file_info.samplerate = static_cast<int>(pcm.rate);
     mus->file_path = pcm.source_path;
-    mus->normalization_gain = name == "preview" ? loaded_song_gain(pcm.source_path) : 1.0f;
+    mus->normalization_gain = name == "preview" ? loaded_song_gain(pcm.source_path, pcm.channels) : 1.0f;
     mus->pcm_data = pcm.data.release();
     mus->pcm_total_frames = pcm.frames;
     install_music(name, mus);
@@ -3421,7 +3465,9 @@ std::string AudioEngine::load_music_stream(const fs::path& file_path, const std:
             mus->file_info.channels = static_cast<int>(ff_ch);
             mus->file_info.samplerate = static_cast<int>(ff_rate);
             mus->file_path = file_path.string();
-            mus->normalization_gain = name == "preview" ? loaded_song_gain(file_path) : 1.0f;
+            mus->normalization_gain =
+                name == "preview" ? loaded_song_gain(file_path, static_cast<unsigned int>(mus->file_info.channels))
+                                  : 1.0f;
             mus->pcm_data = ff_data;
             mus->pcm_total_frames = ff_frames;
             install_music(name, mus);
@@ -3438,7 +3484,8 @@ std::string AudioEngine::load_music_stream(const fs::path& file_path, const std:
         mus->file_handle = file;
         mus->file_info = file_info;
         mus->file_path = file_path.string();
-        mus->normalization_gain = name == "preview" ? loaded_song_gain(file_path) : 1.0f;
+        mus->normalization_gain =
+            name == "preview" ? loaded_song_gain(file_path, static_cast<unsigned int>(mus->file_info.channels)) : 1.0f;
 
         mus->buffer_size = 4096; // source frames per decoder read
         mus->stream_buffer = new float[mus->buffer_size * file_info.channels];

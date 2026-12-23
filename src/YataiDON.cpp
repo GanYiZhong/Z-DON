@@ -947,6 +947,8 @@ static void run_frame() {
     // x density from here on, and the camera below maps onto it
     density::begin_frame(global_data.camera.border_color);
     L.camera = compute_camera2d(tex.screen_width, tex.screen_height);
+    const auto& view = global_data.camera;
+    tex.draw_zoom = view.h_scale == 1.0f && view.v_scale == 1.0f && L.camera.rotation == 0.0f ? L.camera.zoom : 0.0f;
     if (!global_data.skinless) {
         if (!L.toast && script_manager.has_lua_script("toast")) {
             L.toast = std::make_unique<Toast>();

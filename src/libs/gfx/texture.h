@@ -303,6 +303,7 @@ public:
     // Z-DON: skin_config screen.font_base (e.g. "font.ttf"): the skin's language fonts (font_cn.ttf ...)
     // hold only the glyphs that differ from this base font, which supplies every other glyph
     std::string font_base;
+    float draw_zoom = 0.0f; // target pixels per unit of the frame's camera; 0: not one that maps pixel for pixel
     float draw_offset_x = 0.0f;
     float draw_offset_y = 0.0f;
 

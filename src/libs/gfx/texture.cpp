@@ -3050,20 +3050,43 @@ void TextureWrapper::draw_texture(TextureObject* tex_obj, const DrawTextureParam
     }
 
     Vec2 origin = params.origin;
+    // Z-DON: a frame of an atlas is drawn half a pixel in from its edges, so that filtering never takes in the frame
+    // next to it. Stretched back to its full size that blurs art shown pixel for pixel; there the edge of the
+    // destination moves in by as much instead, and every pixel lands on its own texel.
+    constexpr float EDGE = 0.49f;
+    const auto pixel_exact = [&](float side, float cells) {
+        return draw_zoom > 0.0f && params.rotation == 0.0f && std::abs(side * draw_zoom - cells) < 0.01f;
+    };
+    if (!trim && !params.src.has_value() && tex_obj->crop_data.has_value()) {
+        const Rect& c = tex_obj->crop_data->at(params.frame);
+        const auto axis = [&](float c0, float cn, float& s0, float& sn, float& d0, float& dn) {
+            if (!pixel_exact(dn, cn)) {
+                return;
+            }
+            s0 = c0 + EDGE;
+            sn = std::copysign(cn - 2.0f * EDGE, sn);
+            d0 -= EDGE / draw_zoom;
+            dn -= 2.0f * EDGE / draw_zoom;
+        };
+        axis(c.x, c.width, source_rect.x, source_rect.width, origin.x, dest_rect.width);
+        axis(c.y, c.height, source_rect.y, source_rect.height, origin.y, dest_rect.height);
+    }
     if (trim) {
         // The crop drew source pixel u = c0 + 0.5 + (c - 1) * t / D at t along a destination side D (mirrored:
         // from the far end). Draw the part of the destination whose u falls in the kept rect, with the packed
         // texture's pixels there, rotated about the same point.
         const Rect& c = tex_obj->crop_data->at(params.frame);
-        const auto axis = [](float c0, float cn, float k0, float kn, float p0, float dn, bool mirrored, float& t_lo,
-                             float& t_hi, float& s0, float& sn) {
-            const float per = (cn - 1.0f) / dn; // source pixels per destination unit
-            const float first = c0 + 0.5f, last = c0 + cn - 0.5f;
+        const auto axis = [&](float c0, float cn, float k0, float kn, float p0, float dn, bool mirrored, float& t_lo,
+                              float& t_hi, float& s0, float& sn) {
+            const bool exact = pixel_exact(dn, cn);
+            const float in = exact ? 0.0f : 0.5f, edge = exact ? EDGE / draw_zoom : 0.0f;
+            const float per = (cn - 2.0f * in) / dn; // source pixels per destination unit
+            const float first = c0 + in, last = c0 + cn - in;
             const float a = c0 + k0, b = a + kn; // the kept rect
             const auto t_of = [&](float u) { return mirrored ? (last - u) / per : (u - first) / per; };
             const auto u_of = [&](float t) { return mirrored ? last - t * per : first + t * per; };
-            t_lo = std::max(0.0f, mirrored ? t_of(b) : t_of(a));
-            t_hi = std::min(dn, mirrored ? t_of(a) : t_of(b));
+            t_lo = std::max(edge, mirrored ? t_of(b) : t_of(a));
+            t_hi = std::min(dn - edge, mirrored ? t_of(a) : t_of(b));
             const float u_lo = u_of(t_lo), u_hi = u_of(t_hi);
             s0 = p0 + (std::min(u_lo, u_hi) - a);
             sn = (mirrored ? -1.0f : 1.0f) * std::abs(u_hi - u_lo);

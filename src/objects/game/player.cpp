@@ -2588,10 +2588,9 @@ void Player::draw_drumroll(double current_ms, float y, const Note& head, int cur
         } else {
             tex.draw_texture(t_drumroll_tail, {.color = color, .x = end_position, .y = y_pos});
         }
-        tex.draw_texture(note_tex_ids[static_cast<int>(head.type)], {.color = color,
-                                                                     .frame = current_eighth % 2,
-                                                                     .x = start_position - t_notes_9->width / 2.0f,
-                                                                     .y = y_pos + judge_y});
+        tex.draw_texture(
+            note_tex_ids[static_cast<int>(head.type)],
+            {.color = color, .frame = current_eighth % 2, .x = start_position - t_notes_9->width / 2.0f, .y = y_pos});
     }
 }
 
