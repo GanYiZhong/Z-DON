@@ -64,11 +64,6 @@ static bool sdl_joysticks_init_done = false;
 static void refresh_sdl_joysticks() {
     bool& init_done = sdl_joysticks_init_done;
     if (!init_done) {
-#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__SWITCH__))
-        // Z-DON: only this thread reads the pads (poll_keyboard_once). By default the main thread's event pump reads
-        // them too, once a frame, and the two waited for each other's lock: a frame held up by a pad being looked for
-        SDL_SetHint(SDL_HINT_AUTO_UPDATE_JOYSTICKS, "0");
-#endif
         if (!SDL_InitSubSystem(SDL_INIT_JOYSTICK)) {
             spdlog::error("Failed to init SDL joystick subsystem: {}", SDL_GetError());
             return; // retry on the next call instead of latching a failed init
@@ -954,6 +949,43 @@ std::optional<double> early_hit_take(int owner_index, int pad) {
     return press_ms;
 }
 
+// Z-DON: the presses found by one poll, from the keyboard's or the pads' thread
+static void publish_presses(std::vector<int>& pressed) {
+    if (pressed.empty()) {
+        return;
+    }
+    // SDL's startup-added event can expose an already-open controller more
+    // than once. One physical edge must not register twice.
+    std::ranges::sort(pressed);
+    pressed.erase(std::ranges::unique(pressed).begin(), pressed.end());
+
+    // Remember the newest controller press separately from pressed_keys so
+    // the keybind screen can read it: the pressed_keys entry is consumed by
+    // whatever navigates the menu before the option box ever sees it.
+    for (int vkey : pressed) {
+        if (vkey >= GAMEPAD_VKEY_BASE && vkey < AXIS_VKEY_BASE) {
+            last_gamepad_vkey.store(vkey, std::memory_order_relaxed);
+            break;
+        }
+    }
+    last_input_ms.store(get_current_ms(), std::memory_order_relaxed);
+
+    key_lock_filter(pressed);
+    early_hit_on_presses(pressed);
+
+    if (!pressed.empty()) {
+        std::scoped_lock lock(input_mutex);
+        for (int key : pressed) {
+            pressed_keys.emplace(key, 1.0f);
+        }
+    }
+}
+
+static void poll_pads_once();
+
+// Z-DON: on Windows and Linux the pads have a thread of their own (pad_polling_thread)
+static std::atomic<bool> pads_on_own_thread{false};
+
 void poll_keyboard_once() {
     // A modal on-screen keyboard (a console dialog) owns the keys while it is up.
     if (screen_keyboard_started.load(std::memory_order_relaxed)) {
@@ -988,6 +1020,21 @@ void poll_keyboard_once() {
         }
         previous_key_states[key] = current_state;
     }
+    publish_presses(local_pressed);
+
+    if (!pads_on_own_thread.load(std::memory_order_relaxed)) {
+        poll_pads_once();
+    }
+}
+
+static void poll_pads_once() {
+    // YATAIDON_TEST_PADS=1: a test run reads the pads all the same, to try this thread
+    static const bool test_run = zdon_test_mode() && std::getenv("YATAIDON_TEST_PADS") == nullptr;
+    if (is_input_locked() || test_run) {
+        return;
+    }
+    thread_local std::vector<int> local_pressed;
+    local_pressed.clear();
 
     refresh_sdl_joysticks();
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__SWITCH__))
@@ -1084,34 +1131,7 @@ void poll_keyboard_once() {
         }
     }
 
-    // SDL's startup-added event can expose an already-open controller more
-    // than once. One physical edge must not register twice.
-    std::ranges::sort(local_pressed);
-    local_pressed.erase(std::ranges::unique(local_pressed).begin(), local_pressed.end());
-
-    // Remember the newest controller press separately from pressed_keys so
-    // the keybind screen can read it: the pressed_keys entry is consumed by
-    // whatever navigates the menu before the option box ever sees it.
-    for (int vkey : local_pressed) {
-        if (vkey >= GAMEPAD_VKEY_BASE && vkey < AXIS_VKEY_BASE) {
-            last_gamepad_vkey.store(vkey, std::memory_order_relaxed);
-            break;
-        }
-    }
-
-    if (!local_pressed.empty()) {
-        last_input_ms.store(get_current_ms(), std::memory_order_relaxed);
-    }
-
-    key_lock_filter(local_pressed);
-    early_hit_on_presses(local_pressed);
-
-    if (!local_pressed.empty()) {
-        std::scoped_lock lock(input_mutex);
-        for (int key : local_pressed) {
-            pressed_keys.emplace(key, 1.0f);
-        }
-    }
+    publish_presses(local_pressed);
 }
 
 double get_last_input_ms() {
@@ -1531,8 +1551,36 @@ double input_poll_rate_hz() {
     return input_poll_hz.load(std::memory_order_relaxed);
 }
 
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__SWITCH__))
+// Z-DON: Windows says "a device changed" now and then while playing, and SDL then looks for pads for 70-230 ms. On the
+// main thread that held a frame, on the keyboard's it would hold the key presses: the pads get a thread of their own.
+static void pad_polling_thread() {
+    PROFILE_THREAD_NAME("pads");
+    zdon_os::raise_thread_priority(true);
+    while (input_thread_running) {
+        poll_pads_once();
+        if (!zdon_os::precise_sleep_us(500)) {
+            std::this_thread::sleep_for(std::chrono::microseconds(500));
+        }
+    }
+}
+#endif
+
 void input_polling_thread() {
     PROFILE_THREAD_NAME("input");
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__SWITCH__))
+    // the main thread's event pump reads the pads too, by default
+    SDL_SetHint(SDL_HINT_AUTO_UPDATE_JOYSTICKS, "0");
+    pads_on_own_thread = true;
+    std::thread pads(pad_polling_thread);
+    struct Join {
+        std::thread& thread;
+        ~Join() {
+            thread.join();
+            pads_on_own_thread = false;
+        }
+    } const join_pads{pads};
+#endif
     zdon_os::raise_thread_priority(true); // Z-DON: press times stay exact while other programs load the CPU
     // Z-DON: std::this_thread::sleep_for(500 us) overshoots to the 15.6 ms scheduler tick on
     // Windows, so keys were sampled ~64 times a second; a high-resolution waitable timer keeps

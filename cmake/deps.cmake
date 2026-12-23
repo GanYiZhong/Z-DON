@@ -132,6 +132,10 @@ if(YATAIDON_GFX_BACKEND STREQUAL "raylib")
   execute_process(COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/raylib-texture-flush.patch
                           -DPATCH_MARKER=rlFlushTextureUses -DPATCH_MARKER_FILE=src/rlgl.h
                           -DSOURCE_DIR=${raylib_SOURCE_DIR} -DPATCH_REQUIRED=1 -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake COMMAND_ERROR_IS_FATAL ANY)
+  # Z-DON: the per-frame event poll does not wait for the joystick lock.
+  execute_process(COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/raylib-sdl-pad-lock.patch
+                          "-DPATCH_MARKER=not SDL_NumJoysticks()" -DPATCH_MARKER_FILE=src/platforms/rcore_desktop_sdl.c
+                          -DSOURCE_DIR=${raylib_SOURCE_DIR} -DPATCH_REQUIRED=1 -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake COMMAND_ERROR_IS_FATAL ANY)
   # three vertex buffers used in turn: a flush no longer rewrites the buffer the GPU may still be reading
   target_compile_definitions(raylib PRIVATE RL_DEFAULT_BATCH_BUFFERS=3)
   if(IOS)

@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <spdlog/spdlog.h>
@@ -14,7 +15,12 @@
 namespace zdon_crash {
     namespace {
         constexpr int kMaxFrames = 64;
-        constexpr DWORD kFrozenMs = 8000;
+        // Dev hook: ZDON_FREEZE_MS=<ms> reports shorter stops too, to find what holds a single frame
+        DWORD frozen_ms() {
+            const char* v = std::getenv("ZDON_FREEZE_MS");
+            const int ms = v ? std::atoi(v) : 0;
+            return ms > 0 ? static_cast<DWORD>(ms) : 8000;
+        }
 
         std::atomic<uint64_t> beats{0};
         std::atomic<const char*> doing{"starting"};
@@ -81,8 +87,10 @@ namespace zdon_crash {
         void watch() {
             uint64_t seen = beats.load();
             DWORD still = 0;
+            const DWORD limit = frozen_ms();
+            const DWORD step = limit < 8000 ? 10 : 1000;
             bool reported = false;
-            while (WaitForSingleObject(stop_event, 1000) == WAIT_TIMEOUT) {
+            while (WaitForSingleObject(stop_event, step) == WAIT_TIMEOUT) {
                 if (const uint64_t now = beats.load(); now != seen) {
                     if (reported) {
                         write("Freeze over: the main thread runs again\n");
@@ -92,8 +100,8 @@ namespace zdon_crash {
                     reported = false;
                     continue;
                 }
-                still += 1000;
-                if (still < kFrozenMs || reported) {
+                still += step;
+                if (still < limit || reported) {
                     continue;
                 }
                 reported = true;
@@ -110,8 +118,8 @@ namespace zdon_crash {
                 }
                 flush_log();
                 char line[160];
-                std::snprintf(line, sizeof(line), "Freeze: the main thread has not finished a frame for %lu s (%s)\n",
-                              static_cast<unsigned long>(still / 1000), doing.load());
+                std::snprintf(line, sizeof(line), "Freeze: the main thread has not finished a frame for %lu ms (%s)\n",
+                              static_cast<unsigned long>(still), doing.load());
                 write(line);
                 write_frames(frames, n);
             }

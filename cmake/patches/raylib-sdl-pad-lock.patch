@@ -1,0 +1,13 @@
+diff --git a/src/platforms/rcore_desktop_sdl.c b/src/platforms/rcore_desktop_sdl.c
+--- a/src/platforms/rcore_desktop_sdl.c
++++ b/src/platforms/rcore_desktop_sdl.c
+@@ -1439,7 +1439,8 @@
+     else CORE.Input.Mouse.previousPosition = CORE.Input.Mouse.currentPosition;
+ 
+     // Reset last gamepad button/axis registered state
+-    for (int i = 0; (i < SDL_NumJoysticks()) && (i < MAX_GAMEPADS); i++)
++    // Z-DON: not SDL_NumJoysticks(): it waits for SDL's joystick lock, held while another thread looks for pads
++    for (int i = 0; i < MAX_GAMEPADS; i++)
+     {
+         // Check if gamepad is available
+         if (CORE.Input.Gamepad.ready[i])
