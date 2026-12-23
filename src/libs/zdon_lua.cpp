@@ -174,6 +174,8 @@ void register_zdon_lua_bindings(sol::table& tex) {
         t["revealed"] = zdon_ai_revealed();
         t["emotion_low"] = zdon_ai_tuning(b.level).emotion_low;
         t["emotion_high"] = zdon_ai_tuning(b.level).emotion_high;
+        // the AI's mood: only the closed sections move it, so it changes at a section's end (AiStatus)
+        t["angry"] = b.momentum >= zdon_ai_tuning(b.level).emotion_high;
         t["condition"] = b.condition;
         t["state"] = b.state;
         t["tug"] = b.tug;
