@@ -602,6 +602,10 @@ void DanGameScreen::save_result_data(bool all_failed) {
             if (i < std::ssize(exams)) {
                 const Exam& exam = exams[i];
                 re.value = get_exam_progress(exam);
+                if (skipped && exam.type == "gauge") { // the panel still holds the value from before the skip
+                    re.counter_value = 0;
+                    re.progress = 0;
+                }
                 if (!exam.gothrough) {
                     for (int j = 0; j < course_songs; j++) {
                         re.song_actual[j] = get_exam_progress_song(exam, j);
