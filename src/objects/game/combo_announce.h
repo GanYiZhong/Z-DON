@@ -11,6 +11,7 @@ private:
     double wait;
     FadeAnimation* fade;
     bool audio_played{false};
+    bool shown = false;
     TextureObject* t_announce_bg = nullptr;
     TextureObject* t_announce_digit = nullptr;
     TextureObject* t_announce_text = nullptr;

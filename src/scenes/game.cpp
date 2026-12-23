@@ -421,6 +421,7 @@ void GameScreen::stop_song_audio() {
 
     song_music.reset();
     song_started = false;
+    song_fade_start_ms = -1.0;
 }
 
 void GameScreen::unload_song() {
@@ -1062,11 +1063,32 @@ void GameScreen::draw_skip() {
     skip_text->draw({.x = pos->x - skip_text->width / 2.0f, .y = pos->y});
 }
 
+bool GameScreen::song_tail_playing() {
+    constexpr double FADE_MS = 2000.0;
+    if (global_data.config->general.fast_transitions || global_data.zdon_ai.active || zdon_record::active() ||
+        !song_music || !audio.is_sound_playing(*song_music)) {
+        return false;
+    }
+    const double now = get_current_ms();
+    if (song_fade_start_ms < 0.0) {
+        song_fade_start_ms = now;
+    }
+    const double left = 1.0 - (now - song_fade_start_ms) / FADE_MS;
+    if (left <= 0.0) {
+        audio.stop_sound(*song_music);
+        return false;
+    }
+    audio.set_sound_gain(*song_music, static_cast<float>(left));
+    return true;
+}
+
 void GameScreen::end_song(double end_time, double transition_delay, BackgroundNotification notification) {
     if (!score_saved) {
         preload_ending_sounds();
     }
-    if (clock.position() >= end_time + 1000 && !score_saved) {
+    // an AI battle keeps the timing its skins were made to
+    const double banner_ms = global_data.zdon_ai.active || players[0]->was_skipped() ? 1000.0 : kSongResultMs;
+    if (clock.position() >= end_time + banner_ms && !score_saved) {
         if (pending_ending_sounds.valid()) { // done long ago; a sound still loading would not be found
             pending_ending_sounds.wait();
         }
@@ -1133,7 +1155,8 @@ void GameScreen::end_song(double end_time, double transition_delay, BackgroundNo
     const bool ai_banner_done = global_data.zdon_ai.active && global_data.zdon_ai.finished && global_data.zdon_ai.won &&
                                 tex.skin_config_by_name.contains("zdon_ai_banner") && players[0]->get_bad() == 0 &&
                                 get_current_ms() >= global_data.zdon_ai.finished_at_ms + ai_banner_ms;
-    if ((clock.position() >= end_time + transition_delay || ai_banner_done) && !result_transition.is_started) {
+    if ((clock.position() >= end_time + transition_delay || ai_banner_done) && !result_transition.is_started &&
+        !song_tail_playing()) {
         result_transition.start();
         ai_cover_start_ms = get_current_ms();
         audio.play_sound("result_transition", VolumePreset::VOICE);
@@ -1159,6 +1182,9 @@ void GameScreen::end_song(double end_time, double transition_delay, BackgroundNo
 
 void GameScreen::update_gameplay(double current_ms) {
     poll_pending_song();
+    for (const auto& player : players) {
+        player->zdon_input_closed = result_transition.is_started;
+    }
     if (transition->is_finished()) {
         start_song(clock.position());
         reset_input_lock();

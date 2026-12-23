@@ -681,6 +681,7 @@ void JudgeCore::check_balloon(double current_ms, DrumType drum_type, const Note&
     curr_balloon_count++;
     roll_hits[balloon.index] = curr_balloon_count;
     total_drumroll++;
+    branch_r_count++;
     score += 100;
     on_score_popup(100, true);
     const bool popped = curr_balloon_count == balloon.count.value();
@@ -704,6 +705,7 @@ void JudgeCore::check_kusudama(double current_ms, DrumType drum_type, const Note
         owner->kusudama_shared_hits = 0;
     }
     total_drumroll++;
+    branch_r_count++;
     const int points = judge_partner() ? 50 : 100; // shared by the two players, like the arcade's
     score += points;
     on_score_popup(points, true);

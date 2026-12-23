@@ -70,7 +70,12 @@ private:
     // exam as judged for song_idx (-1 = course-wide): per-song pair applied and an omitted
     // gold border resolved to the perfect value
     Exam exam_for(const Exam& exam, int song_idx) const;
+    std::vector<int> song_note_limits; // the most notes a song can have over its branch routes
+    std::vector<bool> song_has_rolls;
+    bool exam_out_of_reach(const Exam& exam, int value) const;
     int song_max_combo = 0;
+    int song_combo_base = 0; // the combo the song began with, until it breaks
+    int last_combo = 0;
     std::string current_song_title;
 
     std::vector<std::string> dan_music; // preloaded audio for songs 2..n, index = song index

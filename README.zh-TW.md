@@ -284,7 +284,7 @@ Z-DON 的 `config.toml` 設定（都可以不寫，沒寫就是預設值）：
 | `[general]` | `zdon_hist_auto_open` | `false` | 結算判定面板預設打開 |
 | `[general]` | `zdon_ka_mark` | `false` | 咔音符上的白叉 |
 | `[general]` | `zdon_remember_difficulty` | `false` | 每首記住難度 |
-| `[general]` | `zdon_early_hitsound`／`zdon_press_time_judge`／`zdon_branch_by_measure` | `false` | 打擊時序選項 |
+| `[general]` | `zdon_early_hitsound`／`zdon_press_time_judge` | `false` | 打擊時序選項 |
 | `[general]` | `zdon_coin_mode`／`zdon_coin_credits` | `false`／`0` | 投幣模式 |
 | `[keys]` | `pause_key` | `"space"` | 第二個暫停鍵 |
 | `[keys]` | `random_song_key`／`uncleared_song_key` | 未綁定 | 跳到隨機／未通過的歌 |

@@ -27,7 +27,7 @@ Gauge::Gauge(int total_notes, int difficulty, int level, PlayerNum player_num) :
     gauge_update_anim = tex.require_animation<FadeAnimation>(10, true);
 }
 
-Gauge Gauge::dan(const std::vector<DanSongEntry>& songs, int total_notes, PlayerNum player_num) {
+Gauge Gauge::dan(const std::vector<DanSongEntry>& songs, const std::vector<int>& note_counts, PlayerNum player_num) {
     // a missing LEVEL in the tja arrives as 0. treat it as oni 10 like player does
     auto diff_of = [](const DanSongEntry& s) {
         return s.level <= 0 ? static_cast<int>(Difficulty::ONI) : s.difficulty;
@@ -38,28 +38,28 @@ Gauge Gauge::dan(const std::vector<DanSongEntry>& songs, int total_notes, Player
         throw std::runtime_error("Gauge::dan: songs is empty");
     }
     const DanSongEntry& first = songs.at(0);
-    Gauge g(total_notes, diff_of(first), level_of(first), player_num);
+    Gauge g(1, diff_of(first), level_of(first), player_num);
     g.dan_mode = true;
     g.string_diff = "";
     g.clear_points = g.max_points; // no norma zone, the course bar is full or it isn't
 
-    // one rate for the whole course. harmonic mean of the songs soul percentages is what
-    // the arcade does when it breaks the gauge into thirds. ok/bad just averaged
-    GaugeTable row{0.0, 0.0, 0.0};
-    double inv_sum = 0.0;
-    for (const DanSongEntry& s : songs) {
-        const int d = std::clamp(diff_of(s), 0, static_cast<int>(Difficulty::ONI));
-        const GaugeTable& r = g.table[d][std::clamp(level_of(s) - 1, 0, 9)];
-        if (r.soul_percent > 0.0) {
-            inv_sum += 1.0 / r.soul_percent;
-        }
-        row.ok_multiplier += r.ok_multiplier / songs.size();
-        row.bad_multiplier += r.bad_multiplier / songs.size();
+    const double share = 1.0 / songs.size();
+    for (size_t i = 0; i < songs.size(); ++i) {
+        const int d = std::clamp(diff_of(songs[i]), 0, static_cast<int>(Difficulty::ONI));
+        g.set_points_from_row(i < note_counts.size() ? note_counts[i] : 1,
+                              g.table[d][std::clamp(level_of(songs[i]) - 1, 0, 9)]);
+        g.dan_points.push_back({g.good_points * share, g.ok_points * share, g.bad_points * share});
     }
-    row.soul_percent = songs.size() / inv_sum;
-
-    g.set_points_from_row(total_notes, row);
+    g.set_dan_song(0);
     return g;
+}
+
+void Gauge::set_dan_song(int index) {
+    if (index >= 0 && index < std::ssize(dan_points)) {
+        good_points = dan_points[index].good;
+        ok_points = dan_points[index].ok;
+        bad_points = dan_points[index].bad;
+    }
 }
 
 void Gauge::set_points_from_row(int total_notes, const GaugeTable& row) {

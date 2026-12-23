@@ -26,7 +26,6 @@ void visit_zdon_config_fields(ConfigType& config, Visitor&& visit) {
         field("zdon_early_hitsound", &GeneralConfig::zdon_early_hitsound, false);
         field("zdon_press_time_judge", &GeneralConfig::zdon_press_time_judge, false);
         field("zdon_key_lock", &GeneralConfig::zdon_key_lock, false);
-        field("zdon_branch_by_measure", &GeneralConfig::zdon_branch_by_measure, false);
         field("zdon_lane3d", &GeneralConfig::zdon_lane3d);
         field("zdon_lane3d_preset", &GeneralConfig::zdon_lane3d_preset);
         field("zdon_lane3d_hint_shown", &GeneralConfig::zdon_lane3d_hint_shown, false);

@@ -18,5 +18,6 @@ public:
     }
 
     void update(double current_ms, int curr_combo) { call(fn_update, "Combo:update", current_ms, curr_combo); }
-    void draw(float y) { call(fn_draw, "Combo:draw", y); }
+    // level: Player::combo_level
+    void draw(float y, int level) { call(fn_draw, "Combo:draw", y, level); }
 };

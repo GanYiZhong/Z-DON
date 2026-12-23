@@ -11,6 +11,8 @@ ComboAnnounce::ComboAnnounce(int combo, double current_ms, PlayerNum player_num)
 
     if (load("ComboAnnounce", "combo_announce", combo, static_cast<int>(player_num))) {
         fn_draw = lua_object["draw"];
+        // skins whose plate only has the hundreds get the voice alone
+        shown = combo >= 100 || lua_object["any_number"].get_or(false);
     }
 }
 
@@ -27,7 +29,7 @@ void ComboAnnounce::update(double current_ms) {
 
     fade->update(current_ms);
 
-    if (!audio_played && combo >= 100) {
+    if (!audio_played) {
         audio_played = true;
         std::string sound_name =
             "combo_" + std::to_string(combo) + "_" + std::to_string(static_cast<int>(player_num)) + "p";
@@ -39,7 +41,7 @@ void ComboAnnounce::update(double current_ms) {
 
 void ComboAnnounce::draw(float y) {
     PlayerSoundScope audio_owner(player_num);
-    if (combo == 0) {
+    if (combo == 0 || !shown) {
         return;
     }
 

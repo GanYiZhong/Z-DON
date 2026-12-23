@@ -246,6 +246,8 @@ public:
     int get_scissor_x() const {
         return lane_cover_tex_id ? virtual_to_screen_x(lane_cover_tex_id->scissor_right()) : 0;
     }
+    bool zdon_input_closed = false; // the result is coming: presses are taken and dropped, without a sound
+    bool zdon_rolls_left() const;
     void set_is_dan(bool v) { is_dan = v; }
     bool get_is_dan() const { return is_dan; }
 
@@ -395,6 +397,9 @@ private:
 
     bool is_drumroll;
     int curr_drumroll_count;
+    int roll_heat = 0; // +20 a roll hit (150 at most), -1 every 1/60 s; 100 is fully red
+    int roll_color() const;
+    int combo_level() const;
     double last_drumroll_color_time = 0.0; // was uninitialized: roll colors differed run to run
     bool is_balloon;
     int curr_balloon_count;

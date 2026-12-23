@@ -273,6 +273,7 @@ public:
     // is still playing from the previous one)
     uint64_t sound_play_count(const std::string& name);
     void set_sound_volume(const std::string& name, float volume);
+    void set_sound_gain(const std::string& name, float gain); // on top of its volume, until its next play_sound
     // Z-DON: a category's live volume (what play_sound(name, preset) plays at)
     float preset_level(VolumePreset preset) const {
         return category_volume[(int)preset].load(std::memory_order_relaxed);

@@ -1345,7 +1345,7 @@ void TJAParser::handle_BRANCHSTART(const std::string& value, ParserState& state)
         branch_obj.start_time = this->current_ms - two_measures;
     }
     branch_obj.branch_params = value;
-    branch_obj.branch_decide_ms = this->current_ms - get_ms_per_measure(state.bpm, state.time_signature);
+    branch_obj.branch_decide_ms = this->current_ms - 240000.0 / std::max(1.0, std::abs(static_cast<double>(state.bpm)));
     state.curr_timeline->push_back(branch_obj);
 
     for (auto* branch : {&branch_m, &branch_e, &branch_n}) {

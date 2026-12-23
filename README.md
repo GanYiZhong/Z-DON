@@ -338,7 +338,7 @@ Z-DON's `config.toml` keys (all optional; missing keys take the default):
 | `[general]` | `zdon_hist_auto_open` | `false` | Results timing panel starts open |
 | `[general]` | `zdon_ka_mark` | `false` | White cross on ka notes |
 | `[general]` | `zdon_remember_difficulty` | `false` | Remember the difficulty per song |
-| `[general]` | `zdon_early_hitsound` / `zdon_press_time_judge` / `zdon_branch_by_measure` | `false` | Hit timing options |
+| `[general]` | `zdon_early_hitsound` / `zdon_press_time_judge` | `false` | Hit timing options |
 | `[general]` | `zdon_coin_mode` / `zdon_coin_credits` | `false` / `0` | Coin mode |
 | `[keys]` | `pause_key` | `"space"` | Second pause key |
 | `[keys]` | `random_song_key` / `uncleared_song_key` | unbound | Jump to a random / uncleared song |

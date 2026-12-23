@@ -11,7 +11,9 @@ class Gauge : public LuaScript {
 public:
     Gauge(int total_notes, int difficulty, int level, PlayerNum player_num);
 
-    static Gauge dan(const std::vector<DanSongEntry>& songs, int total_notes, PlayerNum player_num);
+    // each song fills an equal share of the bar at its own rate
+    static Gauge dan(const std::vector<DanSongEntry>& songs, const std::vector<int>& note_counts, PlayerNum player_num);
+    void set_dan_song(int index);
 
     void add_good();
     void add_ok();
@@ -27,6 +29,7 @@ public:
 
     bool get_is_clear() const { return points >= clear_points; }
     bool get_is_rainbow() const { return points >= max_points; }
+    float get_clear_fraction() const { return static_cast<float>(clear_points) / max_points; }
     bool is_dan() const { return dan_mode; }
     float get_length() const { return points / max_points * 100; }
 
@@ -42,6 +45,10 @@ private:
     void apply_points_clamped(double delta);
     void add_points(double delta);
     bool dan_mode = false;
+    struct SongPoints {
+        double good, ok, bad;
+    };
+    std::vector<SongPoints> dan_points; // per course song
     double good_points;
     double ok_points;
     double bad_points;

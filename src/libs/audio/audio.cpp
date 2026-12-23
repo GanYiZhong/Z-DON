@@ -2946,6 +2946,13 @@ void AudioEngine::set_sound_volume(const std::string& name, float volume) {
     }
 }
 
+void AudioEngine::set_sound_gain(const std::string& name, float gain) {
+    with_sound(name, [this, gain](SoundSlot& snd, const sound&) {
+        for_each_route_voice(
+            snd, [gain](SoundSlot& v) { v.playback_gain.store(std::max(gain, 0.0f), std::memory_order_relaxed); });
+    });
+}
+
 void AudioEngine::set_sound_pan(const std::string& name, float pan) {
     const bool found = with_sound(name, [this, pan](SoundSlot& snd, const sound&) {
         for_each_route_voice(

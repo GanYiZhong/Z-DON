@@ -813,7 +813,7 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
         gauge->update(current_ms);
         if (background.has_value()) {
             background->handle_gauge(player_num, gauge->get_length() / 100.0f, gauge->get_is_clear(),
-                                     gauge->get_is_rainbow());
+                                     gauge->get_is_rainbow(), gauge->get_clear_fraction());
             if (static_cast<int>(is_gogo_time) != last_reported_gogo) {
                 last_reported_gogo = static_cast<int>(is_gogo_time);
                 background->handle_gogo(player_num, is_gogo_time);
@@ -1582,9 +1582,10 @@ void Player::handle_branch_param(double ms_from_start, const TimelineObject& tim
                 branch_condition_end_time = ms_from_start;
             }
 
-            // Z-DON: the speed option moves load_ms, so the same play could branch differently at another speed.
-            // The earlier of the two keeps it fixed and never lets a decided route's notes appear late.
-            if (global_data.config->general.zdon_branch_by_measure && timeline_object.branch_decide_ms.has_value()) {
+            // Z-DON: the arcade decides four beats before the branch's measure. The speed option moves load_ms, so the
+            // same play could branch differently at another speed; the earlier of the two keeps it fixed and never
+            // lets a decided route's notes appear late.
+            if (timeline_object.branch_decide_ms.has_value()) {
                 branch_condition_end_time = std::min(branch_condition_end_time, *timeline_object.branch_decide_ms);
             }
 
@@ -1786,6 +1787,13 @@ void Player::play_note_manager(double current_ms, std::optional<Background>& bac
                 }
                 if (note.type == NoteType::KUSUDAMA) { // like the arcade's: from its start, hit or not
                     start_kusu_anim();
+                    Player* owner = kusudama_owner();
+                    if (note.count.has_value() &&
+                        (!owner->kusudama_counter.has_value() || owner->kusudama_counter->has_missed() ||
+                         owner->kusudama_counter->has_popped())) {
+                        owner->kusudama_counter = KusudamaCounter(note.count.value());
+                        owner->kusudama_shared_hits = 0;
+                    }
                 }
             }
             is_balloon = true;
@@ -1869,7 +1877,8 @@ void Player::draw_note_manager(double current_ms) {
             (drumroll_it->type == NoteType::ROLL_HEAD || drumroll_it->type == NoteType::ROLL_HEAD_L) &&
             drumroll_it->color.has_value() && last_drumroll_color_time + 16.67f < current_ms) {
             last_drumroll_color_time = current_ms;
-            drumroll_it->color = std::min(255, drumroll_it->color.value() + 1);
+            roll_heat = std::max(0, roll_heat - 1);
+            drumroll_it->color = roll_color();
         }
     }
 
@@ -1910,7 +1919,9 @@ void Player::note_correct(const Note& note, double current_ms) {
                        : was_gauge_full ? AnimIndex::DON_FULL_COMBO
                                         : AnimIndex::DON_COMBO);
         }
-        if (combo % 100 == 0) {
+        // 50 and every 100; 10 and 30 below oni
+        if (combo % 100 == 0 || combo == 50 ||
+            ((combo == 10 || combo == 30) && difficulty <= static_cast<int>(Difficulty::HARD))) {
             if (!global_data.zdon_ai.active || !tex.options[SCO::DISABLE_AI_COMBO_ANNOUNCE]) {
                 combo_announce = ComboAnnounce(combo, current_ms, player_num);
             }
@@ -1940,12 +1951,44 @@ void Player::note_correct(const Note& note, double current_ms) {
     miss_streak = 0;
 }
 
+int Player::roll_color() const {
+    return 255 - 255 * std::min(roll_heat, 100) / 100;
+}
+
+// the arcade's combo steps by course: 0 the number is not shown yet, 1 shown, 2, 3 its two later looks
+int Player::combo_level() const {
+    const std::array<int, 3> steps = difficulty <= static_cast<int>(Difficulty::NORMAL) ? std::array{5, 10, 30}
+                                     : difficulty == static_cast<int>(Difficulty::HARD) ? std::array{10, 30, 50}
+                                                                                        : std::array{10, 50, 100};
+    return static_cast<int>(std::ranges::count_if(steps, [this](int s) { return combo >= s; }));
+}
+
+// a roll, balloon or kusudama still to come in this song (any branch), or going on
+bool Player::zdon_rolls_left() const {
+    const auto is_roll = [](const Note& n) {
+        return n.type == NoteType::ROLL_HEAD || n.type == NoteType::ROLL_HEAD_L || n.type == NoteType::BALLOON_HEAD ||
+               n.type == NoteType::KUSUDAMA;
+    };
+    if (is_drumroll || is_balloon || std::ranges::any_of(other_notes, is_roll)) {
+        return true;
+    }
+    for (const auto* route : {&branch_m, &branch_e, &branch_n}) {
+        for (const NoteList& section : *route) {
+            if (std::ranges::any_of(section.notes, is_roll)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void Player::check_drumroll(double current_ms, DrumType drum_type, std::optional<Background>& background) {
     const bool is_big = !other_notes.empty() && other_notes.front().type == NoteType::ROLL_HEAD_L;
     draw_arc_list.emplace_back(NoteType(drum_type), current_ms, arc_player(), is_big, false, 0.0f, 0.0f, rainbow_arc,
                                false, fade_arc);
     curr_drumroll_count++;
     if (curr_drumroll_count == 1) {
+        roll_heat = 0;
         drumroll_counter.reset(); // an equal count left by the last roll would not restart the animations
     }
     if (!other_notes.empty()) {
@@ -1953,6 +1996,7 @@ void Player::check_drumroll(double current_ms, DrumType drum_type, std::optional
     }
     total_drumroll++;
     branch_r_count++;
+    roll_heat = std::min(150, roll_heat + 20); // the arcade's: red after five hits, held a while after the last
     if (background.has_value()) {
         background->handle_drumroll(PlayerNum(is_2p + 1));
     }
@@ -1967,7 +2011,7 @@ void Player::check_drumroll(double current_ms, DrumType drum_type, std::optional
         if (drumroll_it != draw_note_buffer.end() && drumroll_it->index == active_drumroll_index &&
             (drumroll_it->type == NoteType::ROLL_HEAD || drumroll_it->type == NoteType::ROLL_HEAD_L) &&
             drumroll_it->color.has_value()) {
-            drumroll_it->color.value() = std::max(0, 255 - (curr_drumroll_count * 10));
+            drumroll_it->color = roll_color();
         }
     }
 }
@@ -1994,6 +2038,7 @@ void Player::check_balloon(double current_ms, DrumType drum_type, const Note& ba
     curr_balloon_count++;
     roll_hits.set(balloon.index, curr_balloon_count);
     total_drumroll++;
+    branch_r_count++; // the arcade's charts count balloon hits for a roll branch too
     score += 100;
     score_counter.add_popup(100);
     if (curr_balloon_count == balloon.count.value()) {
@@ -2030,6 +2075,7 @@ void Player::check_kusudama(double ms_from_start, double current_ms, DrumType dr
         background->handle_kusudama(PlayerNum(is_2p + 1));
     }
     total_drumroll++;
+    branch_r_count++;
     const int points = kusudama_partner ? 50 : 100; // shared by the two players, like the arcade's
     score += points;
     score_counter.add_popup(points);
@@ -2420,7 +2466,7 @@ void Player::handle_input(double ms_from_start, double current_ms, std::optional
                         .sound_player = player_num,
                         .don = don_hitsound_id,
                         .kat = kat_hitsound_id,
-                        .play_sound = early_sound,
+                        .play_sound = early_sound && !zdon_input_closed,
                         .key_lock = general.zdon_key_lock});
     }
 
@@ -2442,6 +2488,9 @@ void Player::handle_input(double ms_from_start, double current_ms, std::optional
 
         float strength = 1.0f;
         while (input.check_func(input_player, &strength)) {
+            if (zdon_input_closed) {
+                continue;
+            }
             spawn_hit_effects(input.drum_type, input.side);
             const std::optional<double> press_ms =
                 early_sound || press_time ? early_hit_take(early_owner, input.pad) : std::nullopt;
@@ -2711,10 +2760,11 @@ void Player::draw_notes(double current_ms, float y) {
         return;
     }
 
+    // the notes' faces: still, then moving every beat, then every half beat (combo_level)
     double eighth_in_ms = (bpm == 0) ? 0 : (60000.0 * 4.0 / bpm) / 8.0;
     int current_eighth = 0;
-    if (combo >= 50 && eighth_in_ms != 0) {
-        current_eighth = static_cast<int>(current_ms / eighth_in_ms);
+    if (const int level = combo_level(); level > 0 && eighth_in_ms != 0) {
+        current_eighth = static_cast<int>(current_ms / (level == 1 ? eighth_in_ms * 2.0 : eighth_in_ms));
     }
 
     auto skip_note = [&](const Note& note) {
@@ -3159,7 +3209,7 @@ void Player::draw_overlays(float y) {
         score_counter.draw(y);
     }
 
-    combo_display.draw(y);
+    combo_display.draw(y, combo_level());
     draw_combo_announce(); // over the combo, under the plate and labels, as always
     // Z-DON: in an arena the skin draws the AI lane's plate; skin_config "zdon_ai_arena_plate" (SimpleStyle, which
     // inherits Nijiiro's arena but has no arena plate of its own) leaves it to the engine

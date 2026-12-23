@@ -64,10 +64,13 @@ void DanGameScreen::init_dan() {
 
     total_notes = 0;
     song_note_counts.clear();
+    song_note_limits.clear();
+    song_has_rolls.clear();
     song_stats.clear();
     prev_score = 0;
     for (const auto& entry : sd.dan.songs) {
-        int count = 0;
+        int count = 0, limit = 0;
+        bool rolls = false;
         try {
             SongParser sp(entry.song_path);
             auto [notes, bm, be, bn] = sp.notes_to_position(entry.difficulty);
@@ -76,17 +79,34 @@ void DanGameScreen::init_dan() {
                     count++;
                 }
             }
-            for (auto& sec : bm) {
-                for (const Note& n : sec.notes) {
-                    if (n.type >= NoteType::DON && n.type <= NoteType::KAT_L) {
-                        count++;
+            const auto drum_notes = [](const NoteList& list) {
+                return static_cast<int>(std::ranges::count_if(
+                    list.notes, [](const Note& n) { return n.type >= NoteType::DON && n.type <= NoteType::KAT_L; }));
+            };
+            const auto has_rolls = [](const NoteList& list) {
+                return std::ranges::any_of(list.notes, [](const Note& n) {
+                    return n.type >= NoteType::ROLL_HEAD && n.type != NoteType::TAIL;
+                });
+            };
+            limit = count;
+            rolls = has_rolls(notes);
+            for (size_t i = 0; i < std::max({bm.size(), be.size(), bn.size()}); i++) {
+                int most = 0;
+                for (const auto* route : {&bm, &be, &bn}) {
+                    if (i < route->size()) {
+                        most = std::max(most, drum_notes((*route)[i]));
+                        rolls = rolls || has_rolls((*route)[i]);
                     }
                 }
+                limit += most;
+                count += i < bm.size() ? drum_notes(bm[i]) : 0;
             }
         } catch (const std::exception& e) {
             spdlog::warn("DanGameScreen::init_dan: failed to parse '{}': {}", entry.song_path.string(), e.what());
         }
         song_note_counts.push_back(count);
+        song_note_limits.push_back(limit);
+        song_has_rolls.push_back(rolls);
         total_notes += count;
     }
     if (total_notes == 0) {
@@ -100,8 +120,8 @@ void DanGameScreen::init_dan() {
     exam_failed.assign(sd.dan.exams.size(), false);
     exam_song_failed.assign(sd.dan.exams.size(), {false, false, false});
     dan_info_cache.reset();
-    song_max_combo = 0;
-    dan_gauge.emplace(Gauge::dan(sd.dan.songs, total_notes, global_data.player_num));
+    song_max_combo = song_combo_base = last_combo = 0;
+    dan_gauge.emplace(Gauge::dan(sd.dan.songs, song_note_counts, global_data.player_num));
 
     // Create player for first song
     const auto& first = sd.dan.songs[0];
@@ -172,6 +192,7 @@ void DanGameScreen::change_song() {
     song_started = false;
 
     players[0]->reload_for_dan(parser, entry.difficulty);
+    dan_gauge->set_dan_song(song_index);
     players[0]->dan_gauge = &dan_gauge.value();
 
     init_skip();
@@ -301,7 +322,7 @@ Exam DanGameScreen::exam_for(const Exam& exam, int song_idx) const {
         }
         ex.gold = std::max(ex.red, notes); // every note
     } else {
-        ex.gold = ex.red; // score / renda: no perfect value, no gold tier
+        ex.gold = 0; // score / renda: no perfect value, no gold tier
     }
     return ex;
 }
@@ -396,7 +417,10 @@ void DanGameScreen::check_exam_failures(bool course_finished, bool song_finished
         int val = exam.gothrough ? get_exam_progress(exam) : get_exam_progress_song(exam, song_index);
         bool at_boundary = exam.gothrough ? course_finished : (song_finished || course_finished);
 
-        if (exam.range == "more" && !at_boundary) {
+        if (!base.gothrough && exam.red <= 0) {
+            continue; // no border on this song
+        }
+        if (exam.range == "more" && !at_boundary && !exam_out_of_reach(exam, val)) {
             continue;
         }
 
@@ -426,8 +450,39 @@ void DanGameScreen::check_exam_failures(bool course_finished, bool song_finished
     }
 }
 
+// the arcade's: a border the notes and rolls still to come cannot reach any more fails at once
+bool DanGameScreen::exam_out_of_reach(const Exam& exam, int value) const {
+    if (value >= exam.red || song_index >= std::ssize(song_note_limits)) {
+        return false;
+    }
+    const Player& p = *players[0];
+    int notes =
+        song_note_limits[song_index] - (p.get_good() + p.get_ok() + p.get_bad() - prev_good - prev_ok - prev_bad);
+    bool rolls = p.zdon_rolls_left();
+    if (exam.gothrough) {
+        for (size_t i = song_index + 1; i < song_note_limits.size(); i++) {
+            notes += song_note_limits[i];
+            rolls = rolls || song_has_rolls[i];
+        }
+    }
+    notes = std::max(0, notes);
+    if (exam.type == "judgeperfect") {
+        return value + notes < exam.red;
+    }
+    if (exam.type == "combo") {
+        return p.get_combo() - (exam.gothrough ? 0 : song_combo_base) + notes < exam.red;
+    }
+    if (exam.type == "renda") {
+        return !rolls;
+    }
+    if (exam.type == "hit") {
+        return !rolls && value + notes < exam.red;
+    }
+    return false; // score and gauge: at the end
+}
+
 int DanGameScreen::exam_tier(const Exam& exam, int value) {
-    const bool has_gold = exam.gold > 0 && exam.gold != exam.red;
+    const bool has_gold = exam.gold > 0; // the same as the red one: reaching it is gold, like the arcade's
     if (exam.range == "less") {
         if (value >= exam.red) {
             return 0;
@@ -462,16 +517,27 @@ void DanGameScreen::save_song_score(DanResultSong& song_res) {
     }
     const InputLog song_log(log.begin() + static_cast<std::ptrdiff_t>(first_hit), log.end());
 
+    // the arcade's: no crown once a border failed, and the full combo ones go by the course so far
+    const bool failed = std::ranges::any_of(exam_failed, [](bool f) { return f; });
+    Score song_score = completed_play_score({.score = players[0]->get_score() - prev_score,
+                                             .good = song_res.good,
+                                             .ok = song_res.ok,
+                                             .bad = song_res.bad,
+                                             .drumroll = song_res.drumroll,
+                                             .max_combo = song_max_combo},
+                                            skipped, !failed);
+    if (failed) {
+        song_score.crown = Crown::NONE;
+    } else if (players[0]->get_bad() > 0 && song_score.crown != Crown::NONE) {
+        song_score.crown = Crown::CLEAR;
+    } else if (players[0]->get_ok() > 0 && song_score.crown == Crown::DFC) {
+        song_score.crown = Crown::FC;
+    }
+
     ScoreSubmissionRequest request{.player_id = player_id,
                                    .hash = hash,
                                    .difficulty = entry.difficulty,
-                                   .score = completed_play_score({.score = players[0]->get_score() - prev_score,
-                                                                  .good = song_res.good,
-                                                                  .ok = song_res.ok,
-                                                                  .bad = song_res.bad,
-                                                                  .drumroll = song_res.drumroll,
-                                                                  .max_combo = song_max_combo},
-                                                                 skipped, !failed_out),
+                                   .score = song_score,
                                    .modifiers = players[0]->get_modifiers(),
                                    .input_log = song_log,
                                    .judge_params = players[0]->judge_params()};
@@ -530,7 +596,10 @@ void DanGameScreen::save_result_data(bool all_failed) {
                 } else {
                     re.tier = 2;
                     for (int j = 0; j < course_songs; j++) {
-                        re.tier = std::min(re.tier, exam_tier(exam_for(exam, j), get_exam_progress_song(exam, j)));
+                        const Exam border = exam_for(exam, j);
+                        if (border.red > 0) { // 0: no border on that song
+                            re.tier = std::min(re.tier, exam_tier(border, get_exam_progress_song(exam, j)));
+                        }
                     }
                 }
                 if (re.tier == 0) {
@@ -633,9 +702,16 @@ std::optional<Screens> DanGameScreen::update() {
     resync_song(current_ms);
 
     if (!failed_out) {
+        players[0]->zdon_input_closed = result_transition.is_started;
         players[0]->update(clock.position(), current_ms, background);
         global_data.zdon_song_pos_ms = clock.position(); // Z-DON: the skin's song progress (zdon_lua.cpp)
-        song_max_combo = std::max(song_max_combo, players[0]->get_combo());
+        // the course's combo goes on from song to song; a song's own starts at 0
+        const int combo = players[0]->get_combo();
+        if (combo < last_combo) {
+            song_combo_base = 0;
+        }
+        last_combo = combo;
+        song_max_combo = std::max(song_max_combo, combo - song_combo_base);
         song_info.update(current_ms);
         update_skip_dan();
     }
@@ -660,18 +736,13 @@ std::optional<Screens> DanGameScreen::update() {
 
     SessionData& sd = global_data.session_data[static_cast<int>(global_data.player_num)];
 
-    if (!failed_out && clock.position() >= players[0]->end_time + 1000) {
+    if (!failed_out && clock.position() >= players[0]->end_time + kSongResultMs) {
         check_exam_failures(false, true);
-        {
-            bool boundary_failed = std::ranges::any_of(exam_failed, [](bool f) { return f; });
-            bool is_final_song = song_index >= std::ssize(sd.dan.songs) - 1;
-            if (boundary_failed && !is_final_song) {
-                spdlog::info("Dan course fails out at the END of song {}/{} "
-                             "(state 6): song was played to its natural end at {} ms",
-                             song_index + 1, sd.dan.songs.size(), clock.position());
-                trigger_fail_out(current_ms);
-                return std::nullopt;
-            }
+        const bool final_song = song_index >= std::ssize(sd.dan.songs) - 1;
+        // a failed border ends the course after its song, whose music plays to its end like any other
+        const bool is_last = final_song || std::ranges::any_of(exam_failed, [](bool failed) { return failed; });
+        if (final_song && !score_saved) {
+            check_exam_failures(true, true);
         }
 
         // Save per-song result if not yet saved for this song
@@ -681,18 +752,21 @@ std::optional<Screens> DanGameScreen::update() {
             sd.dan_result_data.songs.push_back(song_res);
         }
 
-        bool any_failed = std::ranges::any_of(exam_failed, [](bool failed) { return failed; });
-        bool is_last = (song_index == std::ssize(sd.dan.songs) - 1) || any_failed;
         if (is_last) {
-            if (clock.position() >= players[0]->end_time + 1000 && !score_saved) {
-                check_exam_failures(true, true);
-                save_result_data(false);
-                players[0]->spawn_ending_anim(background.has_value() ? &*background : nullptr);
+            if (!score_saved) {
+                save_result_data(!final_song);
+                if (final_song) {
+                    players[0]->spawn_ending_anim(background.has_value() ? &*background : nullptr);
+                } else {
+                    spdlog::info("Dan course fails at the end of song {}/{}", song_index + 1, sd.dan.songs.size());
+                }
                 score_saved = true;
             }
-            constexpr double SKIP_RESULT_DELAY = 2800.0;
-            double transition_delay = players[0]->was_skipped() ? SKIP_RESULT_DELAY : 8533.34;
-            if (clock.position() >= players[0]->end_time + transition_delay && !result_transition.is_started) {
+            constexpr double RESULT_DELAY = 8533.34, MAX_TAIL = 20000.0;
+            const double since_end = clock.position() - players[0]->end_time;
+            const bool music_running = song_music && audio.is_sound_playing(*song_music);
+            if (since_end >= RESULT_DELAY && (!music_running || since_end >= MAX_TAIL) &&
+                !result_transition.is_started) {
                 result_transition.start();
                 audio.play_sound("dan_transition", VolumePreset::VOICE);
             }
@@ -705,11 +779,14 @@ std::optional<Screens> DanGameScreen::update() {
             // chart's last note is only where judging ends. Wait for the music to stop
             // (capped, in case a file has a long silent tail).
             constexpr double MAX_TAIL_MS = 20000.0;
+            constexpr double MIN_TAIL_MS = 2600.0;
+            const double since_end = clock.position() - players[0]->end_time;
             const bool music_running = song_music && audio.is_sound_playing(*song_music);
-            if (music_running && clock.position() < players[0]->end_time + MAX_TAIL_MS) {
+            if (since_end < MIN_TAIL_MS || (music_running && since_end < MAX_TAIL_MS)) {
                 return std::nullopt;
             }
             song_max_combo = 0;
+            song_combo_base = last_combo = players[0]->get_combo();
 
             prev_good = players[0]->get_good();
             prev_ok = players[0]->get_ok();
