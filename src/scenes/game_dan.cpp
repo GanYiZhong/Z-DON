@@ -293,15 +293,15 @@ int DanGameScreen::get_exam_progress(const Exam& exam) {
                        .drumroll = p.get_total_drumroll(),
                        .score = p.get_score(),
                        .max_combo = p.get_max_combo()},
-                      dan_gauge ? dan_gauge->get_percent() : 0);
+                      dan_gauge && !skipped ? dan_gauge->get_percent() : 0);
 }
 
 int DanGameScreen::get_exam_progress_song(const Exam& exam, int song_idx) {
     if (song_idx >= 0 && song_idx < std::ssize(song_stats)) {
-        return exam_value(exam, song_stats[song_idx], dan_gauge ? dan_gauge->get_percent() : 0);
+        return exam_value(exam, song_stats[song_idx], dan_gauge && !skipped ? dan_gauge->get_percent() : 0);
     }
     if (song_idx == song_index) {
-        return exam_value(exam, current_song_stats(), dan_gauge ? dan_gauge->get_percent() : 0);
+        return exam_value(exam, current_song_stats(), dan_gauge && !skipped ? dan_gauge->get_percent() : 0);
     }
     return 0; // not played yet
 }
@@ -530,8 +530,12 @@ void DanGameScreen::save_song_score(DanResultSong& song_res) {
     }
     const InputLog song_log(log.begin() + static_cast<std::ptrdiff_t>(first_hit), log.end());
 
-    // the arcade's: no crown once a border failed, and the full combo ones go by the course so far
-    const bool failed = std::ranges::any_of(exam_failed, [](bool f) { return f; });
+    // the arcade's: no crown once a border failed (the soul gauge is not one of them: a last song that only missed it
+    // keeps its crown), and the full combo ones go by the course so far
+    bool failed = false;
+    for (int i = 0; i < std::ssize(exam_failed); i++) {
+        failed |= exam_failed[i] && (i >= std::ssize(sd.dan.exams) || sd.dan.exams[i].type != "gauge");
+    }
     Score song_score = completed_play_score({.score = players[0]->get_score() - prev_score,
                                              .good = song_res.good,
                                              .ok = song_res.ok,
@@ -572,7 +576,7 @@ void DanGameScreen::save_result_data(bool all_failed) {
     sd.dan_result_data.dan_title = sd.song_title;
     sd.dan_result_data.score = players[0]->get_score();
     if (dan_gauge) {
-        sd.dan_result_data.gauge_length = dan_gauge->get_length();
+        sd.dan_result_data.gauge_length = skipped ? 0.0f : dan_gauge->get_length(); // the arcade empties it on a skip
     }
     sd.dan_result_data.max_combo = players[0]->get_max_combo();
 
@@ -674,6 +678,7 @@ void DanGameScreen::trigger_fail_out(double current_ms) {
     SessionData& sd = global_data.session_data[static_cast<int>(global_data.player_num)];
     if (std::ssize(sd.dan_result_data.songs) <= song_index) {
         DanResultSong song_res = build_song_result(sd);
+        song_res.unreached = skipped; // the arcade counts the skipped song as not reached
         sd.dan_result_data.songs.push_back(song_res);
     }
     const bool reached_every_song = song_index >= std::ssize(sd.dan.songs) - 1;

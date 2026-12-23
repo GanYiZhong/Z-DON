@@ -84,6 +84,9 @@ void SongSelectScreen::on_screen_start() {
 
     indicator = std::make_unique<Indicator>(Indicator::State::SELECT);
     song_num = std::make_unique<SongNum>(global_data.credit.songs_played + 1);
+    if (global_data.credit.songs_played == 0) { // a new credit's guests are other people
+        guest_sorts.clear();
+    }
     back_refill_used = false;
     restart_select_timer(get_current_ms());
     diff_select_timer = nullptr;
@@ -346,7 +349,32 @@ void SongSelectScreen::handle_input_diff_sorting() {
 }
 
 void SongSelectScreen::remember_sort() {
-    sort_memory[navigator.sort_by_2p ? 1 : 0] = {last_diff_sort.first, last_diff_sort.second, last_diff_order};
+    if (last_diff_sort.first < 0 || last_diff_sort.second < 1) {
+        return;
+    }
+    const std::string id = sort_player();
+    const int packed = (last_diff_sort.first * 1000) + (last_diff_sort.second * 10) + last_diff_order;
+    if (is_guest_id(id)) {
+        guest_sorts[id] = packed;
+    } else {
+        scores_manager.set_zdon_option(id, "diff_sort", packed);
+    }
+}
+
+std::string SongSelectScreen::sort_player() {
+    return get_player_id(is_2p_screen() && navigator.sort_by_2p ? PlayerNum::P2 : global_data.player_num);
+}
+
+void SongSelectScreen::recall_sort() {
+    const std::string id = sort_player();
+    int packed = -1;
+    if (!is_guest_id(id)) {
+        packed = scores_manager.get_zdon_option(id, "diff_sort", -1);
+    } else if (const auto it = guest_sorts.find(id); it != guest_sorts.end()) {
+        packed = it->second;
+    }
+    last_diff_sort = packed < 0 ? std::pair{-1, -1} : std::pair{packed / 1000, packed / 10 % 100};
+    last_diff_order = packed < 0 ? 1 : packed % 10;
 }
 
 void SongSelectScreen::apply_sort_window_result() {
@@ -734,11 +762,7 @@ void SongSelectScreen::update_diff_sort(double current_time) {
             stats_future.wait();
             cached_stats = stats_future.get();
         }
-        if (is_2p_screen()) {
-            const auto& last = sort_memory[navigator.sort_by_2p ? 1 : 0];
-            last_diff_sort = {last[0], last[1]};
-            last_diff_order = last[2];
-        }
+        recall_sort();
         const auto& scope = navigator.get_diff_sort_scope();
         diff_sort_selector.emplace(scope ? navigator.get_statistics({}, {}, &*scope) : cached_stats,
                                    last_diff_sort.first, last_diff_sort.second, script.get(), last_diff_order,

@@ -48,9 +48,11 @@ protected:
     std::optional<DiffSortSelect> diff_sort_selector;
     std::pair<int, int> last_diff_sort = {-1, -1};
     int last_diff_order = 1;
-    // two players: what each chose last (course, level, order), for the window that player opens
-    std::array<std::array<int, 3>, 2> sort_memory{{{-1, -1, 1}, {-1, -1, 1}}};
+    // each player's last sort (course, level, order) opens their next window: scores.db, or here for a guest's credit
+    std::map<std::string, int> guest_sorts;
+    std::string sort_player();
     void remember_sort();
+    void recall_sort();
     void apply_sort_window_result();
     void update_selection_ui(double current_time, bool advance_timers);
     void update_diff_sort(double current_time);

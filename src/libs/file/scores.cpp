@@ -2103,7 +2103,8 @@ std::optional<DanRecord> ScoresManager::get_dan_record(const std::string& player
     sqlite3_finalize(stmt);
     if (out && sqlite3_prepare_v2(db_fsd,
                                   "SELECT exam_bests FROM dan_scores WHERE player_id = ? AND course_id = ?"
-                                  " ORDER BY dan_score_id DESC LIMIT 1;",
+                                  // a row from the server (apply_remote_dans) has none: it must not hide them
+                                  " AND exam_bests <> '' ORDER BY dan_score_id DESC LIMIT 1;",
                                   -1, &stmt, nullptr) == SQLITE_OK) {
         sqlite3_bind_text(stmt, 1, player_id.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 2, course_id.c_str(), -1, SQLITE_TRANSIENT);
