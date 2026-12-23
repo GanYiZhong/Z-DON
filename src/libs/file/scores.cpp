@@ -1842,6 +1842,7 @@ std::optional<PlayerData> ScoresManager::get_player_data(const std::string& play
     p.modifier_ghost = get_zdon_option(player_id, "ghost") != 0;
     p.modifier_sudden_death = std::clamp(get_zdon_option(player_id, "sudden_death"), 0, 2);
     p.modifier_flashlight = get_zdon_option(player_id, "flashlight") != 0;
+    p.modifier_voice = get_zdon_option(player_id, "voice_off") == 0;
     return p;
 }
 
@@ -1940,6 +1941,7 @@ void ScoresManager::save_player_data(const PlayerData& player) {
     set_zdon_option(player.player_id, "ghost", player.modifier_ghost ? 1 : 0);
     set_zdon_option(player.player_id, "sudden_death", player.modifier_sudden_death);
     set_zdon_option(player.player_id, "flashlight", player.modifier_flashlight ? 1 : 0);
+    set_zdon_option(player.player_id, "voice_off", player.modifier_voice ? 0 : 1);
 }
 
 static void ensure_dan_table(sqlite3* db) {

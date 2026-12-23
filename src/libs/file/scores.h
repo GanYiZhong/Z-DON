@@ -38,6 +38,7 @@ struct PlayerData {
     bool modifier_ghost = false;       // Z-DON: zdon_player_options "ghost"
     int modifier_sudden_death = 0;     // Z-DON: zdon_player_options "sudden_death" (Modifiers::zdon_sudden_death)
     bool modifier_flashlight = false;  // Z-DON: zdon_player_options "flashlight"
+    bool modifier_voice = true;        // Z-DON: the combo call-outs' voice, zdon_player_options "voice_off" (inverted)
     int neiro_index = 0;
     Color chara_color_1 = Color{0x68, 0xBF, 0xC0, 0xFF};
     Color chara_color_2 = Color{0xF9, 0x47, 0x28, 0xFF};
@@ -314,5 +315,6 @@ inline Modifiers player_data_to_modifiers(const PlayerData& pd) {
     m.zdon_ghost = pd.modifier_ghost;
     m.zdon_sudden_death = pd.modifier_sudden_death;
     m.zdon_flashlight = pd.modifier_flashlight;
+    m.zdon_voice = pd.modifier_voice;
     return m;
 }

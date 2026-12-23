@@ -23,7 +23,7 @@ private:
 public:
     bool is_finished{false};
 
-    ComboAnnounce(int combo, double current_ms, PlayerNum player_num);
+    ComboAnnounce(int combo, double current_ms, PlayerNum player_num, bool voice = true);
 
     void update(double current_ms);
     void draw(float y);

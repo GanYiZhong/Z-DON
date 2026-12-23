@@ -25,6 +25,7 @@ static bool PlayerData::* find_bool_modifier(std::string_view name) {
         {"equal_speed", &PlayerData::modifier_equal_speed}, // Z-DON
         {"ghost", &PlayerData::modifier_ghost},             // Z-DON
         {"flashlight", &PlayerData::modifier_flashlight},   // Z-DON
+        {"voice", &PlayerData::modifier_voice},             // Z-DON
     };
 
     const auto modifier = std::ranges::find(modifiers, name, &BoolModifier::name);
@@ -58,6 +59,7 @@ ModifierSelector::ModifierSelector(PlayerNum player_num, PlayerData* player) : p
     mod_names.emplace_back("ghost");        // Z-DON PB pace
     mod_names.emplace_back("flashlight");   // Z-DON flashlight
     mod_names.emplace_back("sudden_death"); // Z-DON the play ends on a miss
+    mod_names.emplace_back("voice");        // Z-DON the arcade's: combo call-outs with or without the voice
     // battle mode plays for progress, so it has no auto row
     if (global_data.current_screen == "BATTLE_SELECT") {
         std::erase(mod_names, "auto");
@@ -219,11 +221,9 @@ std::string ModifierSelector::row_label(const std::string& n) const {
         return font_manager.get_text_label("modifier_name_" + n);
     }
     // Z-DON rows: the skin's modifier_name_<row>, else built in
-    static const std::pair<const char*, const char*> zdon_rows[] = {{"equal_speed", "equal_speed"},
-                                                                    {"zdon_fade", "fade"},
-                                                                    {"ghost", "ghost"},
-                                                                    {"flashlight", "flashlight"},
-                                                                    {"sudden_death", "sudden_death"}};
+    static const std::pair<const char*, const char*> zdon_rows[] = {
+        {"equal_speed", "equal_speed"},   {"zdon_fade", "fade"}, {"ghost", "ghost"}, {"flashlight", "flashlight"},
+        {"sudden_death", "sudden_death"}, {"voice", "voice"}};
     for (const auto& [row, key] : zdon_rows) {
         if (n == row) {
             std::string s = tex.skin_text(std::string("modifier_name_") + row, language);
@@ -288,7 +288,7 @@ std::vector<ModifierSelector::ModRow> ModifierSelector::lua_rows() {
             r.state = v ? 1 : 0;
             r.value = v ? font_manager.get_text_label("modifier_text_true")
                         : font_manager.get_text_label("modifier_text_false");
-            r.changed = v;
+            r.changed = v != (n == "voice"); // the voice is on by default
         }
         r.enabled = !is_confirmed && i >= current_mod_index;
         rows.push_back(std::move(r));

@@ -42,6 +42,8 @@ struct Modifiers {
     int zdon_sudden_death = 0;
     // Z-DON flashlight (song option): only the lane near the judge circle shows, closing in at 100 and 200 combo
     bool zdon_flashlight = false;
+    // Z-DON voice (song option, the arcade's): off = the combo call-outs show without their voice
+    bool zdon_voice = true;
     bool no_kusudama = false;
     bool zdon_subdiff_yono = false; // Z-DON recording: upstream's earlier simplification (zdon_subdiff_yono.cpp)
     // 2P: kusudamas only stay where both charts have one (llround(hit_ms)); the rest become balloons

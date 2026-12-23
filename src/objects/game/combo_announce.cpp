@@ -2,12 +2,13 @@
 
 #include "../../libs/audio/audio.h"
 
-ComboAnnounce::ComboAnnounce(int combo, double current_ms, PlayerNum player_num)
+ComboAnnounce::ComboAnnounce(int combo, double current_ms, PlayerNum player_num, bool voice)
     : combo(combo), wait(current_ms), player_num(player_num) {
     PlayerSoundScope audio_owner(player_num);
 
     fade = tex.require_animation<FadeAnimation>(65, true);
     fade->start();
+    audio_played = !voice;
 
     if (load("ComboAnnounce", "combo_announce", combo, static_cast<int>(player_num))) {
         fn_draw = lua_object["draw"];

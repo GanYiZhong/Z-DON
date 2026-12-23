@@ -1928,7 +1928,7 @@ void Player::note_correct(const Note& note, double current_ms) {
         if (combo % 100 == 0 || combo == 50 ||
             ((combo == 10 || combo == 30) && difficulty <= static_cast<int>(Difficulty::HARD))) {
             if (!global_data.zdon_ai.active || !tex.options[SCO::DISABLE_AI_COMBO_ANNOUNCE]) {
-                combo_announce = ComboAnnounce(combo, current_ms, player_num);
+                combo_announce = ComboAnnounce(combo, current_ms, player_num, modifiers.zdon_voice);
             }
         }
         max_combo = std::max(max_combo, combo);

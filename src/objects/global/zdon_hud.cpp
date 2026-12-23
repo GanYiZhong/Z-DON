@@ -101,6 +101,7 @@ namespace zhud {
                 {"equal_speed", {{"ja", "等速"}, {"en", "Constant speed"}, {"zh", "等速"}, {"ko", "등속"}}},
                 {"flashlight",
                  {{"ja", "フラッシュライト"}, {"en", "Flashlight"}, {"zh", "手電筒"}, {"ko", "플래시라이트"}}},
+                {"voice", {{"ja", "コンボボイス"}, {"en", "Combo voice"}, {"zh", "連擊語音"}, {"ko", "콤보 음성"}}},
                 {"sudden_death",
                  {{"ja", "ミスで終了"}, {"en", "Sudden death"}, {"zh", "失誤就結束"}, {"ko", "실수하면 종료"}}},
                 {"sudden_death_bad", {{"ja", "不可で終了"}, {"en", "On BAD"}, {"zh", "出不可"}, {"ko", "에구에서"}}},
