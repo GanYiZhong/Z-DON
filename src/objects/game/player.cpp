@@ -252,7 +252,14 @@ static const std::map<AnimIndex, std::pair<Player::AnimState, int>> ANIM_TABLE =
     {AnimIndex::DON_KUSU1P_IN, {Player::AnimState::ON_DEMAND, 3}},
     {AnimIndex::DON_KUSU1P_LOOP, {Player::AnimState::ON_DEMAND, 3}},
     {AnimIndex::DON_KUSU1P_NOBEAT, {Player::AnimState::ON_DEMAND, 3}},
+    {AnimIndex::DON_KUSU1P_SUCCESS01, {Player::AnimState::ON_DEMAND, 3}},
+    {AnimIndex::DON_KUSU1P_SUCCESS02, {Player::AnimState::ON_DEMAND, 3}},
 };
+
+static bool is_kusu_result(AnimIndex idx) {
+    return idx == AnimIndex::DON_KUSU1P_FAILURE || idx == AnimIndex::DON_KUSU1P_SUCCESS01 ||
+           idx == AnimIndex::DON_KUSU1P_SUCCESS02;
+}
 
 std::pair<Player::AnimState, int> Player::lookup_anim_priority(AnimIndex idx) {
     const auto it = ANIM_TABLE.find(idx);
@@ -357,6 +364,7 @@ void Player::spawn_ending_anim(Background* background) {
     if (!is_clear) {
         ending_anim.emplace("FailAnimation", "fail_animation", is_2p);
         kind = "fail";
+        apply_anim(AnimIndex::DON_NORM_DOWN);
     } else if (bad_count == 0) {
         ending_anim.emplace("FCAnimation", "fc_animation", is_2p, ok_count == 0, kusudama_partner != nullptr);
         kind = (ok_count == 0) ? "donderful" : "full_combo";
@@ -364,6 +372,7 @@ void Player::spawn_ending_anim(Background* background) {
     } else {
         ending_anim.emplace("ClearAnimation", "clear_animation", is_2p);
         kind = "clear";
+        apply_anim(AnimIndex::DON_NORM_UP);
     }
     if (ending_background && ending_background->wants_handle_ending()) {
         ending_background->handle_ending(player_num, kind);
@@ -1775,6 +1784,9 @@ void Player::play_note_manager(double current_ms, std::optional<Background>& bac
                     balloon_counter->has_popped()) { // the previous balloon's, right before
                     finish_balloon_counter();
                 }
+                if (note.type == NoteType::KUSUDAMA) { // like the arcade's: from its start, hit or not
+                    start_kusu_anim();
+                }
             }
             is_balloon = true;
         } else if (note.type == NoteType::TAIL) {
@@ -1888,8 +1900,15 @@ void Player::note_correct(const Note& note, double current_ms) {
 
     if (note.type < NoteType::BALLOON_HEAD) {
         combo++;
-        if ((miss_streak > 0 || combo % 10 == 0) && !is_gogo_time) {
-            apply_anim(AnimIndex::DON_COMBO);
+        // the arcade's (CHN05): the first hit after misses recovers, every 10 combo jumps (higher on a full gauge)
+        const bool recovers = miss_streak > 0;
+        if ((recovers || combo % 10 == 0) && !is_gogo_time) {
+            if (on_demand_state_anim.has_value() && is_kusu_result(on_demand_state_anim->index)) {
+                on_demand_state_anim.reset();
+            }
+            apply_anim(combo % 10 != 0  ? AnimIndex::DON_MISS_NORMAL
+                       : was_gauge_full ? AnimIndex::DON_FULL_COMBO
+                                        : AnimIndex::DON_COMBO);
         }
         if (combo % 100 == 0) {
             if (!global_data.zdon_ai.active || !tex.options[SCO::DISABLE_AI_COMBO_ANNOUNCE]) {
@@ -1990,7 +2009,7 @@ void Player::check_balloon(double current_ms, DrumType drum_type, const Note& ba
     }
 }
 
-void Player::check_kusudama(double current_ms, DrumType drum_type, const Note& balloon,
+void Player::check_kusudama(double ms_from_start, double current_ms, DrumType drum_type, const Note& balloon,
                             std::optional<Background>& background) {
     if (drum_type != DrumType::DON) {
         return;
@@ -2011,15 +2030,14 @@ void Player::check_kusudama(double current_ms, DrumType drum_type, const Note& b
         background->handle_kusudama(PlayerNum(is_2p + 1));
     }
     total_drumroll++;
-    score += 100;
-    score_counter.add_popup(100);
+    const int points = kusudama_partner ? 50 : 100; // shared by the two players, like the arcade's
+    score += points;
+    score_counter.add_popup(points);
     owner->kusudama_shared_hits++;
     owner->kusudama_counter->update(current_ms, owner->kusudama_shared_hits);
     // merge 4917fdc8 (upstream c44402e4): the Don's kusudama animation
     if (!kusu_anim) {
-        kusu_anim = true;
-        apply_anim(AnimIndex::DON_KUSU1P_NOBEAT);
-        apply_anim(AnimIndex::DON_KUSU1P_IN);
+        start_kusu_anim();
     } else {
         apply_anim(AnimIndex::DON_KUSU1P_LOOP);
     }
@@ -2028,6 +2046,9 @@ void Player::check_kusudama(double current_ms, DrumType drum_type, const Note& b
         play_as(PlayerNum::ALL, kusudama_pop_id, VolumePreset::HITSOUND); // shared by both players
 
         is_balloon = false;
+        // the arcade's two successes: 01, or 02 in the last quarter of its time
+        const double length = other_notes.size() > 1 ? other_notes[1].hit_ms - balloon.hit_ms : 0.0;
+        const bool barely = length > 0.0 && (ms_from_start - balloon.hit_ms) / length > 0.75;
         note_correct(balloon, current_ms);
 
         if (kusudama_partner && kusudama_partner != this && kusudama_partner->is_balloon &&
@@ -2039,16 +2060,22 @@ void Player::check_kusudama(double current_ms, DrumType drum_type, const Note& b
         }
 
         owner->kusudama_shared_hits = 0;
-        owner->end_kusu_anim();
+        owner->end_kusu_anim(barely ? AnimIndex::DON_KUSU1P_SUCCESS02 : AnimIndex::DON_KUSU1P_SUCCESS01);
     }
 }
 
-void Player::end_kusu_anim() {
+void Player::start_kusu_anim() {
+    kusu_anim = true;
+    apply_anim(AnimIndex::DON_KUSU1P_NOBEAT);
+    apply_anim(AnimIndex::DON_KUSU1P_IN);
+}
+
+void Player::end_kusu_anim(AnimIndex result) {
     for (Player* p : {this, kusudama_partner}) {
         if (p && p->kusu_anim) {
             p->kusu_anim = false;
             p->apply_anim(p->rest_anim());
-            p->apply_anim(AnimIndex::DON_KUSU1P_FAILURE);
+            p->apply_anim(result);
         }
     }
 }
@@ -2139,7 +2166,7 @@ void Player::check_note(double ms_from_start, DrumType drum_type, double current
         } else if (roll.type == NoteType::BALLOON_HEAD) {
             check_balloon(current_ms, drum_type, roll, background);
         } else if (roll.type == NoteType::KUSUDAMA) {
-            check_kusudama(current_ms, drum_type, roll, background);
+            check_kusudama(ms_from_start, current_ms, drum_type, roll, background);
         }
         return;
     }
@@ -2281,7 +2308,7 @@ void Player::kusudama_counter_manager(double current_ms) {
     if (!is_balloon && kusudama_counter.has_value() && !kusudama_counter->has_popped()) {
         if (kusudama_counter->can_miss()) {
             kusudama_counter->miss(current_ms);
-            end_kusu_anim();
+            end_kusu_anim(AnimIndex::DON_KUSU1P_FAILURE);
             audio.play_player_sound("kusudama_fail", PlayerNum::ALL, VolumePreset::SOUND);
             if (kusudama_partner) {
                 audio.play_sound("kusudama_fail_voice_1p", VolumePreset::VOICE);
@@ -2291,8 +2318,11 @@ void Player::kusudama_counter_manager(double current_ms) {
             }
         } else {
             kusudama_counter.reset();
-            end_kusu_anim();
+            end_kusu_anim(AnimIndex::DON_KUSU1P_FAILURE);
         }
+    }
+    if (!is_balloon && kusu_anim && !kusudama_owner()->kusudama_counter.has_value()) { // nobody hit it
+        end_kusu_anim(AnimIndex::DON_KUSU1P_FAILURE);
     }
     if (kusudama_counter.has_value()) {
         kusudama_counter->update(current_ms, kusudama_shared_hits);

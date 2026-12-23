@@ -3,6 +3,8 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "../../libs/judge.h"
+
 Gauge::Gauge(int total_notes, int difficulty, int level, PlayerNum player_num) : player_num(player_num) {
     this->difficulty = std::clamp(difficulty, 0, static_cast<int>(Difficulty::ONI));
     clear_points = this->difficulty <= static_cast<int>(Difficulty::EASY)   ? 6000
@@ -10,6 +12,7 @@ Gauge::Gauge(int total_notes, int difficulty, int level, PlayerNum player_num) :
                                                                             : 8000;
     const GaugeTable& table_row = table[this->difficulty][std::clamp(level - 1, 0, 9)];
     set_points_from_row(total_notes, table_row);
+    round_gauge_points(good_points, ok_points, bad_points);
     points = 0;
 
     if (this->difficulty == static_cast<int>(Difficulty::EASY)) {

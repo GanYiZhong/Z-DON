@@ -234,6 +234,16 @@ const GaugeCore::GaugeTable& GaugeCore::table_row(int difficulty, int level) {
     return rows[std::clamp(difficulty, 0, 3)][std::clamp(level - 1, 0, 9)];
 }
 
+// arcade charts carry whole numbers per note (out of 10000); a note never weighs nothing on very long charts
+void round_gauge_points(double& good, double& ok, double& bad) {
+    if (good < 1.0) {
+        return;
+    }
+    ok = std::round(ok);
+    bad = std::round(bad);
+    good = std::round(good);
+}
+
 GaugeCore::GaugeCore(int total_notes, int difficulty_param, int level) {
     difficulty = std::clamp(difficulty_param, 0, 3);
     clear_points = difficulty <= 0 ? 6000 : difficulty <= 2 ? 7000 : 8000;
@@ -242,6 +252,7 @@ GaugeCore::GaugeCore(int total_notes, int difficulty_param, int level) {
     good_points = (denom > 0.0) ? 1'000'000.0 / denom : 0;
     ok_points = good_points * row.ok_multiplier;
     bad_points = good_points * row.bad_multiplier;
+    round_gauge_points(good_points, ok_points, bad_points);
     points = 0;
 }
 
@@ -693,8 +704,9 @@ void JudgeCore::check_kusudama(double current_ms, DrumType drum_type, const Note
         owner->kusudama_shared_hits = 0;
     }
     total_drumroll++;
-    score += 100;
-    on_score_popup(100, true);
+    const int points = judge_partner() ? 50 : 100; // shared by the two players, like the arcade's
+    score += points;
+    on_score_popup(points, true);
     owner->kusudama_shared_hits++;
     const bool popped = owner->kusudama_shared_hits == balloon.count.value();
     on_kusudama_hit(owner, balloon, current_ms, popped);

@@ -470,6 +470,9 @@ void ScoresManager::load_score_cache() {
         s.max_combo = sqlite3_column_int(stmt, 8);
         s.crown = static_cast<Crown>(sqlite3_column_int(stmt, 9));
         s.rank = static_cast<Rank>(sqlite3_column_int(stmt, 10));
+        if (s.rank == Rank::_WHITE) { // stored before scores below half stopped counting
+            s.rank = rank_for_score(s.score);
+        }
         score_cache.emplace(std::move(key), s);
     }
     sqlite3_finalize(stmt);
@@ -1036,10 +1039,12 @@ int ScoresManager::get_zdon_option(const std::string& player_id, const std::stri
 std::array<int, 10> ScoresManager::get_zdon_record_counts(const std::string& player_id, int min_difficulty) {
     std::array<int, 10> counts{};
     sqlite3_stmt* stmt;
-    if (sqlite3_prepare_v2(db_fsd,
-                           "SELECT MAX(rank), MAX(crown) FROM scores WHERE player_id = ? AND difficulty >= ? "
-                           "GROUP BY hash, difficulty;",
-                           -1, &stmt, nullptr) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(
+            db_fsd,
+            "SELECT MAX(CASE WHEN rank = 1 AND score < 500000 THEN 0 ELSE rank END), MAX(crown) FROM scores "
+            "WHERE player_id = ? AND difficulty >= ? "
+            "GROUP BY hash, difficulty;",
+            -1, &stmt, nullptr) != SQLITE_OK) {
         return counts;
     }
     sqlite3_bind_text(stmt, 1, player_id.c_str(), -1, SQLITE_STATIC);

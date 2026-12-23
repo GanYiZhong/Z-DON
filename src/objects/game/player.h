@@ -365,7 +365,8 @@ private:
     bool balloon_idle = false;
     bool chara_at_balloon() const;
     bool kusu_anim = false;
-    void end_kusu_anim();
+    void start_kusu_anim();
+    void end_kusu_anim(AnimIndex result);
     AnimIndex rest_anim() const;
     void on_miss();
     Side autoplay_hit_side{Side::LEFT};
@@ -538,7 +539,7 @@ private:
     void check_balloon(double current_ms, DrumType drum_type, const Note& balloon,
                        std::optional<Background>& background);
 
-    void check_kusudama(double current_ms, DrumType drum_type, const Note& balloon,
+    void check_kusudama(double ms_from_start, double current_ms, DrumType drum_type, const Note& balloon,
                         std::optional<Background>& background);
 
     void check_note(double ms_from_start, DrumType drum_type, double current_ms, std::optional<Background>& background);

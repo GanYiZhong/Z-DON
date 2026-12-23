@@ -79,6 +79,8 @@ bool remove_note(std::deque<Note>& lane, const Note& note);
 
 bool is_judge_timeline_entry(const TimelineObject& entry);
 
+void round_gauge_points(double& good, double& ok, double& bad);
+
 class GaugeCore {
 public:
     GaugeCore(int total_notes, int difficulty, int level);

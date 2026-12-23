@@ -11,9 +11,7 @@
 #include <fstream>
 #include <limits>
 #include <numbers>
-#include <numeric>
 #include <optional>
-#include <random>
 #include <ranges>
 #include <spdlog/spdlog.h>
 #include <sstream>
@@ -1679,22 +1677,20 @@ void modifier_random(NoteList& notes, int value, uint32_t seed) {
         return;
     }
 
-    int percentage = (notes.notes.size() / 5) * value;
-    percentage = std::min(percentage, static_cast<int>(notes.notes.size()));
-
-    std::mt19937 gen(fixed_step::on() ? fixed_step::seed() : seed);
-
-    std::vector<int> indices(notes.notes.size());
-    // NOLINTNEXTLINE(modernize-use-ranges): std::ranges::iota is missing from the PS5 and iOS standard libraries
-    std::iota(indices.begin(), indices.end(), 0);
-    for (size_t i = indices.size() - 1; i > 0; --i) {
-        std::swap(indices[i], indices[gen() % (i + 1)]);
-    }
-
-    std::vector<int> selected_notes(indices.begin(), indices.begin() + percentage);
-
-    for (int i : selected_notes) {
-        notes.notes[i].type = flip_don_kat(notes.notes[i].type);
+    // the arcade's: each note on its own, 30% / 50%. The draw comes from the note's time and colour, so the same note
+    // on another branch of the chart turns out the same
+    const uint64_t chance = value == 1 ? 30 : 50;
+    const uint64_t base = fixed_step::on() ? fixed_step::seed() : seed;
+    for (Note& note : notes.notes) {
+        uint64_t x =
+            (base << 32) ^ (static_cast<uint64_t>(std::llround(note.hit_ms)) << 5) ^ static_cast<uint64_t>(note.type);
+        x += 0x9E3779B97F4A7C15ULL; // splitmix64
+        x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
+        x ^= x >> 31;
+        if (x % 100 < chance) {
+            note.type = flip_don_kat(note.type);
+        }
     }
 }
 

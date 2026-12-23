@@ -86,7 +86,10 @@ inline Rank rank_for_score(int score) {
     if (score >= 600000) {
         return Rank::_BRONZE;
     }
-    return Rank::_WHITE;
+    if (score >= 500000) {
+        return Rank::_WHITE;
+    }
+    return Rank::_NONE; // the arcade gives nothing below half
 }
 
 // Z-DON: one stored play (recent_plays)
