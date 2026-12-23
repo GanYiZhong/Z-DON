@@ -20,4 +20,5 @@ public:
     virtual void draw(float y);
 
     bool is_finished() const;
+    bool is_pad(DrumType t, Side s) const { return type == t && side == s; }
 };

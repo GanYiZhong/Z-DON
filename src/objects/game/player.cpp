@@ -2558,9 +2558,9 @@ void Player::cut_to_end(double now, int prev_good, int prev_ok, int prev_bad) {
 
 void Player::spawn_hit_effects(DrumType drum_type, Side side) {
     lane_hit_effect = LaneHitEffect(drum_type, Judgments::BAD); // judgment parameter workaround
-    if (draw_drum_hit_list.size() < 4) {
-        draw_drum_hit_list.push_back(std::make_unique<DrumHitEffect>(drum_type, side));
-    }
+    // one flash per pad, started again by every hit (the arcade's): fast rolls lost the newest ones
+    std::erase_if(draw_drum_hit_list, [&](const auto& hit) { return hit->is_pad(drum_type, side); });
+    draw_drum_hit_list.push_back(std::make_unique<DrumHitEffect>(drum_type, side));
 }
 
 void Player::allow_papamama() {
@@ -2863,7 +2863,7 @@ void Player::draw_synchro(double current_ms, const Note& note, float cx, float c
                              .y = cy + dy * s - t->y[0] - t->y2[0] / 2.0f,
                              .fade = fade});
     };
-    const double t = std::fmod(current_ms, 666.67) / 333.33;
+    const double t = std::fmod(current_ms, 333.33) / 166.67;
     const float phase = static_cast<float>(t < 1 ? t : 2 - t);
     draw_at(art.glow, 0, 0, Mirror::NONE, 0.6 + 0.4 * phase);
 
@@ -2897,7 +2897,7 @@ void Player::draw_tetunagi(double current_ms, const Note& note, float x, float y
         rx = lx + (arm_frame == 0 ? 38 : 40);
         ly = ry = MISS_Y[arm_frame];
     } else {
-        const double t = std::fmod(current_ms, 666.67) / 333.33;
+        const double t = std::fmod(current_ms, 333.33) / 166.67;
         const float swing = 32.0f * static_cast<float>(t < 1 ? t : 2 - t);
         ly = 58 + swing;
         ry = 90 - swing;
@@ -2947,11 +2947,12 @@ void Player::draw_notes(double current_ms, float y) {
         return;
     }
 
-    // the notes' faces: still, then moving every beat, then every half beat (combo_level)
+    // the notes' faces: still, then changing every half beat, then every quarter (combo_level; the arcade's:
+    // 40 steps a beat at its 120 fps, 20 or 10 steps a face)
     double eighth_in_ms = (bpm == 0) ? 0 : (60000.0 * 4.0 / bpm) / 8.0;
     int current_eighth = 0;
     if (const int level = combo_level(); level > 0 && eighth_in_ms != 0) {
-        current_eighth = static_cast<int>(current_ms / (level == 1 ? eighth_in_ms * 2.0 : eighth_in_ms));
+        current_eighth = static_cast<int>(current_ms / (level == 1 ? eighth_in_ms : eighth_in_ms / 2.0));
     }
 
     auto skip_note = [&](const Note& note) {

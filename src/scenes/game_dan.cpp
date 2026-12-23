@@ -212,16 +212,16 @@ void DanGameScreen::begin_song_presentation(const DanSongEntry& entry, int song_
 
     if (between.is_held()) { // closed over the last song's outro
         between.release(get_current_ms());
-        reset_song_clock(DanBetween::HELD_OPEN_MS);
+        reset_song_clock(DanBetween::HELD_OPEN_MS + DanBetween::MUSIC_AFTER_OPEN_MS - start_delay);
         return;
     }
     if (song_number == 1) { // the course opens on doors already closed
         between.start_closed(get_current_ms(), current_song_title, subtitle, parser->metadata.subtitle_full_display);
-        reset_song_clock(DanBetween::FIRST_OPEN_MS);
+        reset_song_clock(DanBetween::FIRST_OPEN_MS + DanBetween::MUSIC_AFTER_OPEN_MS - start_delay);
         return;
     }
     between.start(get_current_ms(), current_song_title, subtitle, parser->metadata.subtitle_full_display);
-    reset_song_clock(DanBetween::SONG_OPEN_MS);
+    reset_song_clock(DanBetween::SONG_OPEN_MS + DanBetween::MUSIC_AFTER_OPEN_MS - start_delay);
 }
 
 void DanGameScreen::close_doors_over_outro(const DanSongEntry& next) {
@@ -783,9 +783,9 @@ std::optional<Screens> DanGameScreen::update() {
 
     SessionData& sd = global_data.session_data[static_cast<int>(global_data.player_num)];
 
-    if (!failed_out && clock.position() >= players[0]->end_time + kSongResultMs) {
+    const bool final_song = song_index >= std::ssize(sd.dan.songs) - 1;
+    if (!failed_out && clock.position() >= players[0]->end_time + (final_song ? kDanResultMs : kSongResultMs)) {
         check_exam_failures(false, true);
-        const bool final_song = song_index >= std::ssize(sd.dan.songs) - 1;
         // a failed border ends the course after its song, whose music plays to its end like any other
         const bool is_last = final_song || std::ranges::any_of(exam_failed, [](bool failed) { return failed; });
         if (final_song && !score_saved) {
@@ -800,7 +800,8 @@ std::optional<Screens> DanGameScreen::update() {
         }
 
         if (is_last) {
-            if (!score_saved) {
+            const double since_end = clock.position() - players[0]->end_time;
+            if (!score_saved && since_end >= kDanResultMs) {
                 save_result_data(!final_song);
                 // the arcade's: the banner goes by the borders, not the gauge, and a course a border ends early has one
                 players[0]->dan_verdict = sd.dan_result_data.odai_result;
@@ -810,8 +811,7 @@ std::optional<Screens> DanGameScreen::update() {
                 }
                 score_saved = true;
             }
-            constexpr double RESULT_DELAY = 8533.34, MAX_TAIL = 20000.0;
-            const double since_end = clock.position() - players[0]->end_time;
+            constexpr double RESULT_DELAY = kDanResultMs + 5000.0, MAX_TAIL = 20000.0;
             const bool music_running = song_music && audio.is_sound_playing(*song_music);
             if (since_end >= RESULT_DELAY && (!music_running || since_end >= MAX_TAIL) &&
                 !result_transition.is_started) {
@@ -954,7 +954,7 @@ void DanGameScreen::draw() {
             zdon_lane3d::end_layer();
         }
         zdon_lane3d::begin_layer(Layer::OVERLAY);
-        draw_overlay_hud(true);
+        draw_overlay_hud(between.song_may_start()); // the title waits for the doors (the arcade's)
         zdon_lane3d::end_layer();
         zdon_lane3d::end_frame();
         between.draw(184 * tex.screen_scale); // the card between songs stays flat, like a transition
@@ -981,7 +981,7 @@ void DanGameScreen::draw() {
     if (background.has_value()) {
         background->draw_fore();
     }
-    draw_overlay();
+    draw_overlay(between.song_may_start());
 }
 
 void DanGameScreen::update_skip_dan() {

@@ -21,7 +21,8 @@ public:
     // the arcade's: closed this long after the last note, the outro still playing, and open 3 s after the music's end
     static constexpr double CLOSE_AFTER_NOTES_MS = 2000.0;
     static constexpr double HELD_OPEN_MS = 3000.0;
-    static constexpr double FIRST_OPEN_MS = 4000.0; // the course's first song
+    static constexpr double MUSIC_AFTER_OPEN_MS = 2167.0; // the doors start to open -> the song's audio (arcade)
+    static constexpr double FIRST_OPEN_MS = 4000.0;       // the course's first song
 
     // held: the doors stay closed until release()
     void start(double now, const std::string& title, const std::string& subtitle, bool show_subtitle,

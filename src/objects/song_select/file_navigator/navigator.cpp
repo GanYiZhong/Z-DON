@@ -5,6 +5,7 @@
 #include <iterator>
 #include <limits>
 #include <random>
+#include <unordered_set>
 
 #include "../../../libs/encoding.h"
 #include "../../../libs/file/filesystem.h"
@@ -1670,6 +1671,7 @@ void Navigator::load_collection_difficulty(const fs::path& path, const BoxDef& b
         int group; // Z-DON: the arcade's order, the charts nearest the goal first
     };
     std::vector<Hit> hits;
+    std::unordered_set<std::string> seen; // Z-DON: a chart kept in two folders is listed once, as on the arcade
 
     const int crown_needed = (order == 2)   ? static_cast<int>(Crown::CLEAR)
                              : (order == 3) ? static_cast<int>(Crown::FC)
@@ -1699,13 +1701,17 @@ void Navigator::load_collection_difficulty(const fs::path& path, const BoxDef& b
             continue;
         }
 
+        const auto& hashes = scores_manager.get_hashes(song_path);
+        const std::string& hash = hashes[course];
+        if (!hash.empty() && !seen.insert(hash).second) {
+            continue;
+        }
+
         bool unmet = false;
         int group = 0;
         if (crown_needed > 0) {
             unmet = true;
             int crown = 0;
-            const auto& hashes = scores_manager.get_hashes(song_path);
-            const std::string& hash = hashes[course];
             if (!hash.empty()) {
                 const std::string player = get_player_id(is_2p && sort_by_2p ? PlayerNum::P2 : global_data.player_num);
                 auto score = scores_manager.get_score(hash, course, player);
@@ -4203,6 +4209,7 @@ Statistics Navigator::get_statistics(const std::vector<fs::path>& paths, const s
         }
     }
 
+    std::array<std::unordered_set<std::string>, 5> seen; // Z-DON: a chart kept in two folders counts once
     for (const auto& [song_path, levels] : songs) {
         if (stop.stop_requested()) {
             break;
@@ -4214,10 +4221,13 @@ Statistics Navigator::get_statistics(const std::vector<fs::path>& paths, const s
                 continue;
             }
 
+            const std::string& hash = hashes[course];
+            if (!hash.empty() && !seen[course].insert(hash).second) {
+                continue;
+            }
             CourseStats& cs = stats[course][level];
             cs.total++;
 
-            const std::string& hash = hashes[course];
             if (hash.empty()) {
                 continue;
             }
