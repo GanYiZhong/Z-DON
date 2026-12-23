@@ -333,6 +333,7 @@ jobs:
 
   build-macos:
     name: Build on macOS
+    if: github.repository == 'Yonokid/YataiDON' # Z-DON: the release builds macOS; runners are too scarce for both
     runs-on: macos-26
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
