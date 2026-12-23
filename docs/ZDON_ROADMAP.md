@@ -2,6 +2,12 @@
 
 狀態：2026-12-22。上游同步到 `ab9218a8`。所有項目都用確定性證據驗證（見「驗證工具」），數字是當時這台機器量的。
 
+## 魂量格子發光、Green 過關背景退場（2026-12-23）
+
+- 新的一格淡入時，下一個沒有再加格的音符不再把它打斷（`Gauge::glow_from`；格數由 skin_config `game_gauge_cells`，預設 87）。
+- Green：魂量掉回過關線以下時，普通背景用 29 幀（60 fps，和 Nijiiro 的 fever_normal 相同）淡入蓋過過關背景，原本是瞬間切換。合作曲背景沒改。
+- 不做：雙人合併最近／最愛清單（只有兩張線上卡同時登入才有意義）。
+
 ## 合併上游 ae46d93a 與發光特效（2026-12-23）
 
 - 上游 `d47bb3d6`／`ae46d93a`：bgfx 後端拆成 `src/libs/gfx_bgfx/`（Z-DON 的空實作搬到 `gfx_bgfx.cpp`、`gfx_bgfx/mesh.cpp`）；咚的臉改用 cutout shader，透明角落不再擋住後面的外框，外框 pass 直接跳過臉（`null.fs` 刪除）；同骨架的模型共用一份動作（`shared_ptr`，Z-DON 的模型池也改存它）；F12 截圖移到換頁之前（照舊取 `density::capture()`）。
