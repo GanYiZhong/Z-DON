@@ -25,6 +25,10 @@ Gauge::Gauge(int total_notes, int difficulty, int level, PlayerNum player_num) :
 
     tamashii_fire_change = tex.require_animation<TextureChangeAnimation>(25, true);
     gauge_update_anim = tex.require_animation<FadeAnimation>(10, true);
+    if (const auto it = tex.skin_config_by_name.find("game_gauge_cells");
+        it != tex.skin_config_by_name.end() && it->second.x > 0) {
+        bar_cells = static_cast<int>(it->second.x + 0.5f);
+    }
 }
 
 Gauge Gauge::dan(const std::vector<DanSongEntry>& songs, const std::vector<int>& note_counts, PlayerNum player_num) {
@@ -81,8 +85,14 @@ void Gauge::apply_points_clamped(double delta) {
 }
 
 void Gauge::add_points(double delta) {
-    gauge_update_anim->start();
     apply_points_clamped(delta);
+    const auto cell = [this](double p) { return static_cast<int>(p * bar_cells / max_points); };
+    const bool glowing = gauge_update_anim->is_started && !gauge_update_anim->is_finished;
+    if (glowing && glow_from < previous_points && cell(points) == cell(previous_points)) {
+        return; // no new cell
+    }
+    glow_from = previous_points;
+    gauge_update_anim->start();
 }
 
 void Gauge::add_good() {
@@ -97,6 +107,7 @@ void Gauge::add_ok() {
 
 void Gauge::add_bad() {
     apply_points_clamped(bad_points);
+    glow_from = previous_points;
 
     // this comparison is safe because apply_points_clamped snaps points onto max_points when within POINTS_EPS
     const bool was_full = previous_points >= max_points;
@@ -148,6 +159,6 @@ void Gauge::draw(float y) {
         rainbow_fade *= static_cast<float>(std::clamp(1.0 - (now_ms - rainbow_end_ms) / RAINBOW_OUT_MS, 0.0, 1.0));
     }
     const int fire_frame = tamashii_fire_change ? static_cast<int>(tamashii_fire_change->attribute) : 0;
-    call(fn_draw, "Gauge:draw", y, points, previous_points, max_points, clear_points, get_is_clear(), get_is_rainbow(),
+    call(fn_draw, "Gauge:draw", y, points, glow_from, max_points, clear_points, get_is_clear(), get_is_rainbow(),
          anim_active, anim_alpha, rainbow_fade, rainbow_frac, fire_frame);
 }

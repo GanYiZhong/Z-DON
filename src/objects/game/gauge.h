@@ -18,7 +18,10 @@ public:
     void add_good();
     void add_ok();
     void add_bad();
-    void set_fraction(double fraction) { apply_points_clamped(fraction * max_points - points); }
+    void set_fraction(double fraction) {
+        apply_points_clamped(fraction * max_points - points);
+        glow_from = points;
+    }
     void update(double current_ms);
     void draw(float y = 0.0f);
     // a scene's own Lua child of Gauge; call before the first draw
@@ -68,6 +71,10 @@ private:
     float rainbow_frac = 0.0f;
     int difficulty;
     double previous_points = 0;
+    // Z-DON: the points before the hit that lit the newest cell, for the scripts: a hit that lights none leaves that
+    // cell's glow running (the arcade's cells each have their own)
+    double glow_from = 0;
+    int bar_cells = 87; // skin_config game_gauge_cells, as gauge.lua reads it
 
     struct GaugeTable {
         double soul_percent;
