@@ -76,90 +76,97 @@ namespace zdon_usio {
             lock.kat_frames = static_cast<int>(std::lround(kat_lock_ms / ARCADE_FRAME_MS));
         }
 
+        // The cabinet reads the sensors once a frame. Its reading is the last one of each frame here, and that one
+        // alone decides what is blocked. A stroke is reported as soon as a reading in the frame shows it; one that only
+        // the frame's last reading shows is reported with the next reading.
         DrumHit step(double now_ms, const std::array<int, 4>& value, const std::array<int, 4>& threshold) {
-            const double frames = std::max(0.0, now_ms - don_ms) / ARCADE_FRAME_MS;
-            const double don_floor = don_peak * 0.5 * std::pow(0.5, frames);
-            const double kat_floor = don_peak * RIM * std::pow(RIM, frames);
-            const int64_t frame = DrumLock::frame_at(now_ms);
-            if (frame != sampled_frame) {
-                // the reading the cabinet takes at a frame's end: a face still rising then blocks on
-                std::array<int, 2> rising{}; // rims, faces
-                for (size_t ch = 0; ch < 4; ch++) {
-                    const bool is_don = ch == 1 || ch == 2;
-                    if (last[ch] > sampled[ch] && last[ch] >= threshold[ch] &&
-                        last[ch] > (is_don ? don_floor : kat_floor)) {
-                        rising[is_don ? 1 : 0] = std::max(rising[is_don ? 1 : 0], last[ch]);
+            DrumHit hit;
+            const int64_t now_frame = DrumLock::frame_at(now_ms);
+            if (now_frame != frame) {
+                const Stroke end = look(last, threshold);
+                if (end.channel >= 0) {
+                    const bool counts = !lock.locked(frame);
+                    lock.touch(frame, is_don(end.channel));
+                    if (counts && !reported) {
+                        hit = report(end.channel, last);
                     }
                 }
-                if (frame == sampled_frame + 1 && (rising[0] > 0 || rising[1] > 0)) {
-                    lock.touch(sampled_frame, rising[1] > rising[0]);
-                }
+                const auto idle = static_cast<double>(std::min<int64_t>(now_frame - frame - 1, 1000));
+                don_mask = end.don_mask * std::pow(DON_FADE, idle);
+                kat_mask = end.kat_mask * std::pow(RIM, idle);
                 sampled = last;
-                sampled_frame = frame;
+                frame = now_frame;
+                reported = false;
             }
             last = value;
-            const bool locked = lock.locked(frame);
-            int blocked = -1; // the loudest of the rises the lock swallows
-            std::array<bool, 4> ready{};
             for (size_t ch = 0; ch < 4; ch++) {
-                const int v = value[ch];
                 // a sensor counts again once it fell under its threshold or to half of what it rose to
-                if (v < threshold[ch] || v * 2 <= peak[ch]) {
+                if (value[ch] < threshold[ch] || value[ch] * 2 <= peak[ch]) {
                     armed[ch] = true;
-                    peak[ch] = v;
+                    peak[ch] = value[ch];
                 }
-                peak[ch] = std::max(peak[ch], v);
-                const bool is_don = ch == 1 || ch == 2;
-                // above the last frame's reading, as the cabinet asks: a sensor still ringing down is no stroke
-                ready[ch] = armed[ch] && v >= threshold[ch] && v > sampled[ch] && v > (is_don ? don_floor : kat_floor);
-                if (locked && ready[ch] && (blocked < 0 || v > value[static_cast<size_t>(blocked)])) {
-                    blocked = static_cast<int>(ch);
-                }
-                if (v >= threshold[ch] && (locked || ready[ch])) {
-                    armed[ch] = false; // a rise during the lock is spent, like one that counted
-                }
+                peak[ch] = std::max(peak[ch], value[ch]);
             }
-            // a ringing face keeps its floor up
-            if (const int don = std::max(value[1], value[2]); don * 0.5 > don_floor) {
-                don_peak = don;
-                don_ms = now_ms;
+            if (hit.pad >= 0 || reported || lock.locked(frame)) {
+                return hit;
             }
-            if (locked) {
-                if (blocked >= 0) {
-                    lock.touch(frame, blocked == 1 || blocked == 2);
-                }
-                return {};
+            if (const int ch = look(value, threshold).channel; ch >= 0 && armed[static_cast<size_t>(ch)]) {
+                reported = true;
+                hit = report(ch, value);
             }
-            // the sensor furthest over its own threshold; a tie goes to the don
+            return hit;
+        }
+
+    private:
+        static constexpr double DON_FADE = 0.5;
+        static constexpr double RIM = 0.6325;
+
+        struct Stroke {
+            int channel = -1;
+            double don_mask = 0;
+            double kat_mask = 0;
+        };
+
+        static bool is_don(int channel) { return channel == 1 || channel == 2; }
+
+        // what the cabinet makes of these readings at this frame's end
+        [[nodiscard]] Stroke look(const std::array<int, 4>& value, const std::array<int, 4>& threshold) const {
+            // of the sensors above the last frame's reading, the one furthest over its own threshold; a tie is a don
             int best = -1;
             for (const int ch : {1, 2, 0, 3}) {
                 const auto c = static_cast<size_t>(ch);
-                if (ready[c] &&
+                if (value[c] > sampled[c] &&
                     (best < 0 || static_cast<int64_t>(value[c]) * threshold[static_cast<size_t>(best)] >
                                      static_cast<int64_t>(value[static_cast<size_t>(best)]) * threshold[c])) {
                     best = ch;
                 }
             }
-            if (best < 0) {
-                return {};
+            const int level = best >= 0 ? value[static_cast<size_t>(best)] : 0;
+            const int don = is_don(best) ? level : 0;
+            Stroke s{.don_mask = std::max(don_mask, don * 1.0) * DON_FADE,
+                     .kat_mask = std::max(kat_mask, don * 1.0) * RIM};
+            if (best >= 0 && level >= threshold[static_cast<size_t>(best)] &&
+                level > (is_don(best) ? s.don_mask : s.kat_mask)) {
+                s.channel = best;
             }
-            constexpr std::array<int, 4> PADS = {2, 0, 1, 3};
-            const bool is_don = best == 1 || best == 2;
-            lock.take(frame, is_don);
-            armed.fill(false); // one stroke, one hit: the sensors it also reached wait for the next rise
-            return {PADS[static_cast<size_t>(best)], best, value[static_cast<size_t>(best)]};
+            return s;
         }
 
-    private:
-        static constexpr double RIM = 0.6325;
+        DrumHit report(int channel, const std::array<int, 4>& value) {
+            constexpr std::array<int, 4> PADS = {2, 0, 1, 3};
+            armed.fill(false); // one stroke, one hit: the sensors it also reached wait for the next rise
+            return {PADS[static_cast<size_t>(channel)], channel, value[static_cast<size_t>(channel)]};
+        }
+
         std::array<bool, 4> armed{true, true, true, true};
         std::array<int, 4> peak{};
         DrumLock lock;
         std::array<int, 4> last{};    // the reading before this one
         std::array<int, 4> sampled{}; // the last reading of the frame before
-        int64_t sampled_frame = INT64_MIN / 2;
-        double don_peak = 0;
-        double don_ms = 0;
+        int64_t frame = 0;
+        bool reported = false; // a stroke of this frame went out already
+        double don_mask = 0;
+        double kat_mask = 0;
     };
 
 } // namespace zdon_usio
