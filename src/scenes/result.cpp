@@ -62,7 +62,8 @@ Screens ResultScreen::on_screen_end(Screens next_screen) {
         loading_graphic.reset();
     }
     // the retry mini-game restarts the song from this session
-    if (next_screen != Screens::RETRY_GAME && next_screen != Screens::WAIWAI_RETRY_GAME) {
+    if (next_screen != Screens::RETRY_GAME && next_screen != Screens::WAIWAI_RETRY_GAME &&
+        next_screen != replay_screen()) {
         reset_session();
     }
     players.clear(); // Z-DON: their Dons' models go back to the part pool for the next screen
@@ -139,6 +140,23 @@ void ResultScreen::begin_exit() {
     } else {
         start_fade_out();
     }
+}
+
+std::optional<Screens> ResultScreen::replay_song() {
+    if (exiting() || global_data.zdon_ai.play_all || !check_key_pressed(global_data.config->keys.restart_key)) {
+        return std::nullopt;
+    }
+    const auto next = replay_screen();
+    if (!next) {
+        return std::nullopt;
+    }
+    // the song played again is the same one of the credit
+    global_data.credit.songs_played = std::max(0, global_data.credit.songs_played - 1);
+    if (global_data.zdon_ai.active && global_data.zdon_ai.finished && !global_data.zdon_ai_credit.empty()) {
+        global_data.zdon_ai_credit.pop_back();
+    }
+    spdlog::info("Result: the song is played again");
+    return on_screen_end(*next);
 }
 
 void ResultScreen::start_fade_out() {
@@ -251,6 +269,9 @@ std::optional<Screens> ResultScreen::update() {
     }
     update_players(current_time);
 
+    if (const auto again = replay_song()) {
+        return again;
+    }
     update_input_and_timeout(current_time);
 
     if (zdon_freeze_exit == 2) {

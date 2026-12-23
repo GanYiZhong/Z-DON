@@ -69,6 +69,7 @@ class WaiwaiResultScreen : public ResultScreen {
     bool reveal_done = false;
 
 protected:
+    std::optional<Screens> replay_screen() const override { return std::nullopt; }
     double reveal_end_ms() override;
     bool run_failed() const override;
 

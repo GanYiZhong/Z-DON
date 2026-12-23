@@ -14,6 +14,7 @@ private:
     void keep_online_room(double now);
 
 protected:
+    std::optional<Screens> replay_screen() const override;
     bool zdon_two_boards() const override { return true; }
 
 public:

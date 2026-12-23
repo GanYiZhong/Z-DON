@@ -81,6 +81,13 @@ void Result2PScreen::on_screen_start() {
     }
 }
 
+std::optional<Screens> Result2PScreen::replay_screen() const {
+    if (zdon_online.active()) {
+        return std::nullopt; // the other player would be left behind
+    }
+    return Screens::GAME_2P;
+}
+
 std::optional<Screens> Result2PScreen::update() {
     if (const auto failed_start = Screen::update()) {
         return failed_start;
@@ -122,6 +129,9 @@ std::optional<Screens> Result2PScreen::update() {
     update_players(current_time);
     keep_online_room(current_time);
 
+    if (const auto again = replay_song()) {
+        return again;
+    }
     update_input_and_timeout(current_time);
 
     if (zdon_freeze_exit == 2) { // zdon_end_over_result: the held summary frame goes under the ending curtain

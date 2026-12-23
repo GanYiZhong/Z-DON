@@ -99,6 +99,7 @@ protected:
     bool owns_back_key() const override { return board.has_value(); }
     Screens select_screen() const override { return Screens::BATTLE_SELECT; }
     bool run_failed() const override { return false; }
+    std::optional<Screens> replay_screen() const override { return std::nullopt; }
     double reveal_end_ms() override { return board ? 0.0 : ResultScreen::reveal_end_ms(); }
     void handle_input(double current_ms) override {
         if (!board) {

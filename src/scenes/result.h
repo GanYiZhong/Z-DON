@@ -48,6 +48,9 @@ protected:
     virtual bool owns_back_key() const { return false; } // a result board reads it instead
     virtual Screens select_screen() const { return Screens::SONG_SELECT; }
     bool retry_pending() const;
+    // Z-DON: the restart key plays the song again at once; the screen it starts (none: not in this mode)
+    virtual std::optional<Screens> replay_screen() const { return Screens::GAME; }
+    std::optional<Screens> replay_song();
     bool exiting() const;
     void begin_exit();
     void start_fade_out(); // the game over overlay instead when the credit ends there
