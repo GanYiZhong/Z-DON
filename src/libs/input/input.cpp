@@ -64,6 +64,11 @@ static bool sdl_joysticks_init_done = false;
 static void refresh_sdl_joysticks() {
     bool& init_done = sdl_joysticks_init_done;
     if (!init_done) {
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__SWITCH__))
+        // Z-DON: only this thread reads the pads (poll_keyboard_once). By default the main thread's event pump reads
+        // them too, once a frame, and the two waited for each other's lock: a frame held up by a pad being looked for
+        SDL_SetHint(SDL_HINT_AUTO_UPDATE_JOYSTICKS, "0");
+#endif
         if (!SDL_InitSubSystem(SDL_INIT_JOYSTICK)) {
             spdlog::error("Failed to init SDL joystick subsystem: {}", SDL_GetError());
             return; // retry on the next call instead of latching a failed init
@@ -988,7 +993,11 @@ void poll_keyboard_once() {
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__SWITCH__))
     // SDL reads the devices only when the main thread pumps events, once a frame: a pad's or HID drum's hit waited
     // for the frame, and one pressed and let go inside a long frame was lost. Read them here, as the keyboard is.
-    if (!sdl_gamepads.empty() || !sdl_joysticks.empty()) {
+    // Without a pad open, twice a second is enough to notice one being plugged in.
+    static double looked_at_ms = -1e9;
+    if (const double now = get_current_ms();
+        !sdl_gamepads.empty() || !sdl_joysticks.empty() || now - looked_at_ms > 500.0) {
+        looked_at_ms = now;
         SDL_UpdateJoysticks();
     }
 #endif
