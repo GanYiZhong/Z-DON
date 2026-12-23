@@ -10,6 +10,10 @@ Fireworks::Fireworks() {
 
     explosion_anim->start();
     t_explosion = tex.get_texture("gogo_time/explosion");
+    if (const auto it = tex.skin_config_by_name.find("zdon_gogo_explosion_add");
+        it != tex.skin_config_by_name.end() && it->second.x > 0) {
+        blend = blend_mode::ADDITIVE;
+    }
 }
 
 void Fireworks::update(double current_ms) {
@@ -30,7 +34,8 @@ void Fireworks::draw() {
                                                .mirror = i >= 4 ? Mirror::HORIZONTAL : Mirror::NONE,
                                                .origin = {w / 2, h / 2},
                                                .rotation = ANGLE[i] * t->x,
-                                               .index = i});
+                                               .index = i,
+                                               .blend = blend});
             }
             return;
         }
@@ -48,7 +53,8 @@ void Fireworks::draw() {
             tex.draw_texture(t_explosion,
                              {.frame = static_cast<int>(explosion_anim->attribute),
                               .mirror = (mirror_from >= 0 && i >= mirror_from) ? Mirror::HORIZONTAL : Mirror::NONE,
-                              .index = i});
+                              .index = i,
+                              .blend = blend});
         }
     }
 }

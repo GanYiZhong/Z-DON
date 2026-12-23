@@ -192,7 +192,7 @@ private:
     std::vector<std::vector<int>>
         part_blend_indices; // alpha-blended (_A_AB / glTF BLEND) materials: drawn after the face
     std::vector<int> part_face_material_index;
-    std::vector<ModelAnimation*> part_anims;
+    std::vector<std::shared_ptr<ModelAnimation[]>> part_anims;
     std::vector<int> part_anim_count;
     // Z-DON part pool (see chara_3d.cpp): the key a part goes back under (empty: not poolable), and
     // the textures this Don replaced (restored before the part goes back)
@@ -270,7 +270,6 @@ private:
     int last_rw = 0;
     int last_rh = 0;
 
-    Shader null_shader;
     Shader face_shader;
     Shader cutout_shader;
     Shader outline_shader;

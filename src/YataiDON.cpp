@@ -894,6 +894,40 @@ static void update_discord_presence(Screens screen) {
 }
 #endif
 
+static void save_screenshot(Screens screen) {
+    Image image = density::capture(); // the density target's full size
+    if (!image.data) {
+        spdlog::error("Screenshot failed: the backend returned no image");
+        return;
+    }
+    if (screen == Screens::RESULT && tex.options[SCO::CROP_RESULT_SCREENSHOT]) {
+        const auto image_width = static_cast<float>(image.width);
+        const auto crop_height = static_cast<float>(image.height / 2);
+        Image top = image_from_image(image, {0, 0, image_width, crop_height});
+        unload_image(image);
+        image = top;
+    }
+    const PlayerNum p = global_data.player_num == PlayerNum::P2 ? PlayerNum::P2 : PlayerNum::P1;
+    const SessionData& sd = global_data.session_data[static_cast<int>(p)];
+    const std::time_t now = std::time(nullptr);
+    char date[32];
+    std::strftime(date, sizeof(date), "%Y-%m-%d_%H-%M-%S", std::localtime(&now));
+    std::string name = std::string(date) + "_" + sd.song_title + "_" + std::to_string(sd.selected_difficulty);
+    for (char& c : name) {
+        if (c == ' ' || std::strchr("/\\:*?\"<>|", c)) {
+            c = '_';
+        }
+    }
+    fs::create_directories("Screenshots");
+    const std::string path = "Screenshots/" + name + ".png";
+    if (export_image(image, path.c_str())) {
+        spdlog::info("Screenshot saved: {}", path);
+    } else {
+        spdlog::error("Screenshot failed: {}", path);
+    }
+    unload_image(image);
+}
+
 static void run_frame() {
     PROFILE_FRAME();
     PROFILE_SCOPE();
@@ -1256,6 +1290,9 @@ static void run_frame() {
                                        // in static destructors with the worker threads still running)
         }
 
+        if (key_pressed(SDL_SCANCODE_F12)) {
+            save_screenshot(L.current_screen); // before the swap, while the backends can still read this frame
+        }
         // tear-free pacing: the extra (input) frames of a refresh are not presented
         if (!next_screen.has_value() && vblank_pacing::present_this_frame() && !zdon_record::skip_present()) {
             vblank_pacing::before_present();
@@ -1271,36 +1308,6 @@ static void run_frame() {
         } else {
             zhud::toast(zhud::text("update_failed"));
         }
-    }
-
-    if (key_pressed(SDL_SCANCODE_F12)) {
-        Image image = density::capture(); // the density target's full size
-        if (L.current_screen == Screens::RESULT && tex.options[SCO::CROP_RESULT_SCREENSHOT]) {
-            const auto image_width = static_cast<float>(image.width);
-            const auto crop_height = static_cast<float>(image.height / 2);
-            Image top = image_from_image(image, {0, 0, image_width, crop_height});
-            unload_image(image);
-            image = top;
-        }
-        const PlayerNum p = global_data.player_num == PlayerNum::P2 ? PlayerNum::P2 : PlayerNum::P1;
-        const SessionData& sd = global_data.session_data[static_cast<int>(p)];
-        const std::time_t now = std::time(nullptr);
-        char date[32];
-        std::strftime(date, sizeof(date), "%Y-%m-%d_%H-%M-%S", std::localtime(&now));
-        std::string name = std::string(date) + "_" + sd.song_title + "_" + std::to_string(sd.selected_difficulty);
-        for (char& c : name) {
-            if (c == ' ' || std::strchr("/\\:*?\"<>|", c)) {
-                c = '_';
-            }
-        }
-        fs::create_directories("Screenshots");
-        const std::string path = "Screenshots/" + name + ".png";
-        if (export_image(image, path.c_str())) {
-            spdlog::info("Screenshot saved: {}", path);
-        } else {
-            spdlog::error("Screenshot failed: {}", path);
-        }
-        unload_image(image);
     }
 
     texture_lazy::warm_tick(); // Z-DON: textures the screen will draw, uploaded ahead in the frame's spare time
