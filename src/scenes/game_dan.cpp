@@ -67,12 +67,12 @@ void DanGameScreen::init_dan() {
     total_notes = 0;
     song_note_counts.clear();
     song_note_limits.clear();
-    song_has_rolls.clear();
+    song_rolls.clear();
     song_stats.clear();
     prev_score = 0;
     for (const auto& entry : sd.dan.songs) {
         int count = 0, limit = 0;
-        bool rolls = false;
+        Player::RollsLeft rolls;
         try {
             SongParser sp(entry.song_path);
             auto [notes, bm, be, bn] = sp.notes_to_position(entry.difficulty);
@@ -85,22 +85,20 @@ void DanGameScreen::init_dan() {
                 return static_cast<int>(std::ranges::count_if(
                     list.notes, [](const Note& n) { return n.type >= NoteType::DON && n.type <= NoteType::KAT_L; }));
             };
-            const auto has_rolls = [](const NoteList& list) {
-                return std::ranges::any_of(list.notes, [](const Note& n) {
-                    return n.type >= NoteType::ROLL_HEAD && n.type != NoteType::TAIL;
-                });
-            };
             limit = count;
-            rolls = has_rolls(notes);
+            rolls = Player::count_rolls(notes.notes);
             for (size_t i = 0; i < std::max({bm.size(), be.size(), bn.size()}); i++) {
-                int most = 0;
+                int most = 0, most_balloon = 0;
                 for (const auto* route : {&bm, &be, &bn}) {
                     if (i < route->size()) {
                         most = std::max(most, drum_notes((*route)[i]));
-                        rolls = rolls || has_rolls((*route)[i]);
+                        const Player::RollsLeft section = Player::count_rolls((*route)[i].notes);
+                        rolls.rolls = rolls.rolls || section.rolls;
+                        most_balloon = std::max(most_balloon, section.balloon_hits);
                     }
                 }
                 limit += most;
+                rolls.balloon_hits += most_balloon;
                 count += i < bm.size() ? drum_notes(bm[i]) : 0;
             }
         } catch (const std::exception& e) {
@@ -108,7 +106,7 @@ void DanGameScreen::init_dan() {
         }
         song_note_counts.push_back(count);
         song_note_limits.push_back(limit);
-        song_has_rolls.push_back(rolls);
+        song_rolls.push_back(rolls);
         total_notes += count;
     }
     if (total_notes == 0) {
@@ -334,8 +332,15 @@ DanInfoCache DanGameScreen::calculate_dan_info() {
     Player* p = players[0].get();
     int used = p->get_good() + p->get_ok() + p->get_bad();
     cache.remaining_notes = std::max(0, total_notes - used);
-    const bool near_end = total_notes * 0.10f > cache.remaining_notes;
-    const bool just_before_end = total_notes * 0.05f > cache.remaining_notes;
+    // the arcade's last 10 % and 5 %: of the notes of the song being played, against what is left of that song -- and
+    // of the songs after it for a border over the whole course
+    const int song_total = song_index < std::ssize(song_note_counts) ? song_note_counts[song_index] : total_notes;
+    const int song_left =
+        std::max(0, song_total - (p->get_good() + p->get_ok() + p->get_bad() - prev_good - prev_ok - prev_bad));
+    int after = 0;
+    for (int i = song_index + 1; i < std::ssize(song_note_counts); i++) {
+        after += song_note_counts[i];
+    }
 
     const auto& exams = global_data.session_data[static_cast<int>(global_data.player_num)].dan.exams;
     for (const auto& exam : exams) {
@@ -343,6 +348,10 @@ DanInfoCache DanGameScreen::calculate_dan_info() {
         info.exam_type = exam.type;
         info.exam_range = exam.range;
         info.red_value = exam.gothrough ? exam.red : exam_for(exam, std::min(song_index, 2)).red;
+
+        const int left = song_left + (exam.gothrough ? after : 0);
+        const bool near_end = song_total * 0.10f > left;
+        const bool just_before_end = song_total * 0.05f > left;
 
         int val = get_exam_progress(exam);
         float progress = (exam.red > 0) ? static_cast<float>(val) / exam.red : 0.0f;
@@ -460,11 +469,12 @@ bool DanGameScreen::exam_out_of_reach(const Exam& exam, int value) const {
     const Player& p = *players[0];
     int notes =
         song_note_limits[song_index] - (p.get_good() + p.get_ok() + p.get_bad() - prev_good - prev_ok - prev_bad);
-    bool rolls = p.zdon_rolls_left();
+    Player::RollsLeft rolls = p.zdon_rolls_left();
     if (exam.gothrough) {
         for (size_t i = song_index + 1; i < song_note_limits.size(); i++) {
             notes += song_note_limits[i];
-            rolls = rolls || song_has_rolls[i];
+            rolls.rolls = rolls.rolls || song_rolls[i].rolls;
+            rolls.balloon_hits += song_rolls[i].balloon_hits;
         }
     }
     notes = std::max(0, notes);
@@ -475,10 +485,11 @@ bool DanGameScreen::exam_out_of_reach(const Exam& exam, int value) const {
         return p.get_combo() - (exam.gothrough ? 0 : song_combo_base) + notes < exam.red;
     }
     if (exam.type == "renda") {
-        return !rolls;
+        return !rolls.any();
     }
     if (exam.type == "hit") {
-        return !rolls && value + notes < exam.red;
+        // with only balloons left there is an upper limit
+        return !rolls.rolls && value + notes + rolls.balloon_hits < exam.red;
     }
     return false; // score and gauge: at the end
 }

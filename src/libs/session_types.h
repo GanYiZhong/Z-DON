@@ -51,6 +51,16 @@ inline std::string_view dan_bar_state(const Exam& exam, int value, bool live = f
         }
         // fall through to the flat palette -- no `max` during play
     }
+    // from the red border to the gold one the arcade's bar changes at a third and at two thirds
+    if (live && !down && exam.red > 0 && exam.gold > exam.red && value >= exam.red) {
+        const float way = static_cast<float>(value - exam.red) / static_cast<float>(exam.gold - exam.red);
+        if (way >= 0.66f) {
+            return "max_soon2";
+        }
+        if (way >= 0.33f) {
+            return "max_soon";
+        }
+    }
     int gauge = (exam.red > 0) ? static_cast<int>(std::floor(100.0 * value / exam.red)) : 100;
     gauge = std::clamp(gauge, 0, 100);
     if (down) {

@@ -254,7 +254,13 @@ public:
         return lane_cover_tex_id ? virtual_to_screen_x(lane_cover_tex_id->scissor_right()) : 0;
     }
     bool zdon_input_closed = false; // the result is coming: presses are taken and dropped, without a sound
-    bool zdon_rolls_left() const;
+    struct RollsLeft {
+        bool rolls = false;   // a drumroll still to come or going on: no upper limit of hits
+        int balloon_hits = 0; // the hits the balloons and kusudamas can still take
+        bool any() const { return rolls || balloon_hits > 0; }
+    };
+    static RollsLeft count_rolls(const std::deque<Note>& notes);
+    RollsLeft zdon_rolls_left() const;
     void set_is_dan(bool v) { is_dan = v; }
     bool get_is_dan() const { return is_dan; }
 

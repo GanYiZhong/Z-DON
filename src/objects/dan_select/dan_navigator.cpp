@@ -289,6 +289,10 @@ std::optional<DanSongEntry> DanNavigator::load_song_entry(const rapidjson::Value
 
         std::string genre_label;
         int genre = box_genre(path_opt->parent_path().parent_path(), &genre_label);
+        if (genre < 0 || genre > static_cast<int>(GenreIndex::NAMCO)) {
+            genre =
+                static_cast<int>(GenreIndex::NAMCO); // no banner for the others (none, dan, ...): it stopped the draw
+        }
 
         bool hidden = chart.HasMember("hidden") && chart["hidden"].IsBool() && chart["hidden"].GetBool();
         if (chart.HasMember("title_show") && chart["title_show"].IsBool() && !chart.HasMember("hidden")) {

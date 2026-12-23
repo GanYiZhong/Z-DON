@@ -2066,23 +2066,38 @@ int Player::combo_level() const {
     return static_cast<int>(std::ranges::count_if(steps, [this](int s) { return combo >= s; }));
 }
 
-// a roll, balloon or kusudama still to come in this song (any branch), or going on
-bool Player::zdon_rolls_left() const {
-    const auto is_roll = [](const Note& n) {
-        return n.type == NoteType::ROLL_HEAD || n.type == NoteType::ROLL_HEAD_L || n.type == NoteType::BALLOON_HEAD ||
-               n.type == NoteType::KUSUDAMA;
-    };
-    if (is_drumroll || is_balloon || std::ranges::any_of(other_notes, is_roll)) {
-        return true;
-    }
-    for (const auto* route : {&branch_m, &branch_e, &branch_n}) {
-        for (const NoteList& section : *route) {
-            if (std::ranges::any_of(section.notes, is_roll)) {
-                return true;
-            }
+// the drumrolls and the balloon hits in a list of notes
+Player::RollsLeft Player::count_rolls(const std::deque<Note>& notes) {
+    RollsLeft left;
+    for (const Note& n : notes) {
+        if (n.type == NoteType::ROLL_HEAD || n.type == NoteType::ROLL_HEAD_L) {
+            left.rolls = true;
+        } else if (n.type == NoteType::BALLOON_HEAD || n.type == NoteType::KUSUDAMA) {
+            left.balloon_hits += std::max(1, n.count.value_or(1));
         }
     }
-    return false;
+    return left;
+}
+
+// what is still to come in this song (of a branch the route with the most), the roll or balloon going on included
+Player::RollsLeft Player::zdon_rolls_left() const {
+    RollsLeft left = count_rolls(other_notes);
+    left.rolls = left.rolls || is_drumroll;
+    if (is_balloon) {
+        left.balloon_hits = std::max(1, left.balloon_hits - curr_balloon_count);
+    }
+    for (size_t i = 0; i < std::max({branch_m.size(), branch_e.size(), branch_n.size()}); i++) {
+        int most = 0;
+        for (const auto* route : {&branch_m, &branch_e, &branch_n}) {
+            if (i < route->size()) {
+                const RollsLeft section = count_rolls((*route)[i].notes);
+                left.rolls = left.rolls || section.rolls;
+                most = std::max(most, section.balloon_hits);
+            }
+        }
+        left.balloon_hits += most;
+    }
+    return left;
 }
 
 void Player::check_drumroll(double current_ms, DrumType drum_type, std::optional<Background>& background) {
