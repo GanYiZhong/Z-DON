@@ -65,6 +65,7 @@ Background::Background(PlayerNum player_num, float bpm, const std::string& scene
         fn_handle_balloon_end = lua_object["handle_balloon_end"];
         fn_handle_gogo = lua_object["handle_gogo"];
         fn_handle_miss_streak = lua_object["handle_miss_streak"];
+        fn_handle_restart = lua_object["handle_restart"];
     }
 }
 
@@ -150,6 +151,10 @@ void Background::handle_score(PlayerNum player_num, int score) {
 void Background::handle_ending(PlayerNum player_num, const std::string& kind) {
     PlayerSoundScope audio_owner(player_num);
     invoke(fn_handle_ending, "handle_ending", static_cast<int>(player_num), kind);
+}
+
+void Background::handle_restart() {
+    invoke(fn_handle_restart, "handle_restart");
 }
 
 void Background::draw_ending(PlayerNum player_num) {

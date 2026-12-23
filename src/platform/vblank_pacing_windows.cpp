@@ -537,7 +537,8 @@ namespace vblank_pacing {
         if (!S.active && !S.log) {
             return;
         }
-        const double now = get_current_ms();
+        double now = get_current_ms();
+        const double ready = now;
         if (S.log) {
             // the last three: when the frame was ready to present (-1: not presented), the vblank it was meant for
             // (ready after it, the previous picture stayed one refresh longer: a skip on screen) and how far ahead
@@ -548,6 +549,7 @@ namespace vblank_pacing {
         }
         if (now - S.last_query_ms > 500.0) {
             query_grid(now);
+            now = get_current_ms(); // the sleep below starts here, not before the query
         }
         if (!S.active || !S.grid) {
             S.scheduled_ms = -1.0; // the main loop's limiter (if any) paces
@@ -557,7 +559,7 @@ namespace vblank_pacing {
         }
         // the work up to the swap: with vsync a shown frame's swap may wait for the refresh, which is not work
         // (it would push the lead up to the whole period)
-        const double work_end = (S.work_end_ms > S.last_frame_ms && S.work_end_ms <= now) ? S.work_end_ms : now;
+        const double work_end = (S.work_end_ms > S.last_frame_ms && S.work_end_ms <= ready) ? S.work_end_ms : ready;
         S.work_end_ms = -1.0;
         if (S.cur_shown) {
             S.work.push_back(work_end - S.last_frame_ms);

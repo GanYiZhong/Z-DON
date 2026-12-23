@@ -1,5 +1,6 @@
 #include "zdon_online.h"
 
+#include <random>
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
@@ -7,6 +8,11 @@
 #include "gfx/color_utils.h"
 
 ZdonOnline zdon_online;
+
+uint32_t zdon_online_seed() {
+    static const uint32_t seed = std::random_device{}() | 1u;
+    return seed;
+}
 
 void ZdonOnline::read_modifiers(const std::string& json) {
     rapidjson::Document doc;

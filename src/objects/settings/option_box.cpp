@@ -1113,6 +1113,11 @@ void KeybindOptionBox::update(double current_time) {
     }
     is_highlighted = false;
     capture_done = true;
+    if (key == SDL_SCANCODE_ESCAPE && path != "keys/back_key") { // Z-DON: cancels, as everywhere else
+        audio.play_sound("kat", VolumePreset::HITSOUND);
+        rebuild_text();
+        return;
+    }
     if (p1_drum_key_taken(path, key)) {
         audio.play_sound("kat", VolumePreset::HITSOUND);
         value_text = std::make_unique<OutlinedText>(settings_builtin_text("key_in_use"), option_font_size(),

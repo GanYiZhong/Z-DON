@@ -632,34 +632,20 @@ void ScoresManager::py_taiko_import(const fs::path& old_db_path) {
             continue;
         }
 
-        // Insert or update score
+        // Z-DON: always a row of its own, as every play has: the update wrote it over every play of the song
         {
             sqlite3_stmt* ins_stmt;
             std::string ins_query =
-                exists
-                    ? "UPDATE scores SET score = ?, good = ?, ok = ?, bad = ?, drumroll = ?, max_combo = ?, crown = ? "
-                      "WHERE player_id = '" +
-                          player_1 + "' AND hash = ? AND difficulty = ?;"
-                    : "INSERT INTO scores "
-                      "(player_id, hash, difficulty, score, good, ok, bad, drumroll, max_combo, crown, rank) "
-                      "VALUES ('" +
-                          player_1 + "', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0);";
+                "INSERT INTO scores "
+                "(player_id, hash, difficulty, score, good, ok, bad, drumroll, max_combo, crown, rank) "
+                "VALUES ('" +
+                player_1 + "', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0);";
             if (sqlite3_prepare_v2(db_fsd, ins_query.c_str(), -1, &ins_stmt, nullptr) != SQLITE_OK) {
-                spdlog::warn("py_taiko_import: failed to prepare {} statement, skipping", exists ? "update" : "insert");
+                spdlog::warn("py_taiko_import: failed to prepare insert statement, skipping");
                 skipped++;
                 continue;
             }
-            if (exists) {
-                sqlite3_bind_int(ins_stmt, 1, score_val);
-                sqlite3_bind_int(ins_stmt, 2, good);
-                sqlite3_bind_int(ins_stmt, 3, ok);
-                sqlite3_bind_int(ins_stmt, 4, bad);
-                sqlite3_bind_int(ins_stmt, 5, drumroll);
-                sqlite3_bind_int(ins_stmt, 6, combo);
-                sqlite3_bind_int(ins_stmt, 7, crown_val);
-                sqlite3_bind_text(ins_stmt, 8, new_hash.c_str(), -1, SQLITE_TRANSIENT);
-                sqlite3_bind_int(ins_stmt, 9, diff);
-            } else {
+            {
                 sqlite3_bind_text(ins_stmt, 1, new_hash.c_str(), -1, SQLITE_TRANSIENT);
                 sqlite3_bind_int(ins_stmt, 2, diff);
                 sqlite3_bind_int(ins_stmt, 3, score_val);
@@ -673,8 +659,8 @@ void ScoresManager::py_taiko_import(const fs::path& old_db_path) {
             if (sqlite3_step(ins_stmt) == SQLITE_DONE) {
                 imported++;
             } else {
-                spdlog::warn("py_taiko_import: failed to {} score for '{}' diff {}: {}", exists ? "update" : "insert",
-                             en, diff, sqlite3_errmsg(db_fsd));
+                spdlog::warn("py_taiko_import: failed to insert score for '{}' diff {}: {}", en, diff,
+                             sqlite3_errmsg(db_fsd));
                 skipped++;
             }
             sqlite3_finalize(ins_stmt);

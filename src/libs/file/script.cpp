@@ -401,8 +401,14 @@ void ScriptManager::index_scripts(const fs::path& script_path) {
         spdlog::warn("Unable to index scripts in {}: {}", script_path.string(), ec.message());
         return;
     }
-    for (const auto& script : dir) {
-        const fs::path& p = script.path();
+    // Z-DON: in name order: of two files of one name (game/ai_battle, global/ai_battle) the first is kept, and only
+    // Windows lists a folder sorted
+    std::vector<fs::path> entries;
+    for (const auto& entry : dir) {
+        entries.push_back(entry.path());
+    }
+    std::ranges::sort(entries);
+    for (const fs::path& p : entries) {
         if (fs::is_directory(p)) {
             fs::path lua_file = p / (p.stem().string() + ".lua");
             if (fs::exists(lua_file)) {

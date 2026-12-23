@@ -22,6 +22,9 @@
 #else
 #include <csignal>
 #include <spawn.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -84,7 +87,17 @@ namespace zdon_record {
             }
 #else
             std::error_code ec;
+#ifdef __APPLE__
+            uint32_t size = 0;
+            _NSGetExecutablePath(nullptr, &size);
+            std::string exe(size, '\0');
+            if (_NSGetExecutablePath(exe.data(), &size) != 0) {
+                return {};
+            }
+            return fs::canonical(exe.c_str(), ec);
+#else
             return fs::read_symlink("/proc/self/exe", ec);
+#endif
 #endif
         }
 
@@ -218,7 +231,14 @@ namespace zdon_record {
             argv.push_back(a.data());
         }
         argv.push_back(nullptr);
-        if (posix_spawn(&j.pid, exe.c_str(), nullptr, nullptr, argv.data(), environ) != 0) {
+        // a process group of its own: cancelling ends its parts and their ffmpegs with it
+        posix_spawnattr_t attr;
+        posix_spawnattr_init(&attr);
+        posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
+        posix_spawnattr_setpgroup(&attr, 0);
+        const int spawned = posix_spawn(&j.pid, exe.c_str(), nullptr, &attr, argv.data(), environ);
+        posix_spawnattr_destroy(&attr);
+        if (spawned != 0) {
             j.pid = -1;
             return false;
         }
@@ -279,7 +299,7 @@ namespace zdon_record {
         CloseHandle(j.process);
         j.process = nullptr;
 #else
-        kill(j.pid, SIGTERM);
+        kill(-j.pid, SIGTERM);
         int st = 0;
         waitpid(j.pid, &st, 0);
         j.pid = -1;

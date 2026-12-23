@@ -230,6 +230,9 @@ public:
                            const VolumeConfig& volume_presets);
     void close_audio_device();
     bool is_audio_device_ready() const;
+    // Z-DON: the device stopped calling (unplugged, driver reset) and has not come back: opening it again is worth a
+    // try. Not for ASIO, whose drivers can hang on closing.
+    bool wants_reopen();
     // Z-DON: the category volumes; sounds and streams already playing follow at the next callback
     void set_volume_presets(const VolumeConfig& presets);
 
@@ -527,6 +530,9 @@ private:
     std::atomic<uint64_t> stall_epoch{0};
     std::atomic<int64_t> stall_since{0};
     std::atomic<bool> stall_logged{false};
+    std::atomic<int64_t> stall_asked{0};
+    std::atomic<int> device_opens{0};
+    int open_device_type = 0;
     std::mutex retire_lock;
     struct Retired {
         uint64_t safe_epoch;

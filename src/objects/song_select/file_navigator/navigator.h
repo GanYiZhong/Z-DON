@@ -232,6 +232,8 @@ public:
     void reset_for_skin_reload();
     // The song folders changed on disk: the next init() rescans everything.
     void reset_library();
+    // Z-DON, F5: rescans the song folders now and goes back to the song (or folder) the cursor was on
+    void rescan(const std::vector<fs::path>& songs_paths);
     void add_to_recent(const SongBox* song);
     void add_to_recent(const SongParser& song);
     void toggle_favorite(SongBox* song);

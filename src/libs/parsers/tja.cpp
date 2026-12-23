@@ -244,6 +244,42 @@ static std::vector<std::string> split_lines(std::string_view raw, size_t start) 
     return lines;
 }
 
+// The text after the BOM; an unpaired surrogate becomes U+FFFD
+static std::string utf8_from_utf16(std::string_view raw, bool little_endian) {
+    std::string out;
+    out.reserve(raw.size());
+    const auto unit = [&](size_t i) -> uint32_t {
+        const auto a = static_cast<unsigned char>(raw[i]);
+        const auto b = static_cast<unsigned char>(raw[i + 1]);
+        return little_endian ? (b << 8 | a) : (a << 8 | b);
+    };
+    for (size_t i = 2; i + 1 < raw.size(); i += 2) {
+        uint32_t cp = unit(i);
+        if (cp >= 0xD800 && cp < 0xDC00 && i + 3 < raw.size() && (unit(i + 2) & 0xFC00) == 0xDC00) {
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (unit(i + 2) - 0xDC00);
+            i += 2;
+        } else if (cp >= 0xD800 && cp < 0xE000) {
+            cp = 0xFFFD;
+        }
+        if (cp < 0x80) {
+            out += static_cast<char>(cp);
+        } else if (cp < 0x800) {
+            out += static_cast<char>(0xC0 | (cp >> 6));
+            out += static_cast<char>(0x80 | (cp & 0x3F));
+        } else if (cp < 0x10000) {
+            out += static_cast<char>(0xE0 | (cp >> 12));
+            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (cp & 0x3F));
+        } else {
+            out += static_cast<char>(0xF0 | (cp >> 18));
+            out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (cp & 0x3F));
+        }
+    }
+    return out;
+}
+
 // One open per chart: on Windows the open is most of the cost of reading a chart's metadata. The
 // encoding comes from the BOM, lines are split like std::getline on '\n' (a UTF-8 BOM is skipped).
 static std::vector<std::string> read_lines_once(const std::filesystem::path& path, std::string& encoding) {
@@ -271,10 +307,9 @@ static std::vector<std::string> read_lines_once(const std::filesystem::path& pat
     const auto byte = [&](size_t i) { return i < raw.size() ? static_cast<unsigned char>(raw[i]) : 0u; };
     if (byte(0) == 0xEF && byte(1) == 0xBB && byte(2) == 0xBF) {
         encoding = "utf-8-sig";
-    } else if (byte(0) == 0xFF && byte(1) == 0xFE) {
-        encoding = "utf-16-le";
-    } else if (byte(0) == 0xFE && byte(1) == 0xFF) {
-        encoding = "utf-16-be";
+    } else if ((byte(0) == 0xFF && byte(1) == 0xFE) || (byte(0) == 0xFE && byte(1) == 0xFF)) {
+        raw = utf8_from_utf16(raw, byte(0) == 0xFF); // Z-DON: it was only noticed, and the chart read as noise
+        encoding = "utf-8";
     } else {
         // No BOM: UTF-8 or Shift-JIS. Shift-JIS is converted here, so titles and file names are
         // UTF-8 from here on either way (it used to stay Shift-JIS and showed as '?')
@@ -1699,7 +1734,9 @@ void modifier_speed(NoteList& notes, float value) {
 
 void modifier_display(NoteList& notes) {
     for (auto& note : notes.notes) {
-        note.display = false;
+        if (note.type != NoteType::BARLINE) { // Z-DON: the arcade keeps the bar lines
+            note.display = false;
+        }
     }
 }
 

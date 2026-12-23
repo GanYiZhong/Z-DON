@@ -553,6 +553,31 @@ void reload_skin_screens() {
     populate_screens(g_loop->screens, g_loop->current_screen);
 }
 
+// Z-DON: the sound device was lost (unplugged, driver reset): open it again on the way into a menu, the way a changed
+// audio setting does it. The new screen has not started yet, so nothing on it is lost.
+static void reopen_lost_audio(LoopState& L) {
+    if (fixed_step::on() || global_data.skinless) {
+        return;
+    }
+    static Screens seen = L.current_screen;
+    static int tries = 0;
+    const bool lost = audio.wants_reopen(); // every frame: it counts the time without a callback
+    const bool changed = std::exchange(seen, L.current_screen) != L.current_screen;
+    constexpr std::array menus = {Screens::TITLE,          Screens::ENTRY,      Screens::SONG_SELECT,
+                                  Screens::SONG_SELECT_2P, Screens::DAN_SELECT, Screens::PRACTICE_SELECT};
+    if (!lost || !changed || !std::ranges::contains(menus, L.current_screen) || tries >= 5) {
+        return;
+    }
+    tries++;
+    spdlog::warn("Audio: opening the lost device again (try {})", tries);
+    L.toast.reset(); // holds Lua refs; must die before the state does
+    L.screens.clear();
+    navigator.reset_for_skin_reload();
+    unload_skin();
+    load_skin();
+    populate_screens(L.screens);
+}
+
 // Index of the frame being rendered (0 = the first). YATAIDON_FIXED_STEP_MS (libs/fixed_step.h):
 // the frame's clock is start + index * step, and YATAIDON_JUMP_SCREEN / YATAIDON_FAKE_KEYS /
 // YATAIDON_DUMP_FRAMES count frames.
@@ -1011,6 +1036,7 @@ static void run_frame() {
     begin_mode_2d(L.camera);
     begin_blend_mode(blend_mode::CUSTOM_SEPARATE);
 
+    reopen_lost_audio(L);
     auto screen_it = L.screens.find(L.current_screen);
     Screen* screen = (screen_it != L.screens.end()) ? screen_it->second.get() : nullptr;
     if (!screen) {
@@ -1107,6 +1133,26 @@ static void run_frame() {
                 }
                 pos = comma + 1;
             }
+        }
+        // Z-DON dev hook: YATAIDON_FAKE_STALL="<at song ms>:<how long ms>:<key>:<ms into it>": the frame hangs that
+        // long and the key goes down meanwhile
+        static std::array<double, 4> stall = [] {
+            std::array<double, 4> v = {-1.0, 0.0, 0.0, 0.0};
+            if (const char* spec = std::getenv("YATAIDON_FAKE_STALL")) {
+                std::sscanf(spec, "%lf:%lf:%lf:%lf", &v[0], &v[1], &v[2], &v[3]);
+            }
+            return v;
+        }();
+        if (stall[0] >= 0.0 && L.current_screen == Screens::GAME && global_data.zdon_song_pos_ms >= stall[0]) {
+            const auto wait = [](double ms) {
+                std::this_thread::sleep_for(std::chrono::microseconds(static_cast<int64_t>(ms * 1000.0)));
+            };
+            spdlog::info("[devstall] song at {:.0f}: {} ms, key {} after {}", global_data.zdon_song_pos_ms, stall[1],
+                         stall[2], stall[3]);
+            wait(stall[3]);
+            dev_inject_key(static_cast<int>(stall[2]));
+            wait(stall[1] - stall[3]);
+            stall[0] = -1.0;
         }
         // Z-DON dev hook: YATAIDON_FAKE_MOUSE="<ms>:<x>:<y>:<button>:<wheel>,..." (render px; button 0 = move)
         static const char* fake_mouse = std::getenv("YATAIDON_FAKE_MOUSE");

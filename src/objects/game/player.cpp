@@ -415,6 +415,8 @@ void Player::reload_for_dan(const std::shared_ptr<SongParser>& new_parser, int n
     reset_chart();
     gauge.reset();          // reset_chart recreates gauge; discard it for dan mode
     branch_history.clear(); // switching charts: old song's branch decisions don't apply here
+    branch_skipped.clear();
+    branch_changes++;
     input_log.clear();
     skipped_run = false;
 }
@@ -622,6 +624,20 @@ void Player::merge_branch_section(const NoteList& branch_section, double current
     }
 }
 
+void Player::set_branch_choice(size_t checkpoint, BranchDifficulty chosen, bool skipped) {
+    if (checkpoint < branch_history.size()) {
+        branch_history[checkpoint] = chosen;
+    } else {
+        branch_history.push_back(chosen);
+    }
+    if (skipped) {
+        branch_skipped.insert(checkpoint);
+    } else {
+        branch_skipped.erase(checkpoint);
+    }
+    branch_changes++;
+}
+
 void Player::evaluate_branch(double current_ms) {
     float e_req = std::get<0>(curr_branch_reqs);
     float m_req = std::get<1>(curr_branch_reqs);
@@ -646,16 +662,21 @@ void Player::evaluate_branch(double current_ms) {
                          branch_diff_to_string(branch_indicator->difficulty), count, e_req, m_req);
         }
         BranchDifficulty chosen;
-        if (branch_checkpoint_index < branch_history.size()) {
+        const size_t checkpoint = branch_checkpoint_index;
+        if (checkpoint < branch_history.size() && !branch_skipped.contains(checkpoint)) {
             chosen = branch_history[branch_checkpoint_index];
         } else if (branch_level_hold) {
             chosen = branch_route;
-            branch_history.push_back(chosen);
+            set_branch_choice(checkpoint, chosen, false);
+        } else if (branch_end_ms <= resume_filter_ms) {
+            // practice started past it: the route its bar list shows, not Normal for the notes nobody could hit
+            chosen = BranchDifficulty::MASTER;
+            set_branch_choice(checkpoint, chosen, true);
         } else {
             chosen = (count >= e_req && count < m_req) ? BranchDifficulty::EXPERT
                      : (count >= m_req)                ? BranchDifficulty::MASTER
                                                        : BranchDifficulty::NORMAL;
-            branch_history.push_back(chosen);
+            set_branch_choice(checkpoint, chosen, false);
         }
         branch_route = chosen;
         branch_checkpoint_index++;
@@ -748,9 +769,12 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
             zdon_auto_catchup = false;
         }
     }
+    zdon_prev_ms = zdon_auto_last_ms;
     zdon_auto_last_ms = ms_from_start;
 
-    if (zdon_stream) { // judged only as far as the opponent's hits have come; drawn at the music's time
+    if (judges_in_press_order()) {
+        draw_note_manager(ms_from_start); // the misses go with the presses, in handle_input
+    } else if (zdon_stream) { // judged only as far as the opponent's hits have come; drawn at the music's time
         play_note_manager(zdon_judge_ms(ms_from_start), background);
         draw_note_manager(ms_from_start);
     } else { // upstream's live replay (online battle): notes past live_through_ms wait at the line instead of missing
@@ -1850,6 +1874,14 @@ void Player::play_note_manager(double current_ms, std::optional<Background>& bac
     }
 }
 
+void Player::run_misses_until(double ms, std::optional<Background>& background) {
+    size_t left = 0;
+    do { // one roll or balloon end each call
+        left = other_notes.size();
+        play_note_manager(ms, background);
+    } while (other_notes.size() < left);
+}
+
 double Player::zdon_note_draw_offset() const {
     // visual_offset, plus how late this frame's picture reaches the screen (not for notes standing still: they
     // are shown where they are whenever the picture arrives)
@@ -2523,6 +2555,12 @@ void Player::handle_input(double ms_from_start, double current_ms, std::optional
         InputCheck{is_l_kat_pressed, DrumType::KAT, Side::LEFT, kat_hitsound_id, EARLY_HIT_L_KAT},
         InputCheck{is_r_kat_pressed, DrumType::KAT, Side::RIGHT, kat_hitsound_id, EARLY_HIT_R_KAT}};
 
+    struct Press {
+        double hit_ms;
+        DrumType drum_type;
+        Side side;
+    };
+    std::vector<Press> presses;
     for (const auto& input : input_checks) {
 
         float strength = 1.0f;
@@ -2539,18 +2577,37 @@ void Player::handle_input(double ms_from_start, double current_ms, std::optional
             // the chart position when the key went down; bounded so a stalled frame can't reach far back
             double hit_ms = ms_from_start;
             if (press_time && press_ms.has_value()) {
-                constexpr double kMaxBeforeFrameMs = 50.0, kMaxAfterFrameMs = 20.0;
-                hit_ms -= std::clamp(current_ms - *press_ms, -kMaxAfterFrameMs, kMaxBeforeFrameMs);
+                constexpr double kMaxStallMs = 250.0, kMaxAfterFrameMs = 20.0, kMaxBeforeLastMs = 50.0;
+                hit_ms -= std::clamp(current_ms - *press_ms, -kMaxAfterFrameMs, kMaxStallMs) * zdon_playback_rate;
+                // not further back than the frame before (a pause or a jump in between)
+                hit_ms = std::max(hit_ms, std::min(ms_from_start, zdon_prev_ms) - kMaxBeforeLastMs);
             }
-            InputLogType log_type;
-            if (input.drum_type == DrumType::DON) {
-                log_type = input.side == Side::LEFT ? InputLogType::DON_L : InputLogType::DON_R;
-            } else {
-                log_type = input.side == Side::LEFT ? InputLogType::KAT_L : InputLogType::KAT_R;
-            }
-            input_log.emplace_back(hit_ms, log_type);
-            check_note(hit_ms, input.drum_type, current_ms, background);
+            presses.push_back({hit_ms, input.drum_type, input.side});
         }
+    }
+    const bool in_order = judges_in_press_order();
+    if (in_order) {
+        std::ranges::stable_sort(presses, {}, &Press::hit_ms);
+    }
+    for (const Press& press : presses) {
+        InputLogType log_type;
+        if (press.drum_type == DrumType::DON) {
+            log_type = press.side == Side::LEFT ? InputLogType::DON_L : InputLogType::DON_R;
+        } else {
+            log_type = press.side == Side::LEFT ? InputLogType::KAT_L : InputLogType::KAT_R;
+        }
+        input_log.emplace_back(press.hit_ms, log_type);
+        if (in_order) {
+            const double until = std::min(press.hit_ms, ms_from_start);
+            run_misses_until(until, background);
+            if (is_branch) {
+                evaluate_branch(until);
+            }
+        }
+        check_note(press.hit_ms, press.drum_type, current_ms, background);
+    }
+    if (in_order) {
+        run_misses_until(ms_from_start, background);
     }
 }
 
@@ -2591,6 +2648,16 @@ const Note* Player::find_tail(const Note& head, double& current_ms) const {
     return it == draw_note_buffer.end() ? nullptr : &*it;
 }
 
+// the arcade's (CHN05): at the last combo step the moving face is the frowning one, on the notes that have it
+int Player::note_face(const TextureObject* art, int current_eighth) const {
+    if (current_eighth % 2 == 0) {
+        return 0;
+    }
+    const int frames =
+        art == nullptr ? 0 : (art->crop_data ? static_cast<int>(art->crop_data->size()) : art->frame_count());
+    return combo_level() == 3 && frames > 2 ? 2 : 1;
+}
+
 void Player::draw_drumroll(double current_ms, float y, const Note& head, int current_eighth, bool moji_pass) {
     const Note* tail_ptr = find_tail(head, current_ms);
     if (!tail_ptr) {
@@ -2627,9 +2694,11 @@ void Player::draw_drumroll(double current_ms, float y, const Note& head, int cur
         } else {
             tex.draw_texture(t_drumroll_tail, {.color = color, .x = end_position, .y = y_pos});
         }
-        tex.draw_texture(
-            note_tex_ids[static_cast<int>(head.type)],
-            {.color = color, .frame = current_eighth % 2, .x = start_position - t_notes_9->width / 2.0f, .y = y_pos});
+        tex.draw_texture(note_tex_ids[static_cast<int>(head.type)],
+                         // the head keeps its colour: only the body heats up, as on the arcade
+                         {.frame = note_face(note_tex_ids[static_cast<int>(head.type)], current_eighth),
+                          .x = start_position - t_notes_9->width / 2.0f,
+                          .y = y_pos});
     }
 }
 
@@ -2661,7 +2730,9 @@ void Player::draw_balloon(double current_ms, float y, const Note& head, int curr
     }
     if (head.display) {
         tex.draw_texture(note_tex_ids[static_cast<int>(head.type)],
-                         {.frame = current_eighth % 2, .x = position - offset - t_notes_9->width / 2.0f, .y = y_pos});
+                         {.frame = note_face(note_tex_ids[static_cast<int>(head.type)], current_eighth),
+                          .x = position - offset - t_notes_9->width / 2.0f,
+                          .y = y_pos});
         tex.draw_texture(t_notes_10, {.frame = current_eighth % 2,
                                       .x = position - offset + t_notes_10->width - t_notes_9->width / 2.0f,
                                       .y = y_pos});
@@ -2811,6 +2882,10 @@ void Player::draw_notes(double current_ms, float y) {
             note.index == other_notes[0].index) {
             return true;
         }
+        // one that was hit but not burst does not come back as a note (the arcade's)
+        if (note.type == NoteType::BALLOON_HEAD && get_roll_hits(note.index).value_or(0) > 0) {
+            return true;
+        }
         if (kusudama_owner()->kusudama_counter.has_value() && note.type == NoteType::KUSUDAMA && !other_notes.empty() &&
             note.index == other_notes[0].index) {
             return true;
@@ -2929,11 +3004,12 @@ void Player::draw_notes(double current_ms, float y) {
             }
             Color tint = dim ? Color{120, 120, 128, 255} : Color::WHITE;
             tint.a = static_cast<unsigned char>(255.0f * alpha);
-            tex.draw_texture(note_tex_ids[static_cast<int>(note.type)], {.color = tint,
-                                                                         .frame = current_eighth % 2,
-                                                                         .center = true,
-                                                                         .x = pos->first - (t_notes_9->width / 2.0f),
-                                                                         .y = pos->second + notes_y});
+            tex.draw_texture(note_tex_ids[static_cast<int>(note.type)],
+                             {.color = tint,
+                              .frame = note_face(note_tex_ids[static_cast<int>(note.type)], current_eighth),
+                              .center = true,
+                              .x = pos->first - (t_notes_9->width / 2.0f),
+                              .y = pos->second + notes_y});
             if (note.type == NoteType::KUSUDAMA && t_kusudama_star) { // upstream
                 draw_kusudama_stars(current_ms, pos->first, pos->second + notes_y + t_notes_9->height / 2.0f);
             }

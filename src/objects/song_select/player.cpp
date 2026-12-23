@@ -353,10 +353,6 @@ SongSelectState SongSelectPlayer::handle_input_browsing(double current_ms) {
     bool r_don = is_r_don_pressed(player_num) || key_pressed(SDL_SCANCODE_RETURN);
     float wheel = mouse_wheel();
 
-    if (key_pressed(SDL_SCANCODE_F5)) {
-        navigator.load_current_directory(navigator.current_path);
-        notify("Song list refreshed");
-    }
     // Z-DON: F2 opens the song search from anywhere on the wheel
     if (key_pressed(SDL_SCANCODE_F2)) {
         search_guard = true;

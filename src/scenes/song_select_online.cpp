@@ -32,7 +32,7 @@ std::string OnlineSongSelectScreen::my_mods_json() const {
     auto& a = doc.GetAllocator();
     doc.AddMember("inverse", player->player_data.modifier_inverse, a);
     doc.AddMember("random", player->player_data.modifier_random, a);
-    doc.AddMember("seed", 0, a);
+    doc.AddMember("seed", zdon_online_seed(), a);
     doc.AddMember("subdiff", global_data.session_data[static_cast<int>(PlayerNum::P1)].subdiff, a);
     rapidjson::StringBuffer buf;
     rapidjson::Writer<rapidjson::StringBuffer> w(buf);

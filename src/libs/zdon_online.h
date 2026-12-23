@@ -10,6 +10,10 @@
 #include "file/scores.h"
 #include "judge.h"
 
+// the seed of my random notes in every online battle of this run: the lobby sends it, the game uses it, so the
+// opponent's copy of my lane has the same notes
+uint32_t zdon_online_seed();
+
 struct ZdonOnline {
     enum class Mode {
         NONE,

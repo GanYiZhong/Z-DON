@@ -76,23 +76,7 @@ void SongSelectScreen::on_screen_start() {
     navigator.waiwai = is_waiwai_screen();
     navigator.start_path = global_data.config->paths.start_path;
     navigator.init(global_data.config->paths.tja_path);
-#ifndef __EMSCRIPTEN__
-    stats_stop.request_stop();
-
-    if (stats_future.valid()) {
-        stats_future.wait();
-    }
-
-    stats_stop = std::stop_source{};
-
-    if (!global_data.config->paths.tja_path.empty()) {
-        stats_future =
-            std::async(std::launch::async, [paths = global_data.config->paths.tja_path, stop = stats_stop.get_token()] {
-                return navigator.get_statistics(paths, stop);
-            });
-        fixed_step::wait(stats_future);
-    }
-#endif
+    start_statistics();
     navigator.refresh_scores();
 
     player = std::make_unique<SongSelectPlayer>(global_data.player_num);
@@ -104,6 +88,31 @@ void SongSelectScreen::on_screen_start() {
     restart_select_timer(get_current_ms());
     diff_select_timer = nullptr;
     join_request_ms = -1.0;
+}
+
+void SongSelectScreen::stop_statistics() {
+#ifndef __EMSCRIPTEN__
+    stats_stop.request_stop();
+
+    if (stats_future.valid()) {
+        stats_future.wait();
+    }
+#endif
+}
+
+void SongSelectScreen::start_statistics() {
+#ifndef __EMSCRIPTEN__
+    stop_statistics();
+    stats_stop = std::stop_source{};
+
+    if (!global_data.config->paths.tja_path.empty()) {
+        stats_future =
+            std::async(std::launch::async, [paths = global_data.config->paths.tja_path, stop = stats_stop.get_token()] {
+                return navigator.get_statistics(paths, stop);
+            });
+        fixed_step::wait(stats_future);
+    }
+#endif
 }
 
 void SongSelectScreen::restart_select_timer(double current_ms, int seconds) {
@@ -647,6 +656,15 @@ void SongSelectScreen::handle_input(double current_ms) {
         if (navigator.random_song_in_listing()) {
             audio.play_sound("kat", VolumePreset::HITSOUND);
         }
+        return;
+    }
+    // Z-DON: F5 rescans the song folders (it only listed the open folder again, so new songs needed a restart)
+    if (state == SongSelectState::BROWSING && !game_transition.has_value() && key_pressed(SDL_SCANCODE_F5)) {
+        stop_statistics(); // it walks the navigator's lists
+        navigator.rescan(global_data.config->paths.tja_path);
+        navigator.refresh_scores();
+        start_statistics();
+        notify("Song list refreshed");
         return;
     }
     // Z-DON: [keys] uncleared_song_key (unbound by default): the next song not cleared on the chosen difficulty

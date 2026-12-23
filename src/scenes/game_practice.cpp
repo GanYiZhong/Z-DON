@@ -183,7 +183,7 @@ void PracticeGameScreen::initialize_practice_chart() {
 }
 
 void PracticeGameScreen::sync_branch_display() {
-    size_t resolved = practice_player ? practice_player->branch_history.size() : 0;
+    size_t resolved = practice_player ? practice_player->branch_changes : 0;
     if (branch_display_synced == resolved) {
         return;
     }
@@ -286,14 +286,12 @@ void PracticeGameScreen::pause_practice() {
         return;
     }
 
-    double first_bar_time = bars[0].hit_ms;
     int nearest_bar_index = 0;
     double min_distance = std::numeric_limits<double>::infinity();
 
     for (std::size_t i = 0; i < bars.size(); ++i) {
         const auto& bar = bars[i];
-        const double bar_relative_time = bar.hit_ms - first_bar_time;
-        const double distance = std::abs(bar_relative_time - clock.position());
+        const double distance = std::abs(bar.hit_ms - clock.position());
 
         if (distance < min_distance) {
             min_distance = distance;
@@ -337,12 +335,13 @@ void PracticeGameScreen::seek_and_play_from_bar(int resume_bar_index) {
         previous_bar_index--;
     }
 
-    double first_bar_time = bars[0].hit_ms;
-    double resume_time = bars[resume_bar_index].hit_ms - first_bar_time + start_delay;
-    double start_time = bars[previous_bar_index].hit_ms - first_bar_time + start_delay;
+    // the bars are on the clock's time already (a chart whose first bar is not at start_delay came in early)
+    double resume_time = bars[resume_bar_index].hit_ms;
+    double start_time = bars[previous_bar_index].hit_ms;
 
     if (practice_player) {
         practice_player->seek_to(resume_time);
+        practice_player->zdon_playback_rate = song_playback_rate();
         practice_player->reset_performance();
     }
 
@@ -386,8 +385,8 @@ void PracticeGameScreen::zdon_loop_update() {
     if (!loop.active || clock.is_paused() || bars.empty() || loop.b_bar >= static_cast<int>(bars.size())) {
         return;
     }
-    const double b_time = loop.to_end ? (players.empty() ? 0.0 : players[0]->end_time) + 1500.0
-                                      : bars[loop.b_bar].hit_ms - bars[0].hit_ms + start_delay;
+    const double b_time =
+        loop.to_end ? (players.empty() ? 0.0 : players[0]->end_time) + 1500.0 : bars[loop.b_bar].hit_ms;
     if (clock.position() < b_time) {
         return;
     }
@@ -433,6 +432,9 @@ void PracticeGameScreen::change_practice_speed(bool down, bool up) {
     }
     tempo_change_ms = now_ms;
     clock.set_rate(get_current_ms(), song_playback_rate());
+    if (practice_player) {
+        practice_player->zdon_playback_rate = song_playback_rate();
+    }
 
     if (song_music) {
         audio.set_sound_pitch(*song_music, song_playback_rate());
@@ -440,6 +442,7 @@ void PracticeGameScreen::change_practice_speed(bool down, bool up) {
 }
 
 void PracticeGameScreen::restart_practice() {
+    global_data.zdon_loop = {}; // from the top: an A-B loop would jump back at every B
     restart_song();
     initialize_practice_chart();
     if (zdon_branch_force >= 0) {
@@ -1398,9 +1401,8 @@ void PracticeGameScreen::draw() {
             current_bar = scrobble_index + 1;
         } else {
             current_bar = 0;
-            double first_bar_time = bars[0].hit_ms;
             for (int i = 0; i < std::ssize(bars); i++) {
-                if (bars[i].hit_ms - first_bar_time <= clock.position()) {
+                if (bars[i].hit_ms <= clock.position()) {
                     current_bar = i + 1;
                 } else {
                     break;
@@ -1485,6 +1487,7 @@ void PracticeGameScreen::zdon_apply_branch_force() {
         return;
     }
     const size_t checkpoints = std::max({branch_m_all.size(), branch_e_all.size(), branch_n_all.size()});
+    practice_player->branch_skipped.clear();
     if (zdon_branch_force < 0) {
         practice_player->branch_history.clear();
     } else {
@@ -1632,7 +1635,7 @@ void PracticeGameScreen::zdon_update_fade(double current_ms) {
 
 void PracticeGameScreen::zdon_metronome_update() {
     // chart time, as the info strip's; the tempo map counts beats in it (a #DELAY holds the beat)
-    const double now = clock.position() + bars[0].hit_ms - start_delay;
+    const double now = clock.position();
     const double beat = std::floor(base_chart.tempo_map.beat_at(now));
     const bool jumped = !metronome_primed || std::abs(now - metronome_last_ms) > 250.0; // a seek or the A-B loop
     if (!jumped && beat > metronome_last_beat) {
@@ -1668,7 +1671,7 @@ void PracticeGameScreen::zdon_draw_info() const {
     }
     const float s = tex.screen_scale;
     const double at = clock.is_paused() ? bars[std::clamp(scrobble_index, 0, static_cast<int>(bars.size()) - 1)].hit_ms
-                                        : clock.position() + bars[0].hit_ms - start_delay;
+                                        : clock.position();
     const double bpm = zdon_bpm_at(at);
     std::string tempo = zhud::text("bpm", zdon_fmt_tempo(bpm));
     if (song_speed != 10) {

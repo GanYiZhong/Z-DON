@@ -34,6 +34,8 @@ protected:
     Statistics cached_stats;
     std::stop_source stats_stop;
     std::future<Statistics> stats_future;
+    void start_statistics();
+    void stop_statistics();
     std::future<bool> song_download;
     std::shared_ptr<const ReplayData> pending_replay;
 

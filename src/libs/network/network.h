@@ -517,6 +517,11 @@ private:
     std::optional<std::vector<TopPlayer>> top_player_list;
     std::optional<cpr::AsyncResponse> pending_new_songs;
     std::optional<std::vector<PopularSong>> new_song_list;
+    // Z-DON: a list whose request failed stays empty until then, and is asked again (it stayed empty all session)
+    std::optional<std::chrono::steady_clock::time_point> popular_retry_at;
+    std::optional<std::chrono::steady_clock::time_point> top_players_retry_at;
+    std::optional<std::chrono::steady_clock::time_point> new_songs_retry_at;
+    std::chrono::steady_clock::time_point leaderboard_retry_at; // not asked before then (it was asked every frame)
     void start_leaderboard_fetch(const std::string& hash);
 
 #if defined(__ANDROID__)

@@ -754,6 +754,25 @@ void Navigator::reset_library() {
     is_preloaded = false;
 }
 
+void Navigator::rescan(const std::vector<fs::path>& songs_paths) {
+    join_loader();
+    BaseBox* item = get_current_item();
+    const fs::path path = item ? item->path : fs::path{};
+    const bool song = dynamic_cast<SongBox*>(item) != nullptr;
+    auto* const screen_script = script; // the screen stays up, and only its start sets this
+    reset_library();
+    script = screen_script;
+    if (!song && !path.empty()) {
+        restore_cursor_path = path;
+    }
+    init(songs_paths);
+    spdlog::info("Song folders rescanned: {} boxes, back to {}", items.size(), path.string());
+    std::error_code ec;
+    if (song && fs::exists(path, ec)) {
+        jump_to_song_path(path);
+    }
+}
+
 void Navigator::preload(std::vector<fs::path> songs_paths, std::optional<std::vector<fs::path>> listed,
                         std::vector<SongFileStamp> stamps) {
     if (is_preloaded) {

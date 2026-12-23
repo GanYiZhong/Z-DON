@@ -5,6 +5,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -55,6 +56,11 @@ public:
     InputLog input_log;
 
     std::vector<BranchDifficulty> branch_history;
+    // Z-DON: checkpoints a practice seek jumped over: nothing was hit there, so they are decided again when played
+    std::set<size_t> branch_skipped;
+    size_t branch_changes = 0;       // counts every change of the two above
+    double zdon_playback_rate = 1.0; // chart ms per real ms (practice speed)
+    void set_branch_choice(size_t checkpoint, BranchDifficulty chosen, bool skipped);
 
     void allow_papamama();
 
@@ -426,6 +432,14 @@ private:
     double resume_filter_ms = -1e18;
     // Z-DON auto play catch-up: where the last update was, and true while replaying a stalled gap
     double zdon_auto_last_ms = -1e18;
+    double zdon_prev_ms = -1e18; // the frame before's chart time
+    // general.zdon_press_time_judge, a person playing: a frame's presses and the notes that ran out are judged in
+    // time order, so a hit made while the game stalled is not a miss for having been read late
+    bool judges_in_press_order() const {
+        return global_data.config->general.zdon_press_time_judge && !modifiers.auto_play && !zdon_ai && !replay_active;
+    }
+    int note_face(const TextureObject* art, int current_eighth) const;
+    void run_misses_until(double ms, std::optional<Background>& background);
     bool zdon_auto_catchup = false;
 
     std::string don_hitsound;

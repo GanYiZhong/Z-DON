@@ -792,7 +792,8 @@ void poll_touch_once() {
 // Used by the polling thread on desktop and called directly per-frame on web.
 // Z-DON: the hit sound and press time on this thread (early_hit.h)
 namespace {
-    constexpr double kEarlyHitStaleMs = 100.0;   // a lane that has not ticked for this long is paused or gone
+    constexpr double kEarlyHitStaleMs =
+        250.0; // a lane that has not ticked for this long is paused or gone (not just a stall)
     constexpr double kEarlyHitPendingMs = 250.0; // a press nobody claimed by then went elsewhere (a menu)
     constexpr size_t kEarlyHitMaxPending = 16;
 
@@ -1603,6 +1604,7 @@ void dev_inject_key(int key) {
     if (pressed.empty()) {
         return;
     }
+    early_hit_on_presses(pressed);
     std::scoped_lock lock(input_mutex);
     pressed_keys.emplace(key, 1.0f);
 }

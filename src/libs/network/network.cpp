@@ -891,6 +891,9 @@ std::optional<std::vector<RankingEntry>> NetworkClient::song_leaderboard(const s
     if (auto it = leaderboard_cache.find(hash); it != leaderboard_cache.end()) {
         return it->second;
     }
+    if (std::chrono::steady_clock::now() < leaderboard_retry_at) {
+        return std::nullopt;
+    }
     if (!pending_leaderboard.has_value()) {
         start_leaderboard_fetch(hash);
     } else if (pending_leaderboard_hash != hash) {
@@ -2193,11 +2196,31 @@ void NetworkClient::update(double current_ms) {
             leaderboard_cache[pending_leaderboard_hash] = std::move(entries);
         } else {
             spdlog::warn("song_leaderboard: HTTP {} - {}", response.status_code, response.text);
+            leaderboard_retry_at = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            next_leaderboard_hash.clear(); // the song on screen asks again then
         }
         std::string next = std::exchange(next_leaderboard_hash, "");
         if (!next.empty() && !leaderboard_cache.contains(next)) {
             start_leaderboard_fetch(next);
         }
+    }
+
+    constexpr auto LIST_RETRY = std::chrono::seconds(60);
+    const auto retry_due = [](std::optional<std::chrono::steady_clock::time_point>& at) {
+        if (!at.has_value() || std::chrono::steady_clock::now() < *at) {
+            return false;
+        }
+        at.reset();
+        return true;
+    };
+    if (retry_due(popular_retry_at)) {
+        popular_ranks.reset();
+    }
+    if (retry_due(top_players_retry_at)) {
+        top_player_list.reset();
+    }
+    if (retry_due(new_songs_retry_at)) {
+        new_song_list.reset();
     }
 
     if (pending_popular.has_value() &&
@@ -2236,6 +2259,7 @@ void NetworkClient::update(double current_ms) {
         } else {
             spdlog::warn("most_played_songs: HTTP {} - {}", response.status_code, response.text);
             popular_ranks.emplace();
+            popular_retry_at = std::chrono::steady_clock::now() + LIST_RETRY;
         }
     }
 
@@ -2259,6 +2283,7 @@ void NetworkClient::update(double current_ms) {
             }
         } else {
             spdlog::warn("leaderboard: HTTP {} - {}", response.status_code, response.text);
+            top_players_retry_at = std::chrono::steady_clock::now() + LIST_RETRY;
         }
     }
 
@@ -2285,6 +2310,7 @@ void NetworkClient::update(double current_ms) {
             }
         } else {
             spdlog::warn("new_songs: HTTP {} - {}", response.status_code, response.text);
+            new_songs_retry_at = std::chrono::steady_clock::now() + LIST_RETRY;
         }
     }
 

@@ -305,6 +305,18 @@ Screens SettingsScreen::on_screen_end(Screens next_screen) {
 }
 
 std::optional<Screens> SettingsScreen::handle_input() {
+    const double now = get_current_ms();
+    if (box_manager->take_capture_done()) {
+        // The press was bound by the option's update() this frame; the drum
+        // path may report it now or a frame later, so flush for a moment.
+        // Z-DON: before the screen keys: binding F1 or Escape also left the screen
+        input_guard_until = now + 200.0;
+    }
+    if (now < input_guard_until) {
+        clear_input_buffers();
+        hold_dir = 0;
+        return std::nullopt;
+    }
     if (!box_manager->editing() && check_key_pressed(global_data.config->keys.back_key)) {
         return on_screen_end(Screens::ENTRY);
     }
@@ -316,17 +328,6 @@ std::optional<Screens> SettingsScreen::handle_input() {
     }
     if (key_pressed(SDL_SCANCODE_F4)) {
         return on_screen_end(Screens::SONG_FILES);
-    }
-    const double now = get_current_ms();
-    if (box_manager->take_capture_done()) {
-        // The press was bound by the option's update() this frame; the drum
-        // path may report it now or a frame later, so flush for a moment.
-        input_guard_until = now + 200.0;
-    }
-    if (now < input_guard_until) {
-        clear_input_buffers();
-        hold_dir = 0;
-        return std::nullopt;
     }
     const bool typing = box_manager->editing_text();
     if (const auto touch = take_touch_pointer_world(); touch && !typing) {

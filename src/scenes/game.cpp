@@ -557,6 +557,7 @@ void GameScreen::restart_song() {
         for (const auto& player : players) {
             background->handle_miss_streak(player->player_num, false);
         }
+        background->handle_restart();
     }
 
     result_transition = ResultTransition(scene_player_num());
@@ -776,6 +777,14 @@ void GameScreen::save_score(const std::string& player_id, PlayerNum player_num) 
             result.prev_known = true;
         }
 
+        // Z-DON: the AI battle's song starts later (zdon_ai_end_delay) than the one a replay plays in
+        constexpr double kReplayStartDelay = 1000.0;
+        InputLog log = target->input_log;
+        if (start_delay > kReplayStartDelay) {
+            for (auto& hit : log) {
+                hit.first -= start_delay - kReplayStartDelay;
+            }
+        }
         ScoreSubmissionRequest request{.player_id = player_id,
                                        .hash = sd.song_hash,
                                        .difficulty = sd.selected_difficulty,
@@ -787,7 +796,7 @@ void GameScreen::save_score(const std::string& player_id, PlayerNum player_num) 
                                                                       .max_combo = result.max_combo},
                                                                      skipped, target->gauge->get_is_clear()),
                                        .modifiers = target->get_modifiers(),
-                                       .input_log = target->input_log,
+                                       .input_log = log,
                                        .judge_params = target->judge_params()};
         const Score& score = request.score;
         // Z-DON: whether it beats a stored best; the score and the crown are records of their own

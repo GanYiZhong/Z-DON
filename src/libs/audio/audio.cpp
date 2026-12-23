@@ -582,6 +582,15 @@ void AudioEngine::mix(float* out, unsigned int framesPerBuffer, AudioEngine* eng
     if (!engine) {
         return;
     }
+    // Dev hook: ZDON_TEST_AUDIO_LOST=<seconds>: the first device opened goes silent after that long, as if unplugged
+    static const char* lost_after = std::getenv("ZDON_TEST_AUDIO_LOST");
+    if (lost_after && engine->device_opens.load(std::memory_order_relaxed) == 1) {
+        static unsigned long long played = 0; // this callback's only
+        played += framesPerBuffer;
+        if (static_cast<double>(played) > std::atof(lost_after) * engine->target_sample_rate) {
+            return;
+        }
+    }
 
     const bool stats = audio_dev::stats_enabled();
     const int64_t t_start = stats ? audio_dev::now_ns() : 0;
@@ -1202,6 +1211,10 @@ bool AudioEngine::init_audio_device(const fs::path& sounds_path, const AudioConf
     loudness_scanner = std::make_unique<song_loudness::Scanner>("cache/loudness");
 
     this->is_ready = false;
+    open_device_type = audio_config.device_type;
+    stall_since.store(0);
+    stall_logged.store(false);
+    device_opens.fetch_add(1);
     // Dev hook: YATAIDON_TEST=1 (automated test runs) plays everything at 1% volume
     this->master_volume = zdon_test_mode() ? 0.01f : 1.0f;
     if (zdon_test_mode()) {
@@ -3025,7 +3038,16 @@ bool AudioEngine::is_sound_playing(const std::string& name) {
 bool AudioEngine::output_stalled() {
     const uint64_t epoch = mix_epoch.load(std::memory_order_relaxed);
     const int64_t now = std::chrono::steady_clock::now().time_since_epoch().count();
-    if (epoch != stall_epoch.exchange(epoch, std::memory_order_relaxed) || stall_since.load() == 0) {
+    // nobody asked for a while (a long load, the app in the background): count from here
+    if (now - stall_asked.exchange(now, std::memory_order_relaxed) >
+        std::chrono::steady_clock::duration(std::chrono::milliseconds(500)).count()) {
+        stall_since.store(0, std::memory_order_relaxed);
+    }
+    const bool runs = epoch != stall_epoch.exchange(epoch, std::memory_order_relaxed);
+    if (runs) {
+        stall_logged.store(false, std::memory_order_relaxed); // it came back by itself
+    }
+    if (runs || stall_since.load() == 0) {
         stall_since.store(now, std::memory_order_relaxed);
         return false;
     }
@@ -3033,9 +3055,16 @@ bool AudioEngine::output_stalled() {
                          std::chrono::steady_clock::duration(std::chrono::milliseconds(1500)).count();
     if (stalled && !stall_logged.exchange(true)) {
         spdlog::error("Audio: the output stopped; songs go on without sound");
-        notify("Sound output lost. Restart the game to get it back.");
+        notify(open_device_type == 8 ? "Sound output lost. Restart the game to get it back."
+                                     : "Sound output lost. It is opened again at the next screen.");
     }
     return stalled;
+}
+
+bool AudioEngine::wants_reopen() {
+    const bool stalled = output_stalled();
+    // stall_logged: known to be lost, though a long frame made the count start over
+    return open_device_type != 8 && mix_epoch.load() != 0 && (stalled || stall_logged.load());
 }
 
 void AudioEngine::set_sound_volume(const std::string& name, float volume) {

@@ -3,17 +3,18 @@
 #include "network/network.h"
 
 Score completed_play_score(Score score, bool skipped, bool cleared) {
-    if (skipped) {
+    // Z-DON: as the arcade: no crown below the clear line, not even for a full combo; a skipped song keeps its rank
+    if (skipped || !cleared) {
         score.crown = Crown::NONE;
     } else if (score.ok == 0 && score.bad == 0) {
         score.crown = Crown::DFC;
     } else if (score.bad == 0) {
         score.crown = Crown::FC;
     } else {
-        score.crown = cleared ? Crown::CLEAR : Crown::NONE;
+        score.crown = Crown::CLEAR;
     }
 
-    score.rank = skipped ? Rank::_NONE : rank_for_score(score.score);
+    score.rank = rank_for_score(score.score);
     return score;
 }
 
