@@ -48,7 +48,8 @@ inline float scroll_distance() {
 
 class Player {
 public:
-    double end_time;
+    double end_time;         // the last note's (of the route played, once its last branch is decided)
+    double chart_end_ms = 0; // the last measure's end: a song still going plays on until it
     float bpm = 100.0f;
     PlayerNum player_num;
     PlayerNum input_player; // whose drums play this lane: ALL for a solo #PAPAMAMA course
@@ -382,6 +383,9 @@ private:
     void on_miss();
     Side autoplay_hit_side{Side::LEFT};
     int last_subdivision{-1};
+    int auto_roll_index{-1};
+    double route_end_ms = 0;
+    void note_bar_end(const Note& bar);
     bool balloon_popped = false;
 
     std::deque<Note> don_notes;

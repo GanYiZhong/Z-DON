@@ -800,6 +800,7 @@ namespace {
     struct EarlyHitKey {
         int vkey;
         int pad;
+        int drum = 0; // whose bindings (0 = 1P's, 1 = 2P's): one player on both drums has two locks
     };
     struct EarlyHitOwner {
         double last_tick_ms = -1e18;
@@ -808,7 +809,7 @@ namespace {
         SoundId kat = kNoSound;
         bool play_sound = false;
         bool key_lock = false;
-        zdon_usio::KeyLock lock;
+        std::array<zdon_usio::KeyLock, 2> lock; // by drum
         std::vector<EarlyHitKey> keys;
         std::array<std::deque<double>, EARLY_HIT_PAD_COUNT> pending;
     };
@@ -820,11 +821,11 @@ namespace {
                             const std::vector<int>& buttons, int slot, bool separate) {
         for (int key : keys) {
             if (key != 0) {
-                owner.keys.push_back({key, pad});
+                owner.keys.push_back({key, pad, slot});
             }
         }
         for (int button : buttons) {
-            owner.keys.push_back({separate ? pad_slot_key(slot, button) : GAMEPAD_VKEY_BASE + button, pad});
+            owner.keys.push_back({separate ? pad_slot_key(slot, button) : GAMEPAD_VKEY_BASE + button, pad, slot});
         }
     }
 
@@ -869,7 +870,7 @@ namespace {
                         continue;
                     }
                     const bool don = key->pad == EARLY_HIT_L_DON || key->pad == EARLY_HIT_R_DON;
-                    if (owner.key_lock && don == don_turn && !owner.lock.take(now, don)) {
+                    if (owner.key_lock && don == don_turn && !owner.lock[key->drum].take(now, don)) {
                         dropped.push_back(vkey);
                     }
                     break; // one press, one lane

@@ -43,6 +43,7 @@ Player::Player(const std::shared_ptr<SongParser>& parser_ref, PlayerNum player_n
     audio.make_polyphonic(don_hitsound_id); // Z-DON: hits ring out over each other (ZDON_HIT_POLYPHONY)
     audio.make_polyphonic(kat_hitsound_id);
     balloon_pop_id = audio.sound_id("balloon_pop");
+    audio.make_polyphonic(balloon_pop_id);
     kusudama_pop_id = audio.sound_id("kusudama_pop");
 
     std::string pnum = std::to_string(static_cast<int>(player_num));
@@ -224,6 +225,9 @@ static constexpr int MISS_STREAK_TINT = 6; // misses in a row that darken the Do
 AnimIndex Player::rest_anim() const {
     if (is_gogo_time) {
         return AnimIndex::DON_SABI;
+    }
+    if (miss_streak > 0) { // the arcade's order: gogo, 6 misses, a miss, clear, normal
+        return miss_streak >= MISS_STREAK_TINT ? AnimIndex::DON_MISS6 : AnimIndex::DON_MISS;
     }
     return was_gauge_clear ? AnimIndex::DON_NORM_LOOP : AnimIndex::DON_NORMAL;
 }
@@ -490,19 +494,27 @@ void Player::autoplay_manager(double ms_from_start, double current_ms, std::opti
         return;
     }
 
-    double subdivision_in_ms;
     DrumType hit_type;
-    if (is_drumroll || is_balloon) {
-        if (bpm == 0) {
-            subdivision_in_ms = 0;
-        } else {
-            subdivision_in_ms = static_cast<int>(ms_from_start / ((240000.0 / bpm) / 24.0));
+    if ((is_drumroll || is_balloon) && !other_notes.empty()) {
+        // the arcade's: from the roll's start, every 19 / 15 / 11 / 7 / 7 frames (120 a second) by course, a balloon
+        // every 4. (It went by the song's position over the current tempo: no hits for a while after a tempo drop.)
+        constexpr std::array<double, 5> kRollFrames = {19, 15, 11, 7, 7};
+        constexpr double kFrameMs = 1000.0 / 120.0;
+        const Note& roll = other_notes.front();
+        const double every_ms = kFrameMs * (is_balloon ? 4.0 : kRollFrames[std::clamp(difficulty, 0, 4)]);
+        const int step = static_cast<int>(std::max(0.0, ms_from_start - roll.hit_ms) / every_ms);
+        if (roll.index != auto_roll_index || step < last_subdivision) {
+            auto_roll_index = roll.index;
+            last_subdivision = -1;
         }
-        if (subdivision_in_ms > last_subdivision) {
-            last_subdivision = subdivision_in_ms;
+        if (step > last_subdivision) {
+            last_subdivision = step;
             hit_type = DrumType::DON;
             autoplay_hit_side = autoplay_hit_side == Side::LEFT ? Side::RIGHT : Side::LEFT;
             spawn_hit_effects(hit_type, autoplay_hit_side);
+            if (roll.type == NoteType::ROLL_HEAD_L) { // a big one with both hands
+                spawn_hit_effects(hit_type, autoplay_hit_side == Side::LEFT ? Side::RIGHT : Side::LEFT);
+            }
             if (!zdon_auto_catchup) {
                 play_as(player_num, don_hitsound_id, VolumePreset::HITSOUND);
             }
@@ -600,6 +612,9 @@ void Player::merge_branch_section(const NoteList& branch_section, double current
     for (const Note& note : branch_section.notes) {
         if (note.hit_ms >= resume_filter_ms - boundary_eps) {
             notes.push_back(note);
+        }
+        if (note.type != NoteType::BARLINE) {
+            route_end_ms = std::max(route_end_ms, note.hit_ms);
         }
     }
 
@@ -727,11 +742,19 @@ void Player::evaluate_branch(double current_ms) {
                 branch_e.pop_front();
             }
         }
+        if (branch_n.empty() && branch_e.empty() && branch_m.empty() && route_end_ms > 0) {
+            end_time = std::min(end_time, route_end_ms); // the last branch is decided: this route's last note
+        }
         branch_p_count = 0;
         branch_r_count = 0;
         branch_note_count = 0;
         branch_score_base = score;
     }
+}
+
+void Player::note_bar_end(const Note& bar) {
+    const double measure_ms = bar.bpm == 0.0 ? 0.0 : std::min(240000.0 / std::abs(bar.bpm), 8000.0);
+    chart_end_ms = std::max(chart_end_ms, bar.hit_ms + measure_ms);
 }
 
 void Player::update(double ms_from_start, double current_ms, std::optional<Background>& background) {
@@ -1217,6 +1240,7 @@ void Player::reset_chart() {
 
     Note* last_note = nullptr;
     end_time = 0;
+    chart_end_ms = 0;
     bpm = parser->metadata.bpm;
     scroll_type = notes.scroll_type;
     tempo_map = std::move(notes.tempo_map);
@@ -1250,10 +1274,14 @@ void Player::reset_chart() {
             last_note = &note;
         }
 
-        if (playable && note.hit_ms > end_time) {
-            end_time = note.hit_ms;
+        // Z-DON: the last note, not the last bar line: the arcade counts the banner and the result from it
+        if (note.type == NoteType::BARLINE) {
+            note_bar_end(note);
+        } else if (playable) {
+            end_time = std::max(end_time, note.hit_ms);
         }
     }
+    route_end_ms = end_time;
 
     std::ranges::sort(draw_note_list, {}, &Note::load_ms);
 
@@ -1312,10 +1340,17 @@ void Player::reset_chart() {
                     }
                     last_note = &note;
 
-                    end_time = std::max(end_time, note.hit_ms);
+                    if (note.type == NoteType::BARLINE) {
+                        note_bar_end(note);
+                    } else {
+                        end_time = std::max(end_time, note.hit_ms);
+                    }
                 }
             }
         }
+    }
+    if (end_time <= 0) { // a chart without notes
+        end_time = chart_end_ms;
     }
 
     // Z-DON: the song's length and GOGO sections for the skin's progress bar (zdon_lua.cpp)
@@ -1632,11 +1667,15 @@ void Player::handle_branch_param(double ms_from_start, const TimelineObject& tim
                 branch_condition_end_time = ms_from_start;
             }
 
-            // Z-DON: the arcade decides four beats before the branch's measure. The speed option moves load_ms, so the
-            // same play could branch differently at another speed; the earlier of the two keeps it fixed and never
-            // lets a decided route's notes appear late.
+            // Z-DON: the arcade decides four beats before the branch's measure, at any speed option. A note enters
+            // about 0.3 beat earlier at x1.0, still outside the lane; only a slow #SCROLL, whose notes would appear
+            // in the lane, moves the decision forward.
             if (timeline_object.branch_decide_ms.has_value()) {
-                branch_condition_end_time = std::min(branch_condition_end_time, *timeline_object.branch_decide_ms);
+                const double decide_ms = *timeline_object.branch_decide_ms;
+                const double half_beat = 30000.0 / std::max(1.0, std::abs(static_cast<double>(bpm)));
+                if (branch_condition_end_time > decide_ms - half_beat) {
+                    branch_condition_end_time = decide_ms;
+                }
             }
 
             if (branch_cond == "r" || branch_cond == "p" || branch_cond == "s") {
@@ -1955,8 +1994,9 @@ void Player::note_manager(double current_ms, std::optional<Background>& backgrou
 }
 
 void Player::note_correct(const Note& note, double current_ms) {
-    apply_anim(
-        rest_anim()); // what a combo / balloon / gogo-start animation returns to; miss_streak is cleared at the end
+    const bool recovers = miss_streak > 0;
+    miss_streak = 0;
+    apply_anim(rest_anim()); // what a combo / balloon / gogo-start animation returns to
     // the balloon's result is played on the hit circle: the next note sends the Don back instead of being covered
     if (note.type < NoteType::BALLOON_HEAD && on_demand_state_anim.has_value() && chara->is_balloon_result()) {
         on_demand_state_anim.reset();
@@ -1974,7 +2014,6 @@ void Player::note_correct(const Note& note, double current_ms) {
     if (note.type < NoteType::BALLOON_HEAD) {
         combo++;
         // the arcade's (CHN05): the first hit after misses recovers, every 10 combo jumps (higher on a full gauge)
-        const bool recovers = miss_streak > 0;
         if ((recovers || combo % 10 == 0) && !is_gogo_time) {
             if (on_demand_state_anim.has_value() && is_kusu_result(on_demand_state_anim->index)) {
                 on_demand_state_anim.reset();
@@ -2012,7 +2051,6 @@ void Player::note_correct(const Note& note, double current_ms) {
     if (it != draw_note_buffer.end() && *it == note) {
         draw_note_buffer.erase(it);
     }
-    miss_streak = 0;
 }
 
 int Player::roll_color() const {
@@ -2051,6 +2089,13 @@ void Player::check_drumroll(double current_ms, DrumType drum_type, std::optional
     draw_arc_list.emplace_back(NoteType(drum_type), current_ms, arc_player(), is_big, false, 0.0f, 0.0f, rainbow_arc,
                                false, fade_arc);
     lane_hit_effect = LaneHitEffect(drum_type, Judgments::OK); // a counted roll hit lights the lane as a note does
+    if (miss_streak > 0) { // a roll hit ends a run of misses for the Don, as on the arcade
+        miss_streak = 0;
+        apply_anim(rest_anim());
+        if (!is_gogo_time) {
+            apply_anim(AnimIndex::DON_MISS_NORMAL);
+        }
+    }
     curr_drumroll_count++;
     if (curr_drumroll_count == 1) {
         roll_heat = 0;
@@ -2435,7 +2480,11 @@ void Player::kusudama_counter_manager(double current_ms) {
             kusudama_counter->miss(current_ms);
             end_kusu_anim(AnimIndex::DON_KUSU1P_FAILURE);
             audio.play_player_sound("kusudama_fail", PlayerNum::ALL, VolumePreset::SOUND);
-            if (kusudama_partner) {
+            // skin_config zdon_kusudama_fail_voice x = 0 (Nijiiro): the effect alone, as on its arcade
+            const auto voice = tex.skin_config_by_name.find("zdon_kusudama_fail_voice");
+            if (voice != tex.skin_config_by_name.end() && voice->second.x == 0.0f) {
+                // no voice
+            } else if (kusudama_partner) {
                 audio.play_sound("kusudama_fail_voice_1p", VolumePreset::VOICE);
                 audio.play_sound("kusudama_fail_voice_2p", VolumePreset::VOICE);
             } else {

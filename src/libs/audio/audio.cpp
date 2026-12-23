@@ -2724,6 +2724,9 @@ void AudioEngine::load_screen_sounds(const std::string& screen_name, const std::
         jobs::parallel_for(queue.size(), jobs::Priority::Critical, load, workers);
     }
     drop_batch(current_batch() ? "loaded" : nullptr); // Z-DON: what the load did not take
+    for (const char* name : {"don", "kat"}) {         // fast menu hits ring out over each other, as on the arcade
+        make_polyphonic(find_sound(name));
+    }
     std::scoped_lock g(resident_lock);
     spdlog::info("Sounds for {}: {} files, {} resident reused ({} resident, {:.1f} MB), {} load on first use",
                  screen_name, queue.size(), reused.load(), resident.size(), resident_bytes / 1048576.0,

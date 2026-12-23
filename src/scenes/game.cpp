@@ -1092,6 +1092,12 @@ bool GameScreen::song_tail_playing() {
         !song_music || !audio.is_sound_playing(*song_music)) {
         return false;
     }
+    // the arcade's: the fade waits for the chart's last measure to end
+    if (!skipped && std::ranges::any_of(players, [this](const auto& p) {
+            return p && !p->was_skipped() && clock.position() < p->chart_end_ms;
+        })) {
+        return true;
+    }
     const double now = get_current_ms();
     if (song_fade_start_ms < 0.0) {
         song_fade_start_ms = now;

@@ -43,6 +43,7 @@ void EntryScreen::on_screen_start() {
     const bool resuming = global_data.entry.join_pending || global_data.entry.campaign_resume;
     campaign_shown_ = resuming;
     if (!resuming) {
+        global_data.credit.songs_played = 0; // Z-DON: the back key left the last player's song number
         clear_user_appearance();
         global_data.campaign.name.clear();
         global_data.campaign.kinotake_team[0] = global_data.campaign.kinotake_team[1] = -1;

@@ -157,7 +157,7 @@ void Game2PScreen::initialize_chart(const fs::path& song) {
         // the arcade tunes its AI by the course's star level (ai_tuninginfo levels 1..11)
         const auto course = parser->metadata.course_data.find(diff_1);
         const int level =
-            zdon_ai_tuning_level(course != parser->metadata.course_data.end() ? course->second.level : 5.0);
+            zdon_ai_tuning_level(course != parser->metadata.course_data.end() ? course->second.level : 5.0, diff_1);
         players[1]->enable_zdon_ai(level);
         for (const int side : {0, 1}) {
             players[side]->on_note_judged = [side](const Note& note, Judgments judge) {
@@ -278,7 +278,7 @@ std::optional<Screens> Game2PScreen::update() {
         update_skip();
         const bool cut_short = skipped || zdon_sudden_over;
         if (cut_short) { // what was left of the battle goes to the AI, at once
-            zdon_ai_battle_concede();
+            zdon_ai_battle_concede(skipped);
         }
         zdon_ai_battle_update(cut_short ? 1e12 : clock.position(), *players[0], *players[1]);
         if (global_data.zdon_ai.finished && get_current_ms() >= global_data.zdon_ai.finished_at_ms && !ai_music_cut &&

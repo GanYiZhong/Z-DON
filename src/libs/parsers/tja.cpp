@@ -1769,9 +1769,9 @@ void modifier_random(NoteList& notes, int value, uint32_t seed) {
         return;
     }
 
-    // the arcade's: each note on its own, 30% / 50%. The draw comes from the note's time and colour, so the same note
+    // the arcade's: each note on its own, 20% / 50%. The draw comes from the note's time and colour, so the same note
     // on another branch of the chart turns out the same
-    const uint64_t chance = value == 1 ? 30 : 50;
+    const uint64_t chance = value == 1 ? 20 : 50;
     const uint64_t base = fixed_step::on() ? fixed_step::seed() : seed;
     for (Note& note : notes.notes) {
         uint64_t x =

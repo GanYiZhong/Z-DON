@@ -494,7 +494,7 @@ std::optional<Screens> SongSelectScreen::poll_second_player_join(double current_
     if (!allows_second_player_join()) {
         return std::nullopt;
     }
-    if (global_data.credit.songs_played >= 2) {
+    if (global_data.config->limits.song_limit > 0 && global_data.credit.songs_played >= 2) {
         return std::nullopt;
     }
     if (game_transition.has_value() || dan_transition.has_value() || select_time_up) {

@@ -159,8 +159,17 @@ bool zdon_ai_end_delay_on() {
     return it != tex.skin_config_by_name.end() && it->second.x != 0.0f;
 }
 
-int zdon_ai_tuning_level(double star_level) {
+int zdon_ai_tuning_level(double star_level, int course) {
     const int s = static_cast<int>(star_level);
+    const auto tune = tex.skin_config_by_name.find("zdon_ai_tuning");
+    if (tune == tex.skin_config_by_name.end() || tune->second.x == 0.0f) {
+        // CHN05: the level by course and stars (Green's own table goes by the stars)
+        static constexpr int kLevels[4][10] = {{1, 1, 2, 2, 3, 3, 3, 3, 3, 3},
+                                               {1, 2, 2, 3, 3, 4, 5, 5, 5, 5},
+                                               {3, 3, 4, 5, 5, 6, 6, 7, 7, 7},
+                                               {3, 4, 5, 5, 6, 6, 7, 8, 9, 10}};
+        return kLevels[std::clamp(course, 0, 3)][std::clamp(s, 1, 10) - 1];
+    }
     return s > 10 ? 11 : std::clamp(s, 1, 10);
 }
 
@@ -506,9 +515,11 @@ void Player::zdon_ai_manager(double ms_from_start, double current_ms, std::optio
 }
 
 static bool battle_conceded = false;
+static bool battle_skipped = false; // a skipped song is lost whole, the sections already won too (the arcade's)
 
-void zdon_ai_battle_concede() {
+void zdon_ai_battle_concede(bool skipped) {
     battle_conceded = true;
+    battle_skipped = battle_skipped || skipped;
     global_data.zdon_ai.skipped = true;
 }
 
@@ -559,6 +570,7 @@ void zdon_ai_vs_chara_release() {
 void zdon_ai_battle_begin(int level) {
     auto& b = global_data.zdon_ai;
     battle_conceded = false;
+    battle_skipped = false;
     b = {};
     end_cue_pending = false;
     last_cue_pending = false;
@@ -757,6 +769,10 @@ void zdon_ai_battle_update(double chart_ms, const Player& player, const Player& 
         const double hold_ms = end_hold_ms();
         b.finished = true;
         b.finished_at_ms = get_current_ms() + std::max(0.0, hold_ms);
+        if (battle_skipped) {
+            std::ranges::fill(b.winners, 1);
+            std::ranges::fill(b.crowns, 0);
+        }
         const int wins_p = static_cast<int>(std::ranges::count(b.winners, 0));
         b.won = wins_p >= static_cast<int>(b.winners.size()) - wins_p;
         if (battle_conceded) {

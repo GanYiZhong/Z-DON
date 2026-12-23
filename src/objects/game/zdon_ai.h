@@ -46,7 +46,7 @@ struct ZdonAiTuning {
 };
 const ZdonAiTuning& zdon_ai_tuning(int level);
 // the tuning level of a course's star level (1..10; 11 above 10)
-int zdon_ai_tuning_level(double star_level);
+int zdon_ai_tuning_level(double star_level, int course);
 
 // the AI's condition for this session (1..5), rolled on the first call after zdon_ai_new_session()
 int zdon_ai_condition();
@@ -130,4 +130,4 @@ void zdon_ai_battle_update(double chart_ms, const Player& player, const Player& 
 // a judged note of either lane, for its section (judge: 0 good, 1 ok, 2 bad)
 void zdon_ai_note_judged(bool ai, double hit_ms, int judge);
 // the player skipped the song: the sections still open go to the AI and the match is not recorded
-void zdon_ai_battle_concede();
+void zdon_ai_battle_concede(bool skipped);
