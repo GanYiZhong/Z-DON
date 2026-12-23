@@ -809,7 +809,7 @@ namespace {
         SoundId kat = kNoSound;
         bool play_sound = false;
         bool key_lock = false;
-        std::array<zdon_usio::KeyLock, 2> lock; // by drum
+        std::array<zdon_usio::DrumLock, 2> lock; // by drum
         std::vector<EarlyHitKey> keys;
         std::array<std::deque<double>, EARLY_HIT_PAD_COUNT> pending;
     };
@@ -870,7 +870,8 @@ namespace {
                         continue;
                     }
                     const bool don = key->pad == EARLY_HIT_L_DON || key->pad == EARLY_HIT_R_DON;
-                    if (owner.key_lock && don == don_turn && !owner.lock[key->drum].take(now, don)) {
+                    if (owner.key_lock && don == don_turn &&
+                        !owner.lock[key->drum].take(zdon_usio::DrumLock::frame_at(now), don)) {
                         dropped.push_back(vkey);
                     }
                     break; // one press, one lane

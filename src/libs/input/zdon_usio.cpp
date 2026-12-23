@@ -185,8 +185,7 @@ namespace zdon_usio {
             using clock = std::chrono::steady_clock;
             std::array<DrumDetector, 2> drums;
             for (DrumDetector& drum : drums) {
-                drum.don_lock_ms = s.don_lock_ms;
-                drum.kat_lock_ms = s.kat_lock_ms;
+                drum.set_lock(s.don_lock_ms, s.kat_lock_ms);
             }
             std::array<uint16_t, 8> peak{};
             uint32_t prev_sw = 0;
@@ -305,11 +304,8 @@ namespace zdon_usio {
                         spdlog::warn("USIO: the board is gone, opened again: {} (connected = {})", reopened,
                                      connected_now);
                         for (DrumDetector& drum : drums) {
-                            const DrumDetector fresh{};
-                            const double don = drum.don_lock_ms, kat = drum.kat_lock_ms;
-                            drum = fresh;
-                            drum.don_lock_ms = don;
-                            drum.kat_lock_ms = kat;
+                            drum = DrumDetector{};
+                            drum.set_lock(s.don_lock_ms, s.kat_lock_ms);
                         }
                         sw_seen = false;
                         coins.seen = service.seen = false;

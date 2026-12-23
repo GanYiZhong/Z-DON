@@ -9,9 +9,9 @@
 // general.zdon_press_time_judge). Without this a hit waits for the next frame's Player::handle_input, up to a whole
 // frame after the key went down. A lane calls early_hit_tick every frame while a person plays it; the input
 // thread only acts for lanes that ticked recently, so pausing or leaving the song stops it with no cleanup.
-// The same lanes get the cabinet's lockout on keyboard keys (KeyLock in zdon_usio_detect.h): a press inside it makes no
-// sound and never reaches the game.
-// Keyboard and gamepad presses only: touch, MIDI and injected keys take the normal path.
+// The same lanes get the cabinet's lockout on keyboard keys (DrumLock in zdon_usio_detect.h): a press inside it makes
+// no sound and never reaches the game. Keyboard and gamepad presses only: touch, MIDI and injected keys take the normal
+// path.
 
 enum EarlyHitPad : int {
     EARLY_HIT_L_DON,
