@@ -384,7 +384,7 @@ void JudgeCore::load_chart(const NoteList& notes, std::deque<NoteList> branch_m_
         base_score = calculate_base_score(total_notes);
         return;
     }
-    if (difficulty < 0 || difficulty >= std::ssize(course_data)) {
+    if (!course_data.contains(difficulty)) {
         score_init = calculate_base_score(total_notes);
         return;
     }
@@ -550,9 +550,9 @@ void JudgeCore::evaluate_branch(double current_ms) {
     if (branch_checkpoint_index < branch_history.size()) {
         chosen = branch_history[branch_checkpoint_index];
     } else {
-        chosen = (count >= e_req && count < m_req && e_req >= 0) ? BranchDifficulty::EXPERT
-                 : (count >= m_req)                              ? BranchDifficulty::MASTER
-                                                                 : BranchDifficulty::NORMAL;
+        chosen = (count >= e_req && count < m_req) ? BranchDifficulty::EXPERT
+                 : (count >= m_req)                ? BranchDifficulty::MASTER
+                                                   : BranchDifficulty::NORMAL;
         branch_history.push_back(chosen);
     }
     branch_checkpoint_index++;

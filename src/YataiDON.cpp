@@ -1501,7 +1501,8 @@ static void zdon_skinless_font() {
          {"/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
           "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc", "/System/Library/Fonts/PingFang.ttc",
           "/System/Library/Fonts/Hiragino Sans GB.ttc", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-          "/System/Library/Fonts/Helvetica.ttc"}) {
+          "/System/Library/Fonts/Helvetica.ttc", "/system/fonts/NotoSansCJK-Regular.ttc",
+          "/system/fonts/Roboto-Regular.ttf"}) {
         fonts.emplace_back(f);
     }
     const fs::path korean;
@@ -1771,7 +1772,7 @@ static int game_main(int argc, char* argv[]) {
 
         // Consume buffered quit-key presses while editing to prevent a delayed game exit after the field closes.
         if (check_key_pressed(global_data.config->keys.exit_key) &&
-            !is_text_input_key(global_data.config->keys.exit_key)) {
+            !is_text_input_key(global_data.config->keys.exit_key) && !key_capture_recent()) {
             break;
         }
         run_frame();
@@ -1779,6 +1780,12 @@ static int game_main(int argc, char* argv[]) {
 
     zdon_crash::beat("closing");
     zdon_quitting = true;
+    if (g_loop->current_screen == Screens::SETTINGS) { // closed from the settings: what was changed there stays
+        apply_language_choice(*global_data.config);
+        save_config(*global_data.config);
+        scores_manager.save_player_data(scores_manager.player_1_data);
+        scores_manager.save_player_data(scores_manager.player_2_data);
+    }
     shutdown_midi_input();
     zdon_usio::stop();
     input_thread_running = false;

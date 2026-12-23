@@ -98,8 +98,7 @@ void SongBox::refresh_scores() {
         }
     }
     for (int i = 0; i < 5; i++) {
-        const std::string& p1_id = global_data.config->network.access_code_1;
-        const std::string& p2_id = global_data.config->network.access_code_2;
+        const auto [p1_id, p2_id] = wheel_player_ids(navigator.is_2p);
         scores[i] = scores_manager.get_score(hashes[i], i, p1_id);
         scores_p2[i] = navigator.is_2p ? scores_manager.get_score(hashes[i], i, p2_id) : std::nullopt;
     }
@@ -245,13 +244,14 @@ void SongBox::update(double current_time) {
         fixed_step::join(preview_thread);
     }
 
-    if (is_stream && yellow_box_active && box_opened && !music_playing) {
+    if (is_stream && yellow_box_active && box_opened && !music_playing && !preview_attempted) {
         const double t0 = get_current_ms();
         const auto open_start = std::chrono::steady_clock::now();
         audio.load_music_stream(parser.metadata.wave, "preview");
         const double open_ms =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - open_start).count();
         play_preview(parser.metadata.demostart);
+        preview_attempted = !music_playing; // unreadable: not opened again every frame
         if (preview_log() && music_playing) {
             preview_timing = {t0, open_ms, audio.get_music_time_played("preview")};
         }

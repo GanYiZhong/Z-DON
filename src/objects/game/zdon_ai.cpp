@@ -713,6 +713,8 @@ void zdon_ai_battle_update(double chart_ms, const Player& player, const Player& 
     while (b.section < static_cast<int>(b.bounds.size()) && chart_ms >= b.bounds[b.section] &&
            (battle_conceded || (!open_note(player) && !open_note(ai)))) {
         const int s = b.section;
+        // a last note let pass is judged when its window ends, maybe after the AI's next one: count it before deciding
+        b.tug = std::clamp(b.points_p[s] - b.points_ai[s] + 9, 1, 17);
         b.winners[s] = (battle_conceded || b.tug < 9) ? 1 : 0;
         b.crowns[s] = section_crown(b.section_judge[s][0], b.section_judge[s][1], b.section_judge[s][2]);
         b.section_judge[s][3] = b.judge_p[3] - b.base_judge[3];
@@ -736,13 +738,14 @@ void zdon_ai_battle_update(double chart_ms, const Player& player, const Player& 
             const int wins_p = static_cast<int>(std::ranges::count(b.winners, 0));
             const int wins_ai = static_cast<int>(std::ranges::count(b.winners, 1));
             const int left = n - b.section;
-            if (wins_ai + 1 > n / 2 && wins_ai <= n / 2 && wins_p + left > wins_ai) {
-                match_cue_pending = true;
-                match_cue_voice = "section_ai_reach";
-                match_cue_at_ms = get_current_ms() + kMatchVoiceDelayMs;
-            } else if (left == 1 && wins_p == wins_ai) {
+            // (a tie before the last section is also "the AI one from winning": the deciding one goes first)
+            if (left == 1 && wins_p == wins_ai) {
                 match_cue_pending = true;
                 match_cue_voice = "section_match";
+                match_cue_at_ms = get_current_ms() + kMatchVoiceDelayMs;
+            } else if (wins_ai + 1 > n / 2 && wins_ai <= n / 2 && wins_p + left > wins_ai) {
+                match_cue_pending = true;
+                match_cue_voice = "section_ai_reach";
                 match_cue_at_ms = get_current_ms() + kMatchVoiceDelayMs;
             }
         }
@@ -779,6 +782,7 @@ void zdon_ai_battle_update(double chart_ms, const Player& player, const Player& 
             !battle_conceded && player.get_modifiers().subdiff == 0 &&
             ((!global_data.force_auto_play && !player.is_auto_play()) || std::getenv("ZDON_AI_RECORD_AUTO"));
         if (record) {
+            const ScoresManager::Batch one_commit(scores_manager);
             global_data.config->general.zdon_ai_wins += b.won ? 1 : 0;
             save_config(*global_data.config);
             const auto& sd = global_data.session_data[static_cast<int>(PlayerNum::P1)];

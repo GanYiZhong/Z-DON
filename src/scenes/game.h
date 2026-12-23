@@ -59,6 +59,7 @@ protected:
     bool window_was_focused = true;
     virtual bool pause_menu_allowed() const { return true; }
     bool can_pause() const;
+    bool notes_over() const; // every player's last note has gone
     virtual void open_pause_menu();
     // the countdown after Resume has run out: the song goes on (the practice screen resumes its own way)
     virtual void close_pause_menu();
@@ -113,6 +114,7 @@ public:
     virtual std::string background_scene_preset() const { return scene_preset; }
 
     virtual Modifiers get_player_modifiers(PlayerNum pn);
+    std::optional<PlayerData> options_override; // the options of this play when they are not the profile's (dan)
     static std::vector<std::string> zdon_unsaved_reasons(const Player& player);
     // Z-DON PB pace: this play's score over the song (saved when it is a new best) and the best play's
     struct ZdonGhost {

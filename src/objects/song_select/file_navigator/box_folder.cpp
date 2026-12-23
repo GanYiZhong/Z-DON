@@ -84,8 +84,9 @@ namespace {
         std::set<int> disqualified_p1;
         std::set<int> disqualified_p2;
 
-        const std::string& player_1_id = global_data.config->network.access_code_1;
-        const std::string& player_2_id = global_data.config->network.access_code_2;
+        const auto ids = wheel_player_ids(navigator.is_2p);
+        const std::string& player_1_id = ids.first;
+        const std::string& player_2_id = ids.second;
 
         auto update_crown = [&](const std::array<std::string, 5>& hashes, const std::string& player_id,
                                 std::map<int, Crown>& out_crown, std::set<int>& disqualified) {

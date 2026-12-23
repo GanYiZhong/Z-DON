@@ -320,6 +320,7 @@ struct ParserState {
     size_t balloon_cursor = 0;
     double balloon_index = 0;
     size_t branch_balloon_cursor = 0;
+    bool balloons_in_file_order = false;            // BALLOON lists #N's, #E's and #M's balloons one after another
     std::array<std::vector<int>, 3> route_balloons; // normal, expert, master
     std::array<size_t, 3> route_cursor{};
     int branch = -1; // 0 #N, 1 #E, 2 #M; -1 outside the branches

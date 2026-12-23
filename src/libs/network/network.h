@@ -479,7 +479,7 @@ private:
     std::optional<cpr::AsyncResponse> pending_replay_fetch;
     std::optional<ReplayData> replay_fetch_result;
 
-    std::optional<cpr::AsyncResponse> pending_score_submit;
+    std::vector<cpr::AsyncResponse> pending_score_submits; // two in a 2P play: neither waits for the other
 
     std::optional<cpr::AsyncResponse> pending_gacha;
 

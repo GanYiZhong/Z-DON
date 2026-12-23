@@ -17,6 +17,9 @@
 #if defined(YATAIDON_HAS_HTTP)
 #include <cpr/cpr.h>
 #endif
+#if defined(__ANDROID__)
+#include "android_ca.h"
+#endif
 
 #ifdef _WIN32
 #include "../../platform/platform_windows.h"
@@ -319,7 +322,16 @@ namespace zdon_update {
 
     std::optional<std::string> http_get(const std::string& url, int timeout_ms, int* status) {
 #if defined(YATAIDON_HAS_HTTP)
+#if defined(__ANDROID__) // curl has no certificate store there
+        cpr::Session session;
+        session.SetUrl(cpr::Url{url});
+        session.SetTimeout(cpr::Timeout{timeout_ms});
+        session.SetOption(android_ca());
+        curl_easy_setopt(session.GetCurlHolder()->handle, CURLOPT_SSL_EC_CURVES, "X25519:P-256:P-384");
+        cpr::Response r = session.Get();
+#else
         cpr::Response r = cpr::Get(cpr::Url{url}, cpr::Timeout{timeout_ms});
+#endif
         if (status) {
             *status = static_cast<int>(r.status_code);
         }

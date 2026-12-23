@@ -47,6 +47,7 @@ void GameScreen::on_screen_start() {
             throw std::runtime_error("No songs found in tja_path, cannot load fallback song");
         }
         session_data.selected_song = songs.front();
+        session_data.song_hash.clear(); // another song than the one picked: its result is not that song's record
         session_data.selected_difficulty = static_cast<int>(Difficulty::EASY);
         try {
             SongParser probe(session_data.selected_song, 0);
@@ -116,7 +117,9 @@ Screens GameScreen::on_screen_end(Screens next_screen) {
 }
 
 Modifiers GameScreen::get_player_modifiers(PlayerNum pn) {
-    Modifiers m = player_data_to_modifiers(scores_manager.get_player_data(get_player_id(pn)).value_or(PlayerData{}));
+    Modifiers m = player_data_to_modifiers(
+        options_override ? *options_override
+                         : scores_manager.get_player_data(get_player_id(pn)).value_or(PlayerData{}));
     if (global_data.force_auto_play) {
         m.auto_play = true; // `--auto`
     }
@@ -477,7 +480,7 @@ void GameScreen::resume_playback(std::optional<double> chart_ms) {
     if (chart_ms) {
         clock.seek(current_ms, *chart_ms);
         paused_audio_time = static_cast<float>(std::max(0.0, (*chart_ms - audio_start_ms()) / 1000.0));
-        song_started = true;
+        song_started = *chart_ms >= audio_start_ms(); // before the music (a positive OFFSET): it starts on its time
     }
 
     clock.resume(current_ms);
@@ -593,11 +596,17 @@ bool GameScreen::can_pause() const {
         result_transition.is_started || score_saved || skipped || players.empty()) {
         return false;
     }
+    return !notes_over();
+}
+
+bool GameScreen::notes_over() const {
     double end_time = 0.0;
     for (const auto& player : players) {
-        end_time = std::max(end_time, player->end_time);
+        if (player) {
+            end_time = std::max(end_time, player->end_time);
+        }
     }
-    return clock.position() < end_time;
+    return clock.position() >= end_time;
 }
 
 void GameScreen::open_pause_menu() {
@@ -720,10 +729,6 @@ std::vector<std::string> GameScreen::zdon_unsaved_reasons(const Player& player) 
 }
 
 void GameScreen::save_score(const std::string& player_id, PlayerNum player_num) {
-    if (pause_used) {
-        return;
-    }
-
     Player* target = nullptr;
 
     for (const auto& player : players) {
@@ -732,11 +737,20 @@ void GameScreen::save_score(const std::string& player_id, PlayerNum player_num) 
         }
     }
 
-    if (!target || target->is_auto_play() || target->is_replay()) {
+    if (!target) {
         return;
     }
+    // said first, for every reason: the result screen shows it and announces no new record
     std::vector<std::string>& unsaved = global_data.session_data[static_cast<int>(player_num)].zdon_unsaved;
     unsaved = zdon_unsaved_reasons(*target);
+    if (target->is_auto_play() && unsaved.empty()) { // the computer's lane: no play of anyone's
+        auto& own = global_data.session_data[static_cast<int>(player_num)].result_data;
+        own.prev_score = own.score;
+        return;
+    }
+    if (pause_used) {
+        unsaved.emplace_back("pause");
+    }
     if (!unsaved.empty()) {
         std::string why;
         for (const std::string& r : unsaved) {
@@ -754,6 +768,7 @@ void GameScreen::save_score(const std::string& player_id, PlayerNum player_num) 
     }
 
     try {
+        const ScoresManager::Batch one_commit(scores_manager);
         const auto previous = scores_manager.get_score(sd.song_hash, sd.selected_difficulty, player_id);
 
         if (previous) {
@@ -906,7 +921,7 @@ void GameScreen::update_skip() {
     if (skip_lane == PlayerNum::ALL) {
         return;
     }
-    if (!skipped && !clock.is_paused()) {
+    if (!skipped && !clock.is_paused() && !notes_over()) { // the arcade's: no skipping once every note has gone
         poll_skip();
     }
     push_skip_state();

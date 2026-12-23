@@ -90,6 +90,9 @@ void shutdown_sdl_joysticks();
 void set_keyboard_visible(bool visible, const std::string& initial_text = {});
 
 bool is_text_input_key(int key);
+// Z-DON: a settings row is waiting for the key to bind: the exit key is only a key then (and just after)
+void note_key_capture();
+bool key_capture_recent();
 
 // Enable/disable touch drum
 void set_touch_drum_enabled(bool enabled);

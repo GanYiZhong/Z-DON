@@ -167,7 +167,10 @@ bool SongSelectScreen::zdon_search_input() {
         return true;
     }
     const bool blank = player->search_string.find_first_not_of(" \t") == std::string::npos;
-    const int pick = zdon_search.sel >= 0 ? zdon_search.sel : (blank && n > 0 ? 0 : -1);
+    // Enter opens the search folder with the results; F2 pressed elsewhere on the wheel has none to open: the first hit
+    BaseBox* item = navigator.get_current_item();
+    const bool on_search_folder = navigator.is_directory(item) && item->collection == "SEARCH";
+    const int pick = zdon_search.sel >= 0 ? zdon_search.sel : ((blank || !on_search_folder) && n > 0 ? 0 : -1);
     const bool enter = (key_pressed(SDL_SCANCODE_RETURN) || key_pressed(SDL_SCANCODE_KP_ENTER)) && pick >= 0;
     if (enter || clicked_row >= 0) {
         const fs::path target = zdon_search.hits[clicked_row >= 0 ? clicked_row : pick];

@@ -11,6 +11,7 @@
 #include "../gfx/color_utils.h"
 #include "../math/sha256.h"
 #include "../network/network.h"
+#include "../notify.h"
 #include "../parsers/song_parser.h"
 
 static void ensure_dan_table(sqlite3* db);
@@ -108,6 +109,19 @@ static void zdon_players_id_as_text(sqlite3* db, const fs::path& db_path) {
     }
 }
 
+void ScoresManager::Batch::release(sqlite3* db, const char* sql) {
+    for (int tries = 0; tries < 2; tries++) {
+        if (sqlite3_exec(db, sql, nullptr, nullptr, nullptr) == SQLITE_OK) {
+            return;
+        }
+    }
+    spdlog::error("scores.db: could not save: {}", sqlite3_errmsg(db));
+    notify("Could not save to scores.db");
+    if (sqlite3_get_autocommit(db) == 0) {
+        sqlite3_exec(db, "ROLLBACK;", nullptr, nullptr, nullptr);
+    }
+}
+
 ScoresManager::ScoresManager(const fs::path& db_path) {
     if (sqlite3_open(db_path.string().c_str(), &db_fsd) != SQLITE_OK) {
         std::string err = sqlite3_errmsg(db_fsd);
@@ -115,6 +129,7 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
         db_fsd = nullptr;
         throw std::runtime_error("Failed to open database: " + err);
     }
+    sqlite3_busy_timeout(db_fsd, 2000); // another program reading scores.db: wait for it instead of failing
 
     sqlite3_stmt* version_stmt = nullptr;
     if (sqlite3_prepare_v2(db_fsd, "PRAGMA user_version;", -1, &version_stmt, nullptr) != SQLITE_OK ||
@@ -732,7 +747,7 @@ int ScoresManager::apply_remote_scores(const std::vector<RemoteScore>& scores, c
             updated++;
         }
     }
-    sqlite3_exec(db_fsd, "RELEASE zdon_remote_scores;", nullptr, nullptr, nullptr);
+    Batch::release(db_fsd, "RELEASE zdon_remote_scores;");
     spdlog::info("sync_from_server: updated {} scores from hiroba", updated);
     return updated;
 }
@@ -841,11 +856,14 @@ Score ScoresManager::save_score(const std::string& hash, int difficulty, const s
 
     if (sqlite3_step(stmt) != SQLITE_DONE) {
         spdlog::error("save_score: failed to insert score for hash {}: {}", hash, sqlite3_errmsg(db_fsd));
-    } else if (out_score_id) {
-        *out_score_id = sqlite3_last_insert_rowid(db_fsd);
+        notify("Could not save the score (disk full or read-only?)");
+    } else {
+        if (out_score_id) {
+            *out_score_id = sqlite3_last_insert_rowid(db_fsd);
+        }
+        spdlog::info("Saved score for hash: {} score: {} crown: {}", hash, score.score, static_cast<int>(score.crown));
     }
     sqlite3_finalize(stmt);
-    spdlog::info("Saved score for hash: {} score: {} crown: {}", hash, score.score, static_cast<int>(score.crown));
 
     auto key = std::make_tuple(hash, difficulty, player_id);
     std::scoped_lock lock(maps_mutex);
@@ -2268,16 +2286,31 @@ void ScoresManager::migrate_player_id(const std::string& old_id, const std::stri
         sqlite3_finalize(stmt);
     }
 
-    for (const char* sql : {"UPDATE players SET player_id = ? WHERE player_id = ?;",
-                            "UPDATE scores SET player_id = ? WHERE player_id = ?;",
-                            "UPDATE dan_scores SET player_id = ? WHERE player_id = ?;"}) {
-        if (sqlite3_prepare_v2(db_fsd, sql, -1, &stmt, nullptr) == SQLITE_OK) {
+    // every table that keeps something per player (options, outfits, AI battle records ... as well as the scores)
+    std::vector<std::string> tables;
+    if (sqlite3_prepare_v2(db_fsd,
+                           "SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) c "
+                           "WHERE m.type = 'table' AND c.name = 'player_id';",
+                           -1, &stmt, nullptr) == SQLITE_OK) {
+        while (sqlite3_step(stmt) == SQLITE_ROW) {
+            tables.emplace_back(reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0)));
+        }
+        sqlite3_finalize(stmt);
+    }
+    for (const std::string& table : tables) {
+        const std::string sql = "UPDATE OR IGNORE \"" + table + "\" SET player_id = ? WHERE player_id = ?;";
+        if (sqlite3_prepare_v2(db_fsd, sql.c_str(), -1, &stmt, nullptr) == SQLITE_OK) {
             sqlite3_bind_text(stmt, 1, new_id.c_str(), -1, SQLITE_TRANSIENT);
             sqlite3_bind_text(stmt, 2, old_id.c_str(), -1, SQLITE_TRANSIENT);
             sqlite3_step(stmt);
             sqlite3_finalize(stmt);
         }
     }
+    {
+        std::scoped_lock lock(maps_mutex);
+        outfit_cache.clear();
+    }
+    load_score_cache(); // the best scores are read from memory, by player
 }
 
 bool ScoresManager::begin_transaction() {

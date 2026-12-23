@@ -90,7 +90,8 @@ void VideoPlayer::audio_manager() {
         audio_started = true;
     }
 
-    is_finished_arr[1] = audio.get_music_time_played(audio_s) >= audio.get_music_time_length(audio_s);
+    is_finished_arr[1] = audio.get_music_time_played(audio_s) >= audio.get_music_time_length(audio_s) ||
+                         !audio.is_music_stream_playing(audio_s); // resampled, it ends a few samples short
 }
 
 void VideoPlayer::decode_loop() {

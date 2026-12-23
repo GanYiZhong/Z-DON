@@ -30,6 +30,7 @@ private:
     void cycle_language();
     int required_by(int skin) const;
     void toggle_skin(int skin);
+    void list_skins();
     void begin_download();
     bool apply();
     void handle_tap(Vec2 tap);

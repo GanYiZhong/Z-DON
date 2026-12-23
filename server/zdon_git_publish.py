@@ -48,7 +48,7 @@ GAME = Path(os.environ.get("ZDON_GAME", HERE.parent / "build" / "bin" / "YataiDO
 LFS_PATTERNS = ["*.ogg", "*.OGG", "*.mp3", "*.MP3", "*.wav", "*.WAV", "*.opus", "*.flac", "*.m4a",
                 "*.mp4", "*.MP4", "*.webm", "*.avi", "*.mkv", "*.wmv", "*.mov"]
 # never published from a Songs folder: other tools' caches and leftovers
-SONG_EXCLUDES = [".omc/", ".claude/", ".manifest", ".downloaded", "*.bak", "Thumbs.db", "desktop.ini", ".DS_Store",
+SONG_EXCLUDES = [".omc/", ".claude/", ".manifest*", ".downloaded*", "*.bak", "Thumbs.db", "desktop.ini", ".DS_Store",
                  "*.db", "*.tmp", ".git/", "*.zip", "*.py", "*.vbs", "*.bat", "*.exe",
                  # this machine's own: online battle downloads, the player's favourites / recently played lists
                  "/Z-DON Online/", "/14 Favorites/song_list.txt", "/15 Recently Played/song_list.txt"]

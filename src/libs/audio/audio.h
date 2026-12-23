@@ -521,6 +521,12 @@ private:
 
     // ---- deferred reclamation: freed once no callback can still be using it ----
     std::atomic<uint64_t> mix_epoch{0}; // odd while a callback runs
+    // No callback for 1.5 s (no device at the start, or it was unplugged): what plays would never end, and the chart
+    // would wait for it. Counted from the first question after the last callback.
+    bool output_stalled();
+    std::atomic<uint64_t> stall_epoch{0};
+    std::atomic<int64_t> stall_since{0};
+    std::atomic<bool> stall_logged{false};
     std::mutex retire_lock;
     struct Retired {
         uint64_t safe_epoch;

@@ -34,7 +34,7 @@ namespace online_songs {
         std::atomic<size_t> total{0}; // 0 while there is nothing to count
     };
 
-    std::string title(const std::filesystem::path& mirror);
+    std::string title(const std::string& url);
 
     bool fetch_all(const std::string& url, const std::filesystem::path& mirror, Progress& progress,
                    const std::stop_token& stop);

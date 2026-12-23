@@ -360,14 +360,22 @@ void Player::spawn_ending_anim(Background* background) {
         return;
     }
     bool is_clear = active->get_is_clear();
+    bool full = bad_count == 0;
+    bool all_good = ok_count == 0;
+    if (dan_verdict >=
+        0) { // 0 failed, then clear / full combo / all good for the red pass (1-3) and the gold one (4-6)
+        is_clear = dan_verdict > 0;
+        full = is_clear && (dan_verdict - 1) % 3 >= 1;
+        all_good = is_clear && (dan_verdict - 1) % 3 == 2;
+    }
     const char* kind;
     if (!is_clear) {
         ending_anim.emplace("FailAnimation", "fail_animation", is_2p);
         kind = "fail";
         apply_anim(AnimIndex::DON_NORM_DOWN);
-    } else if (bad_count == 0) {
-        ending_anim.emplace("FCAnimation", "fc_animation", is_2p, ok_count == 0, kusudama_partner != nullptr);
-        kind = (ok_count == 0) ? "donderful" : "full_combo";
+    } else if (full) {
+        ending_anim.emplace("FCAnimation", "fc_animation", is_2p, all_good, kusudama_partner != nullptr);
+        kind = all_good ? "donderful" : "full_combo";
         apply_anim(AnimIndex::DON_FULL_COMBO);
     } else {
         ending_anim.emplace("ClearAnimation", "clear_animation", is_2p);
@@ -449,9 +457,22 @@ void Player::handle_timeline(double ms_from_start) {
         return;
     }
     // Drain everything due: one per frame lets same-time commands trail by frames
+    const size_t waiting = timeline_buffer.size();
     while (!timeline.empty() && ms_from_start > timeline.front().start_time) {
         timeline_buffer.push_back(std::move(timeline.front()));
         timeline.pop_front();
+    }
+    // Several due at once (a long frame, a branch resumed past its end): oldest first, the last one stands. The loop
+    // below goes from the newest, which left a gogo on that had already ended.
+    if (timeline_buffer.size() > waiting + 1) {
+        for (size_t i = waiting; i < timeline_buffer.size();) {
+            const TimelineObject entry = timeline_buffer[i];
+            const size_t before = timeline_buffer.size();
+            dispatch_timeline_entry(ms_from_start, entry, static_cast<int>(i));
+            if (timeline_buffer.size() == before) {
+                i++;
+            }
+        }
     }
 
     for (auto i = std::ssize(timeline_buffer) - 1; i >= 0; i--) {
@@ -631,9 +652,9 @@ void Player::evaluate_branch(double current_ms) {
             chosen = branch_route;
             branch_history.push_back(chosen);
         } else {
-            chosen = (count >= e_req && count < m_req && e_req >= 0) ? BranchDifficulty::EXPERT
-                     : (count >= m_req)                              ? BranchDifficulty::MASTER
-                                                                     : BranchDifficulty::NORMAL;
+            chosen = (count >= e_req && count < m_req) ? BranchDifficulty::EXPERT
+                     : (count >= m_req)                ? BranchDifficulty::MASTER
+                                                       : BranchDifficulty::NORMAL;
             branch_history.push_back(chosen);
         }
         branch_route = chosen;
@@ -1389,7 +1410,7 @@ void Player::reset_chart() {
     if (score_method == ScoreMethod::SHINUCHI) {
         base_score = calculate_base_score(total_notes);
     } else if (score_method == ScoreMethod::GEN3) {
-        if (difficulty < 0 || difficulty >= std::ssize(parser->metadata.course_data)) {
+        if (!parser->metadata.course_data.contains(difficulty)) {
             score_init = calculate_base_score(total_notes);
             score_diff = 0;
             return;
@@ -1880,10 +1901,16 @@ void Player::draw_note_manager(double current_ms) {
         auto drumroll_it = std::ranges::lower_bound(draw_note_buffer, active_drumroll_index, {}, &Note::index);
         if (drumroll_it != draw_note_buffer.end() && drumroll_it->index == active_drumroll_index &&
             (drumroll_it->type == NoteType::ROLL_HEAD || drumroll_it->type == NoteType::ROLL_HEAD_L) &&
-            drumroll_it->color.has_value() && last_drumroll_color_time + 16.67f < current_ms) {
-            last_drumroll_color_time = current_ms;
-            roll_heat = std::max(0, roll_heat - 1);
-            drumroll_it->color = roll_color();
+            drumroll_it->color.has_value()) {
+            constexpr double STEP_MS = 1000.0 / 60.0;
+            const double passed = current_ms - last_drumroll_color_time;
+            if (passed < 0.0 || passed > 500.0) { // the next dan song, a rewind, or the roll's start
+                last_drumroll_color_time = current_ms;
+            } else if (const int steps = static_cast<int>(passed / STEP_MS); steps > 0) {
+                last_drumroll_color_time += steps * STEP_MS;
+                roll_heat = std::max(0, roll_heat - steps);
+                drumroll_it->color = roll_color();
+            }
         }
     }
 
@@ -2105,9 +2132,7 @@ void Player::check_kusudama(double ms_from_start, double current_ms, DrumType dr
         const bool barely = length > 0.0 && (ms_from_start - balloon.hit_ms) / length > 0.75;
         note_correct(balloon, current_ms);
 
-        if (kusudama_partner && kusudama_partner != this && kusudama_partner->is_balloon &&
-            !kusudama_partner->other_notes.empty() &&
-            kusudama_partner->other_notes.front().type == NoteType::KUSUDAMA) {
+        if (partner_in_kusudama()) {
             Note partner_note = kusudama_partner->other_notes.front();
             kusudama_partner->is_balloon = false;
             kusudama_partner->note_correct(partner_note, current_ms);
@@ -2366,8 +2391,14 @@ void Player::finish_balloon_counter() {
     balloon_counter.reset();
 }
 
+bool Player::partner_in_kusudama() const {
+    return kusudama_partner && kusudama_partner != this && kusudama_partner->is_balloon &&
+           !kusudama_partner->other_notes.empty() && kusudama_partner->other_notes.front().type == NoteType::KUSUDAMA;
+}
+
 void Player::kusudama_counter_manager(double current_ms) {
-    if (!is_balloon && kusudama_counter.has_value() && !kusudama_counter->has_popped()) {
+    // the counter is player 1's: it also stays while only player 2's chart has a kusudama
+    if (!is_balloon && !partner_in_kusudama() && kusudama_counter.has_value() && !kusudama_counter->has_popped()) {
         if (kusudama_counter->can_miss()) {
             kusudama_counter->miss(current_ms);
             end_kusu_anim(AnimIndex::DON_KUSU1P_FAILURE);
@@ -2423,7 +2454,7 @@ void Player::spawn_hit_effects(DrumType drum_type, Side side) {
 }
 
 void Player::allow_papamama() {
-    if (!parser) {
+    if (!parser || modifiers.skip) { // as on the arcade: with skip on, the unused drum asks for the skip
         return;
     }
     const auto& courses = parser->metadata.course_data;
@@ -3330,6 +3361,9 @@ void Player::seek_to(double resume_time) {
     curr_balloon_count = 0;
     kusudama_shared_hits = 0;
 
+    is_gogo_time = false; // set again below when resume_time is inside a section
+    current_lyric.reset();
+
     reset_chart();
     resume_filter_ms = resume_time;
     zdon_auto_last_ms = -1e18;
@@ -3340,6 +3374,9 @@ void Player::seek_to(double resume_time) {
         timeline_buffer.push_back(entry);
         int idx = static_cast<int>(timeline_buffer.size()) - 1;
         dispatch_timeline_entry(resume_time, entry, idx);
+    }
+    if (!is_gogo_time) {
+        gogo_time.reset(); // a section already over: not even its fade
     }
 
     const double boundary_eps = 1.0;

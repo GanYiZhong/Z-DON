@@ -220,7 +220,19 @@ namespace {
                 }
 
                 // Keeping the inode preserves ACLs, extended attributes, and shared hard links.
+                // A copy goes beside it first: a full disk then fails there, before the list is cut to nothing.
+                auto spare = destination;
+                spare += ".new";
+                try {
+                    write_file(spare, *job.entries);
+                } catch (...) {
+                    std::error_code ec;
+                    fs::remove(spare, ec);
+                    throw;
+                }
                 write_file(destination, *job.entries);
+                std::error_code ec;
+                fs::remove(spare, ec);
                 ++persisted_revision;
                 return;
             }

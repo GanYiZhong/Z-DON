@@ -567,6 +567,7 @@ void TJAParser::get_metadata() {
         auto it = start > 0 ? start_values.find(static_cast<size_t>(start - 1)) : start_values.end();
         if (it != start_values.end() && it->second.diff == diff) {
             take_chart_values(course, it->second.values);
+            course.level = it->second.values.level; // a course written twice: the block that is played
         }
         // Z-DON COMPAT:jiro1 / jiro2: BALLOON with BALLOONEXP / BALLOONMAS but no BALLOONNOR is TaikoJiro's common
         // list for every branch (TJAPlayer3 and OpenTaiko take BALLOON as the normal branch's, as without COMPAT)
@@ -607,6 +608,35 @@ void TJAParser::get_metadata() {
     }
 }
 
+// every balloon and kusudama of a chart's bars, all branches (repeated 9s are one)
+static size_t count_balloons(const auto& bars) {
+    size_t count = 0;
+    char last = 0;
+    for (const auto& bar : bars) {
+        for (const auto& part : bar) {
+            if (!part.empty() && part[0] == '#') {
+                if (part == "#N" || part == "#E" || part == "#M") {
+                    last = 0;
+                }
+                continue;
+            }
+            for (char item : part) {
+                if (const char mapped = extended_note(item); mapped != 0) {
+                    item = mapped;
+                }
+                if ((item < '1' || item > '9') && item != 'A' && item != 'B') {
+                    continue;
+                }
+                if (item == '7' || (item == '9' && last != '9')) {
+                    count++;
+                }
+                last = item;
+            }
+        }
+    }
+    return count;
+}
+
 std::tuple<NoteList, std::deque<NoteList>, std::deque<NoteList>, std::deque<NoteList>>
 TJAParser::notes_to_position(int diff) {
     PROFILE_SCOPE();
@@ -644,6 +674,12 @@ TJAParser::notes_to_position(int diff) {
     state.compat_last_bpm_ms = current_ms;
     state.balloons = metadata.course_data[diff].balloon;
     state.route_balloons = metadata.course_data[diff].branch_balloon;
+    // The charts here write BALLOON in the order of the file: #N's balloons, then #E's, then #M's. A list too short
+    // for that is read as one that each branch starts from the same place.
+    state.balloons_in_file_order =
+        metadata.compat != TjaCompat::JIRO1 && metadata.compat != TjaCompat::JIRO2 &&
+        std::ranges::all_of(state.route_balloons, [](const auto& list) { return list.empty(); }) &&
+        count_balloons(notes) <= state.balloons.size();
     state.curr_note_list = &master_notes.notes;
     state.curr_timeline = &master_notes.timeline;
     master_notes.tempo_map.points = {{current_ms, 0.0, metadata.bpm}};
@@ -740,6 +776,22 @@ TJAParser::notes_to_position(int diff) {
                     if (last_note != notes_back.end() && last_note->type == NoteType::KUSUDAMA) {
                         current_ms += increment;
                         continue;
+                    }
+                }
+
+                // A roll or balloon that starts before the last one's 8 ends it there (two 7s stay one balloon)
+                if ((item == '5' || item == '6' || item == '7' || item == '9') &&
+                    ends_long_note(*state.curr_note_list)) {
+                    auto notes_back = std::views::reverse(*state.curr_note_list);
+                    const auto last_note = std::ranges::find_if(
+                        notes_back, [](const Note& note) { return note.type != NoteType::BARLINE; });
+                    if (static_cast<int>(last_note->type) == item - '0' && item != '7') {
+                        current_ms += increment; // 5555...8: one roll
+                        continue;
+                    }
+                    if (item != '7' || last_note->type != NoteType::BALLOON_HEAD) {
+                        state.curr_note_list->push_back(add_note('8', state));
+                        state.index++;
                     }
                 }
 
@@ -1498,7 +1550,9 @@ static void enter_branch(std::deque<NoteList>& branch, int route, ParserState& s
     state.scroll_y_modifier = state.start_branch_y_scroll;
     state.barline_display = state.start_branch_barline;
     state.balloon_index = state.branch_balloon_index;
-    state.balloon_cursor = state.branch_balloon_cursor;
+    if (!state.balloons_in_file_order) {
+        state.balloon_cursor = state.branch_balloon_cursor;
+    }
     state.is_branching = true;
     state.branch = route;
 }
@@ -1619,7 +1673,8 @@ Note TJAParser::add_note(char item, ParserState& state) {
         const auto& own = state.route_balloons[route];
         const size_t cursor = own.empty() ? state.balloon_cursor : state.route_cursor[route];
         const auto& list = own.empty() ? state.balloons : own;
-        note.count = cursor < list.size() ? list[cursor] : 1;
+        // left out of the list, or a 0 (it could never pop): 5 hits, as TJAPlayer3
+        note.count = cursor < list.size() && list[cursor] > 0 ? list[cursor] : 5;
         if (state.branch == -1) {
             for (size_t& i : state.route_cursor) {
                 i++;

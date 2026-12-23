@@ -134,7 +134,12 @@ namespace zdon_usio {
 
         // Readings become hits in DrumDetector (zdon_usio_detect.h)
         void loop(HMODULE lib, Settings s, Sinks sinks) {
-            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+            // over the main thread, like the keyboard's; not while the short waits spin a whole core
+            if (s.poll_us < 1000) {
+                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+            } else {
+                zdon_os::raise_thread_priority(true);
+            }
             auto open = proc<OpenFn>(lib, "bnusio_Open");
             auto close = proc<CloseFn>(lib, "bnusio_Close");
             auto communication = proc<CommunicationFn>(lib, "bnusio_Communication");
@@ -202,6 +207,8 @@ namespace zdon_usio {
             double reads_per_sec = 0;
             auto connected_checked = started;
             bool connected_now = is_connected ? is_connected() != 0 : true;
+            bool was_connected = is_connected && connected_now; // a DLL that never says yes is left alone
+            auto link_seen = started;
 
             while (run.load(std::memory_order_acquire)) {
                 const std::array<int, 8> th = load_thresholds(); // the test panel may change them
@@ -285,6 +292,28 @@ namespace zdon_usio {
                 if (is_connected && now - connected_checked >= std::chrono::seconds(1)) {
                     connected_checked = now;
                     connected_now = is_connected() != 0;
+                    if (connected_now) {
+                        was_connected = true;
+                        link_seen = now;
+                    } else if (was_connected && now - link_seen >= std::chrono::seconds(2)) {
+                        // the cable or the board's power dropped: open it again until it is back
+                        if (close) {
+                            close();
+                        }
+                        const int64_t reopened = open();
+                        connected_now = is_connected() != 0;
+                        spdlog::warn("USIO: the board is gone, opened again: {} (connected = {})", reopened,
+                                     connected_now);
+                        for (DrumDetector& drum : drums) {
+                            const DrumDetector fresh{};
+                            const double don = drum.don_lock_ms, kat = drum.kat_lock_ms;
+                            drum = fresh;
+                            drum.don_lock_ms = don;
+                            drum.kat_lock_ms = kat;
+                        }
+                        sw_seen = false;
+                        coins.seen = service.seen = false;
+                    }
                 }
                 if (now - rate_since >= std::chrono::milliseconds(250)) {
                     reads_per_sec =

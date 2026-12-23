@@ -26,6 +26,7 @@
 #include "../profiler.h"
 #include "../test_mode.h"
 #include "../time.h"
+#include "../zdon_online.h"
 #include "../zdon_os.h"
 #include "early_hit.h"
 #include "ime_ui.h"
@@ -230,6 +231,9 @@ static bool is_gameplay_screen(std::string_view screen) {
 // With two pads in 2P, pad 1 plays P1 and pad 2 plays P2 even when their bindings overlap.
 // One pad keeps the shared behaviour, so a single controller can still be split between players.
 static bool separate_players() {
+    if (global_data.zdon_ai.active || zdon_online.active()) {
+        return false; // one player at the drum: whichever controller they use
+    }
     return (global_data.current_screen == "GAME_2P" || global_data.current_screen == "WAIWAI_GAME") &&
            slotted_gamepads.load(std::memory_order_relaxed) >= 2;
 }
@@ -979,6 +983,13 @@ void poll_keyboard_once() {
     }
 
     refresh_sdl_joysticks();
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__SWITCH__))
+    // SDL reads the devices only when the main thread pumps events, once a frame: a pad's or HID drum's hit waited
+    // for the frame, and one pressed and let go inside a long frame was lost. Read them here, as the keyboard is.
+    if (!sdl_gamepads.empty() || !sdl_joysticks.empty()) {
+        SDL_UpdateJoysticks();
+    }
+#endif
 
     // Button numbers follow raylib's GamepadButton enum, which is what config.toml stores.
     static constexpr std::pair<SDL_GamepadButton, int> GAMEPAD_BUTTONS[] = {
@@ -1652,6 +1663,16 @@ void shutdown_sdl_joysticks() {
 }
 
 static bool keyboard_editing = false;
+
+static double key_capture_ms = -1e9; // main thread
+
+void note_key_capture() {
+    key_capture_ms = get_current_ms();
+}
+
+bool key_capture_recent() {
+    return get_current_ms() - key_capture_ms < 300.0;
+}
 
 bool is_text_input_key(int key) {
     if (!keyboard_editing) {

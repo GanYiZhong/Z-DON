@@ -549,7 +549,12 @@ static bool p1_drum_key_taken(const std::string& path, int key) {
 // A key row holds several keys (E and R can both be 1P left ka). Pressing a key adds it; pressing one that is
 // already in the row takes it out again, except the last key of a 1P row (the menus would become unreachable).
 // Returns false when nothing changed.
+// The [keys] rows (exit, back, pause ...) hold one key: a new one takes its place.
 static bool toggle_binding(const std::string& path, std::vector<int>& value, int key) {
+    if (path.starts_with("keys/") && !std::ranges::contains(value, key)) {
+        value = {key};
+        return true;
+    }
     if (auto it = std::ranges::find(value, key); it != value.end()) {
         if (value.size() == 1 && (path.starts_with("keys_1p/") || path.starts_with("gamepad_1p/"))) {
             return false;
@@ -1094,6 +1099,7 @@ void KeybindOptionBox::update(double current_time) {
         capture_armed = false;
         return;
     }
+    note_key_capture();
     if (!capture_armed) {
         // Drop keys queued before the press that opened this box.
         while (key_pressed_next() > 0) {

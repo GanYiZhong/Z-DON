@@ -354,16 +354,24 @@ void SongFilesScreen::list(const std::optional<fs::path>& select) {
     if (view == View::ROOTS) {
         const auto& manifests = global_data.config->paths.song_manifests;
         for (const fs::path& path : global_data.config->paths.tja_path) {
-            const auto manifest = std::ranges::find(manifests, path, &online_songs::Manifests::value_type::second);
-            Entry entry{.path = path, .name = to_utf8(path), .dir = true};
-            if (manifest != manifests.end()) {
+            const Entry folder{.path = path, .name = to_utf8(path), .dir = true};
+            bool online = false;
+            for (const auto& [url, mirror] : manifests) { // Z-DON: several lists may share the folder, a row each
+                if (mirror != path) {
+                    continue;
+                }
+                online = true;
+                Entry entry = folder;
                 entry.online = true;
-                entry.url = manifest->first;
-                entry.title = online_songs::title(path);
+                entry.url = url;
+                entry.title = online_songs::title(url);
                 // Z-DON: online songs live in the songs folder itself (Songs): show which folder the row is
                 entry.name = to_utf8(path) + "  " + (entry.title.empty() ? entry.url : entry.title);
+                entries.push_back(std::move(entry));
             }
-            entries.push_back(std::move(entry));
+            if (!online) {
+                entries.push_back(folder);
+            }
         }
     } else if (view == View::LIST) {
         for (const SongListEntry& song : read_song_list(list_path)) {
@@ -851,6 +859,7 @@ void SongFilesScreen::run(Action action) {
         modal = Modal::CONFIRM;
         confirm_action = Action::REMOVE_ROOT;
         modal_target = sel->path;
+        confirm_url = sel->url;
         confirm_text = wrap_confirm("Remove " + sel->name + " from the song roots? Its files are kept.");
         break;
     case Action::DOWNLOAD_ALL:
@@ -977,10 +986,19 @@ void SongFilesScreen::finish_modal(bool ok) {
     case Modal::CONFIRM:
         if (confirm_action == Action::REMOVE_ROOT) {
             auto& paths = global_data.config->paths;
-            std::erase(paths.tja_path, modal_target);
-            std::erase_if(paths.song_manifests, [&](const auto& m) { return m.second == modal_target; });
+            if (confirm_url.empty()) {
+                std::erase(paths.tja_path, modal_target);
+                std::erase_if(paths.song_manifests, [&](const auto& m) { return m.second == modal_target; });
+            } else { // one online list: the folder stays while another list or the player's own songs use it
+                std::erase_if(paths.song_manifests, [&](const auto& m) { return m.first == confirm_url; });
+                if (!std::ranges::contains(paths.song_manifests, modal_target,
+                                           &online_songs::Manifests::value_type::second) &&
+                    !std::ranges::contains(paths.listed_plain, modal_target)) {
+                    std::erase(paths.tja_path, modal_target);
+                }
+            }
             roots_changed = changed = true;
-            info("Removed " + to_utf8(modal_target) + " from the song roots");
+            info("Removed " + (confirm_url.empty() ? to_utf8(modal_target) : confirm_url) + " from the song roots");
             list();
         } else if (confirm_action == Action::REMOVE) {
             start_job(

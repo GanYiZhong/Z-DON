@@ -109,8 +109,8 @@ namespace {
         return out;
     }
 
-    const std::vector<SkinEntry>& skins() {
-        static const std::vector<SkinEntry> list = load_skins();
+    std::vector<SkinEntry>& skins() {
+        static std::vector<SkinEntry> list = load_skins();
         return list;
     }
 
@@ -202,6 +202,18 @@ int OnboardingScreen::required_by(int skin) const {
 
 void OnboardingScreen::on_screen_start() {
     // no Screen::on_screen_start(): there are no textures/sounds for this screen
+    list_skins();
+    online = global_data.config->network.online_play;
+    online_songs = has_song_manifest(*global_data.config);
+    language = global_data.config->general.language;
+    row = 0;
+    downloading = download_started = false;
+    skinless_start = global_data.skinless;
+    // no skin means no drum on screen, so phones pick rows by tapping them instead
+    screen_init = true;
+}
+
+void OnboardingScreen::list_skins() {
     selected.assign(skin_total(), false);
     installed.assign(skin_total(), false);
     for (int i = 0; i < skin_total(); i++) {
@@ -211,18 +223,10 @@ void OnboardingScreen::on_screen_start() {
     if (current >= 0) {
         toggle_skin(current);
     }
-    online = global_data.config->network.online_play;
-    online_songs = has_song_manifest(*global_data.config);
-    language = global_data.config->general.language;
-    row = 0;
-    downloading = download_started = false;
-    skinless_start = global_data.skinless;
     error.clear();
     if (skin_total() == 0) {
-        error = "Cannot reach the server. Check your connection.";
+        error = "Cannot reach the server. Check your connection, then press Continue to try again.";
     }
-    // no skin means no drum on screen, so phones pick rows by tapping them instead
-    screen_init = true;
 }
 
 void OnboardingScreen::toggle_skin(int skin) {
@@ -251,6 +255,11 @@ void OnboardingScreen::cycle_language() {
 
 void OnboardingScreen::begin_download() {
     error.clear();
+    if (skin_total() == 0) { // the list did not come at the start: ask again
+        skins() = load_skins();
+        list_skins();
+        return;
+    }
     if (std::ranges::none_of(selected, [](bool b) { return b; })) {
         error = "Select at least one skin";
         return;
@@ -274,6 +283,8 @@ bool OnboardingScreen::apply() {
     const std::string before = cfg.paths.skin.string();
     const bool before_online = cfg.network.online_play;
     const std::string before_language = cfg.general.language;
+    const bool before_auto = cfg.general.zdon_language_auto;
+    const std::string before_choice = cfg.general.zdon_language_choice;
 
     // active skin: the one already configured if it is a leaf, else the first leaf
     auto usable = [&](int i) {
@@ -291,6 +302,11 @@ bool OnboardingScreen::apply() {
     }
     cfg.network.online_play = online;
     cfg.general.language = language;
+    if (language != before_language) { // picked here: the next start keeps it instead of the system's
+        cfg.general.zdon_language_auto = false;
+        cfg.general.zdon_language_choice = language;
+    }
+    cfg.network.zdon_manifest_offered = true; // asked on this screen, whatever the answer
     songs_added = set_song_manifest(cfg, online && online_songs);
     if (active >= 0) {
         cfg.paths.skin = skins()[active].name;
@@ -305,6 +321,8 @@ bool OnboardingScreen::apply() {
             cfg.paths.skin = before;
             cfg.network.online_play = before_online;
             cfg.general.language = before_language;
+            cfg.general.zdon_language_auto = before_auto;
+            cfg.general.zdon_language_choice = before_choice;
             error = "Could not load the skin. Try again.";
             return false;
         }

@@ -66,7 +66,8 @@ ResultPlayer::ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p, const 
         crown_type = CrownType::CROWN_CLEAR;
     }
 
-    int score_diff = std::max(0, sd.result_data.score - sd.result_data.prev_score);
+    // an unsaved run (auto, paused ...) never looked its best up: no gain to show
+    int score_diff = sd.zdon_unsaved.empty() ? std::max(0, sd.result_data.score - sd.result_data.prev_score) : 0;
 
     Modifiers mods = player_data_to_modifiers(pd.value_or(PlayerData{}));
     bool is_shinuchi = global_data.config->general.score_method == ScoreMethod::SHINUCHI;

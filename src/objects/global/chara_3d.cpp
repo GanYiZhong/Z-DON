@@ -1139,6 +1139,23 @@ static bool is_kusu_pump(int base) {
     return base == static_cast<int>(AnimIndex::DON_KUSU1P_LOOP) || base == static_cast<int>(AnimIndex::DON_KUSU2P_LOOP);
 }
 
+static bool is_kusu_clip(int base) {
+    return base >= static_cast<int>(AnimIndex::DON_KUSU1P_FAILURE) &&
+           base <= static_cast<int>(AnimIndex::DON_KUSU2P_SUCCESS02);
+}
+
+// the reactions of a play, each shown once and as long as it is
+static bool plays_own_length(int base) {
+    using A = AnimIndex;
+    for (const A a : {A::DON_BALLOON_FAILURE, A::DON_BALLOON_SUCCESS, A::DON_COMBO, A::DON_FULL_COMBO, A::DON_FULL_GAGE,
+                      A::DON_MISS_NORMAL, A::DON_NORM_DOWN, A::DON_NORM_UP, A::DON_SABI_START}) {
+        if (base == static_cast<int>(a)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static int two_player_of(int base) {
     using A = AnimIndex;
     switch (static_cast<A>(base)) {
@@ -1321,6 +1338,10 @@ int Chara3D::get_anim_count() const {
 }
 
 void Chara3D::update(double current_ms) {
+    // the pet keeps the song's beat: its phase runs 0.6 a beat (a flip a unit, a bob every 1.333)
+    if (const double dt = current_ms - puchi_ms; dt > 0.0 && dt < 500.0) {
+        puchi_phase = std::fmod(puchi_phase + dt / 60000.0 * (bpm > 0.0f ? bpm : 117.6) * 0.6, 4.0);
+    }
     puchi_ms = current_ms;
     spin_rotors(current_ms);
     int anim_count = part_anim_count.empty() ? 0 : part_anim_count[0];
@@ -1332,7 +1353,8 @@ void Chara3D::update(double current_ms) {
             const int base = base_anim(anim_index);
             const bool beat_synced = base < EXTRA_START || kf <= 2;
             if (!beat_synced) {
-                ms_per_beat = (kf - 1) * 1000.0 / 60.0;
+                // the kusudama clips follow the song like every play clip: 30 clip frames a beat
+                ms_per_beat = is_kusu_clip(base) ? ms_per_beat * (kf - 1) / 30.0 : (kf - 1) * 1000.0 / 60.0;
             } else if (base == static_cast<int>(AnimIndex::DON_NORMAL)) {
                 ms_per_beat *= 4;
             } else if (base == static_cast<int>(AnimIndex::DON_NORM_LOOP)) {
@@ -1347,7 +1369,10 @@ void Chara3D::update(double current_ms) {
                 ms_per_beat /= 1.20;
             }
             if (base == static_cast<int>(AnimIndex::DON_BALLOON_LOOP)) {
-                ms_per_beat /= 2;
+                ms_per_beat /= 3;
+            }
+            if (kf > 2 && plays_own_length(base)) { // the arcade's: 30 clip frames a beat, whatever the clip's length
+                ms_per_beat *= (kf - 1) / 30.0;
             }
             const int loop_frames = kf - 1;
             if (loop_frames <= 0) {
@@ -1518,7 +1543,6 @@ void Chara3D::draw_puchi(float x, float y) {
         return;
     }
 
-    constexpr double FRAME_MS = 850.0;
     constexpr float PUCHI_X = 90.0f;
     constexpr float PUCHI_Y = -120.0f;
     constexpr float PUCHI_SIZE = 150.0f;
@@ -1526,9 +1550,8 @@ void Chara3D::draw_puchi(float x, float y) {
     const float s = tex.screen_scale * draw_scale * call_scale * puchi_scale;
     const float fw = static_cast<float>(puchi_tex.width);
     const float fh = static_cast<float>(puchi_tex.height) / 2.0f;
-    const int frame = static_cast<int>(puchi_ms / FRAME_MS) % 2;
-    const float bob =
-        std::sin(static_cast<float>(puchi_ms / (FRAME_MS * 2.0) * 2.0 * std::numbers::pi)) * PUCHI_BOB * s;
+    const int frame = static_cast<int>(puchi_phase) % 2;
+    const float bob = std::cos(static_cast<float>(puchi_phase * 1.5 * std::numbers::pi)) * PUCHI_BOB * s;
     const float size = PUCHI_SIZE * puchi_mul * s;
     const float px = x + (mirror ? PUCHI_X - puchi_adj_x : -PUCHI_X + puchi_adj_x) * s - size / 2.0f;
     const float py = y + (PUCHI_Y + puchi_adj_y) * s - size / 2.0f + bob;

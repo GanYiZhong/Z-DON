@@ -7,6 +7,7 @@
 #include "../fixed_step.h"
 #include "../global_data.h"
 #include "../jobs.h"
+#include "../notify.h"
 #include "../profiler.h"
 #include "../test_mode.h"
 #include "../zdon_os.h"
@@ -3018,7 +3019,23 @@ bool AudioEngine::is_sound_playing(const std::string& name) {
     if (!found && !is_lazy_sound(name)) {
         spdlog::warn("Sound {} not found", name);
     }
-    return playing;
+    return playing && !output_stalled();
+}
+
+bool AudioEngine::output_stalled() {
+    const uint64_t epoch = mix_epoch.load(std::memory_order_relaxed);
+    const int64_t now = std::chrono::steady_clock::now().time_since_epoch().count();
+    if (epoch != stall_epoch.exchange(epoch, std::memory_order_relaxed) || stall_since.load() == 0) {
+        stall_since.store(now, std::memory_order_relaxed);
+        return false;
+    }
+    const bool stalled = now - stall_since.load(std::memory_order_relaxed) >
+                         std::chrono::steady_clock::duration(std::chrono::milliseconds(1500)).count();
+    if (stalled && !stall_logged.exchange(true)) {
+        spdlog::error("Audio: the output stopped; songs go on without sound");
+        notify("Sound output lost. Restart the game to get it back.");
+    }
+    return stalled;
 }
 
 void AudioEngine::set_sound_volume(const std::string& name, float volume) {

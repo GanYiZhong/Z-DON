@@ -18,6 +18,9 @@ namespace http {
 #endif
                 curl_easy_setopt(s.GetCurlHolder()->handle, CURLOPT_ACCEPT_ENCODING, "");
                 s.SetConnectTimeout(cpr::ConnectTimeout{5000});
+                // a server that stops sending (under 200 bytes/s for 20 s): give up before the whole timeout
+                curl_easy_setopt(s.GetCurlHolder()->handle, CURLOPT_LOW_SPEED_LIMIT, 200L);
+                curl_easy_setopt(s.GetCurlHolder()->handle, CURLOPT_LOW_SPEED_TIME, 20L);
                 return true;
             }();
             (void)ready;

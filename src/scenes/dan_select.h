@@ -45,6 +45,12 @@ private:
         CONFIRM_NO = 2
     };
     int confirm_index = CONFIRM_NO;
+
+public:
+    // The options picked for the course: they are the course's only, as on the arcade (the profile keeps its own)
+    static inline std::optional<PlayerData> course_options;
+
+private:
     bool no_locked = false; // the confirm opened with under 30 s left: the countdown went up to 30 and NO is closed
     FadeAnimation* confirm_fade = nullptr;
 

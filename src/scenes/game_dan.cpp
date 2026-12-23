@@ -8,6 +8,7 @@
 #include "../libs/gfx/text.h"
 #include "../libs/input/input.h"
 #include "../objects/game/zdon_lane3d.h"
+#include "dan_select.h"
 
 static const char* exam_bar_texture(float progress) {
     return progress >= 1.0f ? "exam_max" : progress >= 0.5f ? "exam_gold" : "exam_red";
@@ -44,6 +45,7 @@ void DanGameScreen::on_screen_start() {
 }
 
 Modifiers DanGameScreen::get_player_modifiers(PlayerNum pn) {
+    options_override = DanSelectScreen::course_options;
     Modifiers modifiers = GameScreen::get_player_modifiers(pn);
     modifiers.no_kusudama = true;
     return modifiers;
@@ -433,7 +435,7 @@ void DanGameScreen::check_exam_failures(bool course_finished, bool song_finished
 
         if (exam.range == "more" && val < exam.red) {
             mark_failed();
-            audio.play_sound("exam_failed", VolumePreset::SOUND);
+            audio.play_sound("dan_failed", VolumePreset::SOUND); // both kinds of border share it on the arcade
             spdlog::info("Dan exam {} ({}) failed: {} < {} ({}) at {} ms (song ends {} ms)", i, exam.type, val,
                          exam.red, exam.gothrough ? "gothrough" : "per-song", clock.position(),
                          players.empty() || !players[0] ? -1.0 : players[0]->end_time);
@@ -755,9 +757,10 @@ std::optional<Screens> DanGameScreen::update() {
         if (is_last) {
             if (!score_saved) {
                 save_result_data(!final_song);
-                if (final_song) {
-                    players[0]->spawn_ending_anim(background.has_value() ? &*background : nullptr);
-                } else {
+                // the arcade's: the banner goes by the borders, not the gauge, and a course a border ends early has one
+                players[0]->dan_verdict = sd.dan_result_data.odai_result;
+                players[0]->spawn_ending_anim(background.has_value() ? &*background : nullptr);
+                if (!final_song) {
                     spdlog::info("Dan course fails at the end of song {}/{}", song_index + 1, sd.dan.songs.size());
                 }
                 score_saved = true;
@@ -936,7 +939,10 @@ void DanGameScreen::update_skip_dan() {
     if (skip_lane == PlayerNum::ALL) {
         return;
     }
-    if (!skipped && !clock.is_paused()) {
+    const bool course_over =
+        song_index >= std::ssize(global_data.session_data[static_cast<int>(global_data.player_num)].dan.songs) - 1 &&
+        notes_over();
+    if (!skipped && !clock.is_paused() && !course_over) {
         poll_skip_dan();
     }
     push_skip_state();

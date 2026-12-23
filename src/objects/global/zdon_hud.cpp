@@ -477,6 +477,7 @@ namespace zhud {
                   {"zh", "本次成績不儲存（{0}）"},
                   {"ko", "이번 기록은 저장되지 않습니다 ({0})"}}},
                 {"list_sep", {{"ja", "・"}, {"en", ", "}, {"zh", "、"}, {"ko", ", "}}},
+                {"reason_pause", {{"ja", "ポーズ使用"}, {"en", "Paused"}, {"zh", "中途暫停"}, {"ko", "일시정지 사용"}}},
                 {"reason_auto", {{"ja", "オート"}, {"en", "Auto"}, {"zh", "自動演奏"}, {"ko", "오토"}}},
                 {"reason_replay", {{"ja", "リプレイ"}, {"en", "Replay"}, {"zh", "回放"}, {"ko", "리플레이"}}},
                 {"reason_equal_speed", {{"ja", "等速"}, {"en", "Constant speed"}, {"zh", "等速"}, {"ko", "등속"}}},

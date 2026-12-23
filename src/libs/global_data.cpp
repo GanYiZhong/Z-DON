@@ -248,6 +248,12 @@ bool guests_only(bool two_player) {
     return is_guest_id(network.access_code_1) && (!two_player || is_guest_id(network.access_code_2));
 }
 
+std::pair<std::string, std::string> wheel_player_ids(bool two_player) {
+    const bool p2_alone = !two_player && global_data.player_num == PlayerNum::P2;
+    return {get_player_id(p2_alone ? PlayerNum::P2 : PlayerNum::P1),
+            get_player_id(p2_alone ? PlayerNum::P1 : PlayerNum::P2)};
+}
+
 std::string get_player_id(PlayerNum player_num) {
     if (!global_data.config) {
         spdlog::error("get_player_id() called before config was initialized");

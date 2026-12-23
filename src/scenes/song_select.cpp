@@ -144,6 +144,7 @@ void SongSelectScreen::select_song(SongBox* song) {
 
         const auto player_index = static_cast<int>(p->player_num);
         auto& session_data = global_data.session_data[player_index];
+        session_data.replay.reset(); // one left early (no result screen) would play over this song
         session_data.selected_song = song->path;
         session_data.selected_collection = song->collection;
         session_data.selected_difficulty = static_cast<int>(p->selected_difficulty);
@@ -319,6 +320,9 @@ void SongSelectScreen::handle_input_diff_sorting() {
         return;
     }
     auto result = player->handle_input_diff_sort(&diff_sort_selector.value());
+    if (SongSelectPlayer* other = second_player(); !result && other != nullptr) { // 2P: either drum works it
+        result = other->handle_input_diff_sort(&diff_sort_selector.value());
+    }
     if (result) {
         diff_sort_selector.reset();
         state = SongSelectState::BROWSING;
@@ -364,6 +368,10 @@ void SongSelectScreen::handle_input_search() {
         const bool blank = result->find_first_not_of(" \t\r\n") == std::string::npos;
         if (blank) {
             return;
+        }
+        if (BaseBox* item = navigator.get_current_item();
+            !navigator.is_directory(item) || item->collection != "SEARCH") {
+            return; // nothing found, and no search folder under the cursor to show that in
         }
         navigator.current_search = *result;
         navigator.load_current_directory(navigator.get_current_item()->path);

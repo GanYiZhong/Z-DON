@@ -61,6 +61,7 @@ void DanSelectScreen::on_screen_start() {
     if (auto pd = scores_manager.get_player_data(get_player_id(global_data.player_num))) {
         dan_player_data = *pd;
     }
+    course_options.reset();
 
     const auto player_index = static_cast<int>(global_data.player_num);
     SessionData& sd_boot = global_data.session_data[player_index];
@@ -407,7 +408,11 @@ std::optional<Screens> DanSelectScreen::update() {
         if (modifier_selector.has_value()) {
             modifier_selector->update(current_ms);
             if (modifier_selector->is_finished) {
-                scores_manager.save_player_data(dan_player_data);
+                course_options = dan_player_data;
+                if (auto kept = scores_manager.get_player_data(get_player_id(global_data.player_num))) {
+                    kept->neiro_index = dan_player_data.neiro_index; // the drum sound is read from the profile
+                    scores_manager.save_player_data(*kept);
+                }
                 modifier_selector.reset();
             }
         }

@@ -48,6 +48,8 @@ NeiroSelector::NeiroSelector(PlayerNum player_num, PlayerData* player) : player_
     sounds.emplace_back(tex.skin_text("modifier_text_muon", global_data.config->general.language));
     if (selected_sound == -1) {
         selected_sound = static_cast<int>(sounds.size()) - 1;
+    } else if (selected_sound < 0 || selected_sound >= std::ssize(sounds) - 1) {
+        selected_sound = 0; // a sound this skin lacks: the plain drum, not the last entry (silence)
     }
     selected_sound = std::clamp(selected_sound, 0, static_cast<int>(sounds.size()) - 1);
     load_sound();

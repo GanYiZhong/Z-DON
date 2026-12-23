@@ -252,6 +252,8 @@ struct GlobalData {
 
 void reset_session();
 std::string get_player_id(PlayerNum player_num);
+// The accounts whose crowns the song wheel shows: the 1P and 2P sides', or the one player's (then the other's)
+std::pair<std::string, std::string> wheel_player_ids(bool two_player);
 // Guest seats (network.guest_mode, no card): a temporary id per login slot that scores.db never stores
 std::string guest_id(int slot);
 bool is_guest_id(const std::string& player_id);

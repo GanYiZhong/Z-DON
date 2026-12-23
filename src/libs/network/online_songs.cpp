@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <format>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -55,6 +57,8 @@ namespace online_songs {
         };
 
         struct Mirror {
+            std::string url;
+            std::string state_suffix; // of its .manifest / .downloaded: every list keeps its own in the shared folder
             fs::path dir;
             std::vector<std::unique_ptr<Source>> sources;
             std::string title;
@@ -153,7 +157,7 @@ namespace online_songs {
         }
 
         void load_downloaded(Mirror& m) {
-            std::ifstream in(m.dir / ".downloaded");
+            std::ifstream in(m.dir / (".downloaded" + m.state_suffix));
             std::string line;
             while (std::getline(in, line)) {
                 const size_t space = line.find(' ');
@@ -168,7 +172,7 @@ namespace online_songs {
             for (const auto& [rel, blob] : m.local) {
                 body.append(blob).append(1, ' ').append(rel).append(1, '\n');
             }
-            write_file(m.dir / ".downloaded", body);
+            write_file(m.dir / (".downloaded" + m.state_suffix), body);
         }
 
         bool on_disk(const Mirror& m, const std::string& rel) {
@@ -244,27 +248,98 @@ namespace online_songs {
         // the mirror holding `chart` and the chart's path inside it
         std::pair<Mirror*, std::string> find_chart(const fs::path& chart) {
             const fs::path abs = fs::absolute(chart).lexically_normal();
+            // several lists may share the folder: the one that brought the chart, else one that lists it, else any
+            std::pair<Mirror*, std::string> best{nullptr, {}};
+            int best_rank = 0;
             for (const auto& m : state().mirrors) {
                 const fs::path rel = abs.lexically_relative(fs::absolute(m->dir).lexically_normal());
-                if (!rel.empty() && *rel.begin() != "..") {
-                    const auto u8 = rel.generic_u8string();
-                    return {m.get(), std::string(u8.begin(), u8.end())};
+                if (rel.empty() || *rel.begin() == "..") {
+                    continue;
+                }
+                const auto u8 = rel.generic_u8string();
+                std::string name(u8.begin(), u8.end());
+                const int rank = m->local.contains(name) ? 3 : (m->files.contains(name) ? 2 : 1);
+                if (rank > best_rank) {
+                    best_rank = rank;
+                    best = {m.get(), std::move(name)};
                 }
             }
-            return {nullptr, {}};
+            return best;
+        }
+
+        std::string url_suffix(const std::string& url) {
+            uint64_t h = 1469598103934665603ULL; // FNV-1a: the same in every build
+            for (const unsigned char c : url) {
+                h = (h ^ c) * 1099511628211ULL;
+            }
+            return std::format("-{:016x}", h);
+        }
+
+        // The folder's plain .manifest / .downloaded belong to one list, named in .manifest_url (before that file
+        // existed: the first one). Once that list is no longer used the first one left takes them over, with what it
+        // had recorded itself, so the files only the old list had go away.
+        void claim_state_files(const Manifests& manifests) {
+            std::unordered_set<std::string> seen;
+            for (const auto& [first_url, dir] : manifests) {
+                if (!seen.insert(dir.string()).second) {
+                    continue;
+                }
+                const std::string owner = read_file(dir / ".manifest_url");
+                if (std::ranges::any_of(manifests,
+                                        [&](const auto& m) { return m.first == owner && m.second == dir; })) {
+                    continue;
+                }
+                const std::string suffix = url_suffix(first_url);
+                std::error_code ec;
+                if (fs::exists(dir / (".downloaded" + suffix), ec)) {
+                    if (!write_file(dir / ".downloaded",
+                                    read_file(dir / ".downloaded") + read_file(dir / (".downloaded" + suffix)))) {
+                        continue;
+                    }
+                    fs::rename(dir / (".manifest" + suffix), dir / ".manifest", ec);
+                    fs::remove(dir / (".downloaded" + suffix), ec);
+                }
+                write_file(dir / ".manifest_url", first_url);
+            }
+            // The state of a list taken out of the config while another list owns the folder: the owner takes over what
+            // it had written, and drops the charts it does not list itself (stubs that could never be downloaded)
+            for (const std::string& dir_name : seen) {
+                const fs::path dir = std::ranges::find_if(manifests, [&](const auto& m) {
+                                         return m.second.string() == dir_name;
+                                     })->second;
+                std::vector<fs::path> orphans;
+                std::error_code ec;
+                for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+                    const auto u8 = it->path().filename().u8string();
+                    const std::string name(u8.begin(), u8.end());
+                    if (name.starts_with(".downloaded-") && std::ranges::none_of(manifests, [&](const auto& m) {
+                            return m.second == dir && name == ".downloaded" + url_suffix(m.first);
+                        })) {
+                        orphans.push_back(it->path());
+                    }
+                }
+                for (const fs::path& orphan : orphans) {
+                    if (write_file(dir / ".downloaded", read_file(orphan) + read_file(dir / ".downloaded"))) {
+                        fs::remove(orphan, ec);
+                        fs::remove(dir / (".manifest" + orphan.filename().string().substr(11)), ec);
+                    }
+                }
+            }
         }
 
         // true when files in dir were written or removed
         bool sync_one(const std::string& url, const fs::path& dir, std::atomic<float>& progress,
                       const std::unordered_set<std::string>& known_hashes) {
+            const std::string suffix = read_file(dir / ".manifest_url") == url ? std::string() : url_suffix(url);
             rapidjson::Document cached;
-            const std::string cached_text = read_file(dir / ".manifest");
+            const std::string cached_text = read_file(dir / (".manifest" + suffix));
             cached.Parse(cached_text.c_str());
             const bool have_cached = !cached.HasParseError() && cached.IsObject() && cached.HasMember("files");
 
             const std::string since =
                 have_cached && cached["version"].IsString() ? url_encode(cached["version"].GetString()) : "";
-            const http::Response r = http::get(url + (url.contains('?') ? "&" : "?") + "since=" + since, 120000);
+            const http::Response r = http::get(url + (url.contains('?') ? "&" : "?") + "since=" + since,
+                                               120000); // http_cpr.cpp gives up on a server that stops sending
 
             rapidjson::Document fresh;
             if (r.status == 200) {
@@ -272,7 +347,7 @@ namespace online_songs {
             }
             const bool got_full = !fresh.HasParseError() && fresh.IsObject() && fresh.HasMember("files");
             if (got_full) {
-                write_file(dir / ".manifest", r.body);
+                write_file(dir / (".manifest" + suffix), r.body);
             } else if (!have_cached) {
                 spdlog::warn("Online songs: no manifest for {} (HTTP {})", url, r.status);
                 return false;
@@ -288,6 +363,8 @@ namespace online_songs {
 
             auto m = std::make_unique<Mirror>();
             m->dir = dir;
+            m->url = url;
+            m->state_suffix = suffix;
             if (doc.HasMember("title") && doc["title"].IsString()) {
                 m->title = doc["title"].GetString();
             }
@@ -442,25 +519,40 @@ namespace online_songs {
             fs::remove(old.parent_path(), ec);
         }
 
+        // state().mutex held
+        bool sync_lists(const Manifests& manifests, std::atomic<float>& progress,
+                        std::unordered_set<std::string> known_hashes) {
+            bool changed = false;
+            for (const auto& [url, dir] : manifests) {
+                if (!std::ranges::contains(state().mirrors, url, &Mirror::url)) {
+                    progress = 0.0f;
+                    try {
+                        migrate_legacy(url, dir);
+                        changed |= sync_one(url, dir, progress, known_hashes);
+                    } catch (const std::exception& e) {
+                        spdlog::error("Online songs ({}): {}", url, e.what());
+                    }
+                }
+                // the next list only adds the songs this one does not have
+                for (const auto& m : state().mirrors) {
+                    if (m->url == url) {
+                        for (const auto& hashes : m->hashes | std::views::values) {
+                            known_hashes.insert(hashes.begin(), hashes.end());
+                        }
+                    }
+                }
+                known_hashes.erase("");
+            }
+            return changed;
+        }
+
     } // namespace
 
     bool sync(const Manifests& manifests, std::atomic<float>& progress,
               const std::unordered_set<std::string>& known_hashes) {
         std::scoped_lock lock(state().mutex);
-        bool changed = false;
-        for (const auto& [url, dir] : manifests) {
-            if (std::ranges::contains(state().mirrors, dir, &Mirror::dir)) {
-                continue;
-            }
-            progress = 0.0f;
-            try {
-                migrate_legacy(url, dir);
-                changed |= sync_one(url, dir, progress, known_hashes);
-            } catch (const std::exception& e) {
-                spdlog::error("Online songs ({}): {}", url, e.what());
-            }
-        }
-        return changed;
+        claim_state_files(manifests);
+        return sync_lists(manifests, progress, known_hashes);
     }
 
     std::optional<std::array<std::string, 5>> chart_hashes(const fs::path& chart) {
@@ -496,17 +588,17 @@ namespace online_songs {
         return fetch_files(*m, jobs, [] {});
     }
 
-    std::string title(const fs::path& mirror) {
+    std::string title(const std::string& url) {
         std::scoped_lock lock(state().mutex);
-        const auto it = std::ranges::find(state().mirrors, mirror, &Mirror::dir);
+        const auto it = std::ranges::find(state().mirrors, url, &Mirror::url);
         return it != state().mirrors.end() ? (*it)->title : std::string();
     }
 
     bool fetch_all(const std::string& url, const fs::path& mirror, Progress& progress, const std::stop_token& stop) {
         std::atomic<float> sync_progress{0.0f};
-        sync({{url, mirror}}, sync_progress);
         std::scoped_lock lock(state().mutex);
-        const auto it = std::ranges::find(state().mirrors, mirror, &Mirror::dir);
+        sync_lists({{url, mirror}}, sync_progress, {});
+        const auto it = std::ranges::find(state().mirrors, url, &Mirror::url);
         if (it == state().mirrors.end()) {
             return false;
         }

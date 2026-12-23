@@ -303,6 +303,7 @@ private:
     bool puchi_hidden = false;
     float puchi_adj_x = 0.0f, puchi_adj_y = 0.0f, puchi_mul = 1.0f; // a skin's chara_pos: puchi offset (1280 px) / size
     double puchi_ms = 0;
+    double puchi_phase = 0; // 0..4, wraps where both the flip and the bob repeat
 
 public:
     Chara3D(std::string& model_name, bool mirror = false, bool use_skin_config = false);

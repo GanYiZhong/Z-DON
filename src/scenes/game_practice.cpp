@@ -480,6 +480,10 @@ std::optional<Screens> PracticeGameScreen::handle_menu_action(PracticeMenu::Acti
     case PracticeMenu::Action::ANOTHER_SONG:
         return on_screen_end(Screens::PRACTICE_SELECT);
     case PracticeMenu::Action::RESTART:
+        if (phase != Phase::PRACTICE) { // the time is up: only the review is left (as the restart key)
+            menu.close();
+            return std::nullopt;
+        }
         restart_practice();
         return std::nullopt;
     case PracticeMenu::Action::AUTO_ON:

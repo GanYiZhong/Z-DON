@@ -937,7 +937,8 @@ void Navigator::init(std::vector<fs::path> songs_paths) {
         load_start_folder();
         is_init = true;
     } else {
-        if (global_data.config->limits.song_limit > 0) {
+        // a new credit starts at the top; its later songs keep the wheel where it was, as on the arcade
+        if (global_data.config->limits.song_limit > 0 && global_data.credit.songs_played == 0) {
             join_loader();
             is_inline = false;
             inline_state.reset();
@@ -1127,6 +1128,24 @@ void Navigator::refresh_scores() {
     }
     if (pending_inline_folder) {
         pending_inline_folder->refresh_scores();
+    }
+    // the folder just played in was put back closed: its crown too; every folder's for another player
+    static std::pair<std::string, std::string> shown_ids;
+    auto ids = wheel_player_ids(is_2p);
+    const bool other_player = ids != shown_ids;
+    shown_ids = std::move(ids);
+    bool any = false;
+    for (auto& item : items) {
+        if (auto* folder = dynamic_cast<FolderBox*>(item.get());
+            folder && !folder->scan_pending &&
+            (other_player || (reopen_folder_path && folder->path == *reopen_folder_path))) {
+            folder->refresh_scores();
+            any = true;
+        }
+    }
+    if (any) {
+        std::atomic<bool> never{false};
+        FolderBox::run_deferred_scans(never);
     }
 }
 
@@ -1660,8 +1679,7 @@ void Navigator::load_collection_difficulty(const fs::path& path, const BoxDef& b
             const auto& hashes = scores_manager.get_hashes(song_path);
             const std::string& hash = hashes[course];
             if (!hash.empty()) {
-                const std::string& player =
-                    global_data.player_num == PlayerNum::P2 ? scores_manager.player_2 : scores_manager.player_1;
+                const std::string player = get_player_id(global_data.player_num);
                 auto score = scores_manager.get_score(hash, course, player);
                 crown = score.has_value() ? static_cast<int>(score->crown) : 0;
                 unmet = crown < crown_needed;
@@ -1731,6 +1749,9 @@ void Navigator::load_from_song_list(const fs::path& path, const BoxDef& box_def,
             if (by_title != song_files.end() && scores_manager.get_single_hash(by_title->second) == entry.hash) {
                 song_path = by_title->second;
             }
+        }
+        if (song_path.empty()) { // the chart changed since it was listed
+            song_path = find_song_by_title(entry.title, entry.subtitle).value_or(fs::path{});
         }
         if (song_path.empty()) {
             continue;
@@ -2625,7 +2646,7 @@ bool Navigator::jump_to_song(const std::string& hash) {
 
 bool Navigator::jump_to_song_path(const fs::path& song_path) {
     std::vector<fs::path> chain;
-    fs::path cur = song_path.parent_path();
+    fs::path cur = song_path;
     while (true) {
         fs::path folder = find_box_def_folder(cur);
         if (folder.empty()) {
@@ -2635,7 +2656,7 @@ bool Navigator::jump_to_song_path(const fs::path& song_path) {
         if (std::ranges::contains(root_paths, folder.parent_path())) {
             break;
         }
-        cur = folder.parent_path();
+        cur = folder;
     }
     if (chain.empty()) {
         spdlog::warn("jump_to_song: could not resolve a genre folder for {}", song_path.string());
@@ -2668,7 +2689,21 @@ bool Navigator::jump_to_song_path(const fs::path& song_path) {
         flush_pending_boxes();
     };
 
-    load_full(chain.front().parent_path());
+    if (root_paths.size() > 1 && std::ranges::contains(root_paths, chain.front().parent_path())) {
+        // every root, as load_all_roots() lists them: closing the folder comes back to the whole wheel
+        clear_directory_state();
+        reloading_roots = true;
+        for (const fs::path& root : root_paths) {
+            loading_complete = false;
+            load_current_directory_async(root);
+        }
+        add_online_boxes();
+        reloading_roots = false;
+        loading_complete = true;
+        flush_pending_boxes();
+    } else {
+        load_full(chain.front().parent_path());
+    }
     for (size_t i = 0; i + 1 < chain.size(); i++) {
         load_full(chain[i]);
     }

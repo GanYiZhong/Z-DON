@@ -152,6 +152,26 @@ struct DanNoteCount {
 };
 
 class ScoresManager {
+public:
+    // Z-DON: the writes made while it lives are one commit: each commit waits for the disk. A savepoint, not BEGIN,
+    // nests in a transaction another thread may have open on this connection.
+    class Batch {
+    public:
+        explicit Batch(ScoresManager& manager) : db(manager.db_fsd) {
+            sqlite3_exec(db, "SAVEPOINT zdon_batch;", nullptr, nullptr, nullptr);
+        }
+        ~Batch() { release(db, "RELEASE zdon_batch;"); }
+        Batch(const Batch&) = delete;
+        Batch& operator=(const Batch&) = delete;
+
+        // Ends a savepoint. One whose commit failed would stay open and swallow every later write of the session:
+        // after the busy timeout and a second try it is given up instead.
+        static void release(sqlite3* db, const char* sql);
+
+    private:
+        sqlite3* db;
+    };
+
 private:
     sqlite3* db_fsd;
     sqlite3_stmt* add_song_stmt = nullptr;

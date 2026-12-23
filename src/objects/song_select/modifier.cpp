@@ -100,6 +100,8 @@ void ModifierSelector::load_neiro_names() {
     neiro_index = player->neiro_index;
     if (neiro_index == -1) {
         neiro_index = static_cast<int>(neiro_names.size()) - 1;
+    } else if (neiro_index < 0 || neiro_index >= std::ssize(neiro_names) - 1) {
+        neiro_index = 0; // a sound this skin lacks: the plain drum, not the last entry (silence)
     }
     neiro_index = std::clamp(neiro_index, 0, static_cast<int>(neiro_names.size()) - 1);
     player->neiro_index = (neiro_index == std::ssize(neiro_names) - 1) ? -1 : neiro_index;

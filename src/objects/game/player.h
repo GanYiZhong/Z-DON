@@ -263,6 +263,8 @@ public:
     // the cue (and <cue>_voice) of the ending spawn_ending_anim would pick now; empty: none
     std::string_view ending_kind();
     void spawn_ending_anim(Background* background = nullptr);
+    bool partner_in_kusudama() const;
+    int dan_verdict = -1; // dan: the course's result (odai_result) picks the ending instead of the gauge
 
     void seek_to(double resume_time);
     void set_audio_end(double chart_ms);
