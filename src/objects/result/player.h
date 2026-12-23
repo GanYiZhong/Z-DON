@@ -56,5 +56,8 @@ public:
     void draw();
     void draw_song_info(const std::string& title, const std::string& subtitle, int song_number);
     double reveal_end_ms();
+    // the skin's own waits after reveal_end_ms: until a don leaves the board, and until it leaves by itself
+    double leave_after_ms(double fallback) const;
+    double auto_leave_after_ms(double fallback) const;
     void hide_stage();
 };

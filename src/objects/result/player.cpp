@@ -373,6 +373,22 @@ void ResultPlayer::update_ranking() {
     lua_object["ranking"] = lua.create_table_with("entries", entries, "rank_in", rank_in);
 }
 
+static double lua_wait(const sol::table& object, const char* key, double fallback) {
+    if (!object.valid()) {
+        return fallback;
+    }
+    const sol::optional<double> wait = object[key];
+    return wait.value_or(fallback);
+}
+
+double ResultPlayer::leave_after_ms(double fallback) const {
+    return lua_wait(lua_object, "leave_after_ms", fallback);
+}
+
+double ResultPlayer::auto_leave_after_ms(double fallback) const {
+    return lua_wait(lua_object, "auto_leave_after_ms", fallback);
+}
+
 double ResultPlayer::reveal_end_ms() {
     if (lua_object.valid()) {
         sol::optional<double> from_lua = lua_object["reveal_end_ms"];

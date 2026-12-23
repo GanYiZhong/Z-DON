@@ -171,8 +171,13 @@ void ResultScreen::handle_input(double current_ms) {
         }
         return;
     }
-    const double advance_delay =
-        global_data.config->general.fast_transitions ? kFastInputDelayMs : kWaitEffectEndMs + kWaitNextSceneMs;
+    double advance_delay = kWaitEffectEndMs + kWaitNextSceneMs;
+    if (!players.empty()) {
+        advance_delay = players.front().leave_after_ms(advance_delay);
+    }
+    if (global_data.config->general.fast_transitions) {
+        advance_delay = kFastInputDelayMs;
+    }
     if (current_ms >= reveal_end + advance_delay && !exiting()) {
         begin_exit();
         audio.play_sound("don", VolumePreset::HITSOUND);
@@ -209,8 +214,13 @@ void ResultScreen::update_input_and_timeout(double current_ms) {
     double reveal_end = reveal_end_ms();
     // Z-DON: no timeout while it is read (opened by hand)
     const bool hist_open = (zdon_hist_open[1] && !zdon_hist_auto[1]) || (zdon_hist_open[2] && !zdon_hist_auto[2]);
-    const double idle_from = std::max(reveal_end + kWaitEffectEndMs, zdon_play_all_ms); // Z-DON: play-all restarts it
-    if (reveal_end > 0 && !exiting() && !hist_open && current_ms >= idle_from + kAutoNextSceneMs) {
+    double auto_ms = kWaitEffectEndMs + kAutoNextSceneMs;
+    if (!players.empty()) {
+        auto_ms = players.front().auto_leave_after_ms(auto_ms);
+    }
+    // Z-DON: play-all restarts it
+    const double leave_at = std::max(reveal_end + auto_ms, zdon_play_all_ms + kAutoNextSceneMs);
+    if (reveal_end > 0 && !exiting() && !hist_open && current_ms >= leave_at) {
         begin_exit();
     }
 }
