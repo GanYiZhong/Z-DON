@@ -57,8 +57,9 @@ struct GeneralConfig {
     bool pause_menu = true;             // Z-DON: Escape / Space open a pause menu during a song (false: Escape leaves)
     bool zdon_early_hitsound = false;   // Z-DON: the input thread plays the hit sound (libs/input/early_hit.h)
     bool zdon_press_time_judge = false; // Z-DON: judge a hit at the press time rather than the frame's time
-    bool zdon_key_lock = true; // Z-DON: after a don the drum keys rest one 120 fps frame, after a kat two (CHN05)
-    bool zdon_lane3d = false;  // Z-DON: the lanes on a 3D plane the mouse and skin scripts turn (zdon_lane3d.h)
+    // Z-DON: after a don the drum (keys, pads, MIDI) rests one 120 fps frame, after a kat two (CHN05)
+    bool zdon_key_lock = true;
+    bool zdon_lane3d = false; // Z-DON: the lanes on a 3D plane the mouse and skin scripts turn (zdon_lane3d.h)
     bool zdon_remember_difficulty = false; // Z-DON: each song reopens on the difficulty last played on it
     bool zdon_hit_error_bar = false;       // Z-DON: a timing bar under the judge circle with the last hits' offsets
     int zdon_target_score = 0;             // Z-DON: a "target / to go" chip during play (0 = off)

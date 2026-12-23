@@ -847,20 +847,18 @@ namespace {
         }
     }
 
-    // Drops the keyboard presses that fall in their lane's lockout. The keys of one poll are tried dons first, so of
-    // keys that went down together the don counts.
+    // Drops the presses (keyboard, pads, MIDI) that fall in their lane's lockout. The keys of one poll are tried dons
+    // first, so of keys that went down together the don counts.
     void key_lock_filter(std::vector<int>& pressed) {
         const double now = get_current_ms();
         if (pressed.empty() || now - early_hit_last_tick.load(std::memory_order_relaxed) > kEarlyHitStaleMs) {
             return;
         }
         std::scoped_lock lock(early_hit_mutex);
+        static const bool log_drops = std::getenv("YATAIDON_INPUT_STATS") != nullptr;
         std::vector<int> dropped;
         for (const bool don_turn : {true, false}) {
             for (int vkey : pressed) {
-                if (vkey >= GAMEPAD_VKEY_BASE) {
-                    continue;
-                }
                 for (EarlyHitOwner& owner : early_hit_owners) {
                     if (now - owner.last_tick_ms > kEarlyHitStaleMs) {
                         continue;
@@ -873,6 +871,17 @@ namespace {
                     if (owner.key_lock && don == don_turn &&
                         !owner.lock[key->drum].take(zdon_usio::DrumLock::frame_at(now), don)) {
                         dropped.push_back(vkey);
+                        if (log_drops) {
+                            spdlog::info("[lock] {} {} ignored at {:.1f}", don ? "don" : "kat", vkey, now);
+                        }
+                        // a pad's button is in the list twice, by itself and by slot: one press
+                        if (vkey > GAMEPAD_VKEY_BASE && vkey <= GAMEPAD_VKEY_BASE + 18) {
+                            for (int slot = 0; slot < 4; slot++) {
+                                dropped.push_back(pad_slot_key(slot, vkey - GAMEPAD_VKEY_BASE));
+                            }
+                        } else if (vkey >= PAD_SLOT_VKEY_BASE && vkey < pad_slot_key(4, 0)) {
+                            dropped.push_back(GAMEPAD_VKEY_BASE + ((vkey - PAD_SLOT_VKEY_BASE) % 100));
+                        }
                     }
                     break; // one press, one lane
                 }
@@ -882,7 +891,7 @@ namespace {
     }
 
     // Before the keys reach pressed_keys: a key the game thread can see always has its entry here.
-    void early_hit_on_presses(std::span<const int> pressed) {
+    void early_hit_on_presses(std::span<const int> pressed, float strength = 1.0f) {
         const double now = get_current_ms();
         if (pressed.empty() || now - early_hit_last_tick.load(std::memory_order_relaxed) > kEarlyHitStaleMs) {
             return;
@@ -905,7 +914,7 @@ namespace {
                 if (owner.play_sound) {
                     PlayerSoundScope scope(owner.sound_player);
                     const bool don = key->pad == EARLY_HIT_L_DON || key->pad == EARLY_HIT_R_DON;
-                    audio.play_sound(don ? owner.don : owner.kat, VolumePreset::HITSOUND);
+                    audio.play_sound(don ? owner.don : owner.kat, VolumePreset::HITSOUND, strength);
                 }
                 break; // one press, one lane: the game thread's first check consumes it the same way
             }
@@ -1160,6 +1169,14 @@ void submit_gamepad_button_press(int button, float strength) {
     const int vkey = GAMEPAD_VKEY_BASE + button;
     last_gamepad_vkey.store(vkey, std::memory_order_relaxed);
     last_input_ms.store(get_current_ms(), std::memory_order_relaxed);
+
+    // Z-DON: the lockout, the hit sound and the press time as for the other devices
+    std::vector<int> pressed{vkey};
+    key_lock_filter(pressed);
+    if (pressed.empty()) {
+        return;
+    }
+    early_hit_on_presses(pressed, std::max(strength, 0.0f));
 
     std::scoped_lock lock(input_mutex);
     pressed_keys.emplace(vkey, std::max(strength, 0.0f));
