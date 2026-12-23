@@ -158,6 +158,11 @@ void Game2PScreen::initialize_chart(const fs::path& song) {
         const int level =
             zdon_ai_tuning_level(course != parser->metadata.course_data.end() ? course->second.level : 5.0);
         players[1]->enable_zdon_ai(level);
+        for (const int side : {0, 1}) {
+            players[side]->on_note_judged = [side](const Note& note, Judgments judge) {
+                zdon_ai_note_judged(side == 1, note.hit_ms, static_cast<int>(judge));
+            };
+        }
         players[1]->apply_replay_appearance(zdon_ai_player_data(level));
         if (tex.options[SCO::AI_GAME_CHARA_3D]) { // the AI Don's own colours are in its model
             players[1]->use_costume(AI_COSTUME);

@@ -175,14 +175,19 @@ struct GlobalData {
     // Z-DON AI battle (objects/game/zdon_ai.h): the 2P lane is played by an AI; the song is cut into sections,
     // each won by the higher section score (good 2, ok 1), the match by the most sections
     struct ZdonAiBattle {
-        bool requested = false;     // the next GAME_2P starts as an AI battle (song select / --ai)
-        bool active = false;        // GAME_2P / RESULT_2P of an AI battle; cleared by the song select
-        double announce_ms = -1.0;  // skin_config zdon_ai_announce_at_fade: when the result announce already played
-        int level = 5;              // tuning level 1..11 (the course's star level)
-        int condition = 3;          // 1 worst .. 5 best (the session's, zdon_ai_condition)
-        int state = 0;              // 0 neutral, 1 "superior" (the player leads), 2 "inferior" (the player trails)
-        int tug = 9;                // clamp(player - AI + 9, 1, 17) of the open section
-        std::vector<double> bounds; // each section's end, chart ms
+        bool requested = false;    // the next GAME_2P starts as an AI battle (song select / --ai)
+        bool active = false;       // GAME_2P / RESULT_2P of an AI battle; cleared by the song select
+        double announce_ms = -1.0; // skin_config zdon_ai_announce_at_fade: when the result announce already played
+        int level = 5;             // tuning level 1..11 (the course's star level)
+        int condition = 3;         // 1 worst .. 5 best (the session's, zdon_ai_condition)
+        int state =
+            0;       // 0 neutral, 1 "superior" (the AI leads: it loosens), 2 "inferior" (the player leads: it tightens)
+        int tug = 9; // clamp(player - AI + 9, 1, 17) of the open section
+        int momentum = 0;      // added to the point difference that moves the state; the closed sections move it
+        int judged_ai = 0;     // the AI's judged notes when the state was last looked at
+        double roll_ms = -1.0; // the player's hits on the roll / balloon that starts here, for the AI to follow
+        int roll_hits = 0;
+        std::vector<double> bounds;                    // each section's end, chart ms
         std::vector<int> points_p, points_ai, winners; // per section; winners: -1 open, 0 player, 1 AI
         std::vector<int> crowns;                       // per section: the player's crown 0 none .. 3 donderful
         std::vector<std::array<int, 4>> section_judge; // per section: the player's good, ok, bad, drumroll
@@ -198,7 +203,6 @@ struct GlobalData {
         int rank_before = 0, rank = 0, points_before = 0, points = 0, rank_gain = 0;
         int base_score = 0; // the player's score at the section's start
         int section = 0;
-        int base_p = 0, base_ai = 0;              // the score totals at the current section's start
         std::array<int, 4> base_judge{};          // the player's good / ok / bad / drumroll at the section's start
         int live_p = 0, live_ai = 0;              // the current section's points so far
         std::array<int, 4> judge_p{}, judge_ai{}; // good, ok, bad, drumroll hits so far (score boards)

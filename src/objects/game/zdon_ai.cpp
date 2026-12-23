@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <numeric>
 #include <spdlog/spdlog.h>
 
 #include "../../libs/audio/audio.h"
@@ -133,10 +134,6 @@ namespace {
     }
     // Nijiiro: the ready SE follows the start voice by 0.37 s (footage 1Lg6EXE2mo8: voice 1.54 s, SE 1.91 s)
     constexpr double kReadySeLagMs = 370.0;
-
-    int section_points(const Player& p, const ZdonAiTuning& t) {
-        return p.get_good() * t.ryo + p.get_ok() * t.ka + p.get_bad() * t.fuka;
-    }
 
     // a section's crown from the player's judges in it (AiEnsoGameManager: no ok and no bad = donderful, no bad =
     // full combo, else a clear above 70% good + ok)
@@ -295,10 +292,24 @@ double ZdonAiDriver::draw_offset(double bad_window_ms) {
         const double off = offs[std::uniform_int_distribution<size_t>(0, offs.size() - 1)(rng)];
         return std::abs(off) >= bad_window_ms ? std::numeric_limits<double>::quiet_NaN() : off;
     }
+    // the spread (not the variance) goes evenly from the worst to the best condition
     const double c = (std::clamp(battle.condition, 1, 5) - 1) / 4.0;
-    double variance = t.variance_worst + (t.variance_best - t.variance_worst) * c;
-    variance *= 1.0 + t.variance_coef[state] / 100.0;
-    const double off = std::normal_distribution<double>(0.0, std::sqrt(std::max(1.0, variance)))(rng);
+    const double sd = std::lerp(std::sqrt(t.variance_worst), std::sqrt(t.variance_best), c);
+    double mean = 0.0;
+    double variance = sd * sd;
+    if (offs.size() >= 2) {
+        const double n = static_cast<double>(offs.size());
+        const double player_mean = std::accumulate(offs.begin(), offs.end(), 0.0) / n;
+        double sum = 0.0;
+        for (const float o : offs) {
+            sum += (o - player_mean) * (o - player_mean);
+        }
+        const double learnt = std::min(1.0, n / t.samples);
+        mean = player_mean * learnt;
+        variance = std::lerp(variance, sum / n, learnt);
+    }
+    variance *= std::exp2(t.variance_coef[state] / -15.0);
+    const double off = std::normal_distribution<double>(mean, std::sqrt(std::max(1.0, variance)))(rng);
     if (std::abs(off) >= bad_window_ms) {
         return std::numeric_limits<double>::quiet_NaN();
     }
@@ -410,6 +421,16 @@ std::vector<double> Player::zdon_note_times() const {
     return times;
 }
 
+double Player::zdon_first_note_ms() const {
+    double first = std::numeric_limits<double>::infinity();
+    for (const auto* lane : {&don_notes, &kat_notes}) {
+        if (!lane->empty()) {
+            first = std::min(first, lane->front().hit_ms);
+        }
+    }
+    return first;
+}
+
 std::vector<double> Player::zdon_bar_times() const {
     std::vector<double> times;
     times.reserve(barlines.size());
@@ -429,10 +450,14 @@ std::vector<double> Player::zdon_bar_times() const {
 
 void Player::zdon_ai_manager(double ms_from_start, double current_ms, std::optional<Background>& background) {
     ZdonAiDriver& ai = *zdon_ai;
-    if (is_drumroll || is_balloon) {
-        const double interval = 1000.0 / (10.0 + ai.level);
-        if (ms_from_start >= ai.next_roll_ms) {
-            ai.next_roll_ms = std::max(ai.next_roll_ms + interval, ms_from_start - interval);
+    double notes_before = std::numeric_limits<double>::infinity(); // during a roll: the notes ahead of it only
+    if ((is_drumroll || is_balloon) && !other_notes.empty()) {
+        auto& battle = global_data.zdon_ai;
+        const double roll_ms = other_notes.front().hit_ms;
+        notes_before = roll_ms;
+        while (battle.roll_hits > 0 && (is_drumroll || is_balloon) && !other_notes.empty() &&
+               std::abs(battle.roll_ms - other_notes.front().hit_ms) < 1.0) {
+            --battle.roll_hits;
             autoplay_hit_side = autoplay_hit_side == Side::LEFT ? Side::RIGHT : Side::LEFT;
             spawn_hit_effects(DrumType::DON, autoplay_hit_side);
             if (!zdon_auto_catchup) {
@@ -440,7 +465,6 @@ void Player::zdon_ai_manager(double ms_from_start, double current_ms, std::optio
             }
             check_note(ms_from_start, DrumType::DON, current_ms, background);
         }
-        return;
     }
 
     const double bad_window = (difficulty <= static_cast<int>(Difficulty::NORMAL)) ? Timing::BAD_EASY : Timing::BAD;
@@ -450,6 +474,9 @@ void Player::zdon_ai_manager(double ms_from_start, double current_ms, std::optio
         // a few notes can fall in one frame
         for (int guard = 0; guard < 8 && !lane.empty(); ++guard) {
             const Note& note = lane.front();
+            if (note.hit_ms >= notes_before) {
+                break;
+            }
             if (ai.planned_index[k] != note.index) {
                 ai.planned_index[k] = note.index;
                 ai.planned_offset[k] = ai.draw_offset(bad_window);
@@ -532,7 +559,6 @@ void zdon_ai_vs_chara_release() {
 void zdon_ai_battle_begin(int level) {
     auto& b = global_data.zdon_ai;
     battle_conceded = false;
-    std::vector<float> traced = std::move(b.player_offsets); // the player's timing carries over between songs
     b = {};
     end_cue_pending = false;
     last_cue_pending = false;
@@ -543,7 +569,6 @@ void zdon_ai_battle_begin(int level) {
     b.active = true;
     b.level = std::clamp(level, 1, 11);
     b.condition = zdon_ai_condition();
-    b.player_offsets = std::move(traced);
 }
 
 static void make_sections(const std::vector<double>& note_times, const std::vector<double>& bar_times) {
@@ -583,6 +608,22 @@ static void make_sections(const std::vector<double>& note_times, const std::vect
     b.section_score.assign(b.bounds.size(), 0);
     spdlog::info("[zdon_ai] tuning level {}, condition {}: {} notes, {} sections", b.level, b.condition, n,
                  b.bounds.size());
+}
+
+void zdon_ai_note_judged(bool ai, double hit_ms, int judge) {
+    auto& b = global_data.zdon_ai;
+    if (!b.active || b.bounds.empty() || b.finished) {
+        return;
+    }
+    size_t s = 0;
+    while (s + 1 < b.bounds.size() && hit_ms + 0.5 >= b.bounds[s]) {
+        ++s;
+    }
+    const ZdonAiTuning& t = zdon_ai_tuning(b.level);
+    (ai ? b.points_ai : b.points_p)[s] += judge == 0 ? t.ryo : judge == 1 ? t.ka : t.fuka;
+    if (!ai) {
+        b.section_judge[s][judge]++;
+    }
 }
 
 void zdon_ai_battle_update(double chart_ms, const Player& player, const Player& ai) {
@@ -640,44 +681,50 @@ void zdon_ai_battle_update(double chart_ms, const Player& player, const Player& 
         return;
     }
     const ZdonAiTuning& t = zdon_ai_tuning(b.level);
-    const int tp = section_points(player, t);
-    const int ta = section_points(ai, t);
     b.judge_p = {player.get_good(), player.get_ok(), player.get_bad(), player.get_total_drumroll()};
     b.judge_ai = {ai.get_good(), ai.get_ok(), ai.get_bad(), ai.get_total_drumroll()};
-    b.live_p = tp - b.base_p;
-    b.live_ai = ta - b.base_ai;
-    b.tug = std::clamp(b.live_p - b.live_ai + 9, 1, 17);
-
-    // the AI's state on the section's difference (AI - player)
-    const int diff = b.live_ai - b.live_p;
-    if (b.state == 0) {
-        if (diff <= t.state_n_s) {
-            b.state = 1;
-        } else if (diff >= t.state_n_i) {
-            b.state = 2;
+    const int judged_p = b.judge_p[0] + b.judge_p[1] + b.judge_p[2];
+    const int judged_ai = b.judge_ai[0] + b.judge_ai[1] + b.judge_ai[2];
+    if (b.section < static_cast<int>(b.bounds.size())) {
+        b.live_p = b.points_p[b.section];
+        b.live_ai = b.points_ai[b.section];
+        if (judged_p == judged_ai) { // the same notes on both sides
+            b.tug = std::clamp(b.live_p - b.live_ai + 9, 1, 17);
         }
-    } else if (b.state == 1 && diff >= t.state_s_n) {
-        b.state = 0;
-    } else if (b.state == 2 && diff <= t.state_i_n) {
-        b.state = 0;
     }
 
-    while (b.section < static_cast<int>(b.bounds.size()) && chart_ms >= b.bounds[b.section]) {
-        const int s = b.section;
-        b.points_p[s] = b.live_p;
-        b.points_ai[s] = b.live_ai;
-        b.winners[s] = (battle_conceded || b.tug < 9) ? 1 : 0;
-        b.crowns[s] = section_crown(b.judge_p[0] - b.base_judge[0], b.judge_p[1] - b.base_judge[1],
-                                    b.judge_p[2] - b.base_judge[2]);
-        b.base_p = tp;
-        b.base_ai = ta;
-        for (int k = 0; k < 4; ++k) {
-            b.section_judge[s][k] = b.judge_p[k] - b.base_judge[k];
+    // the AI's state, looked at when it judged a note: the section's difference (player - AI) and the momentum
+    if (judged_ai != b.judged_ai) {
+        b.judged_ai = judged_ai;
+        const int diff = b.momentum + b.live_p - b.live_ai;
+        if (b.state == 0) {
+            if (diff <= t.state_n_s) {
+                b.state = 1;
+            } else if (diff >= t.state_n_i) {
+                b.state = 2;
+            }
+        } else if (b.state == 1 ? diff >= t.state_s_n : diff <= t.state_i_n) {
+            b.state = 0;
         }
+    }
+
+    // a section closes once its notes are all judged on both sides
+    const auto open_note = [&b](const Player& p) { return p.zdon_first_note_ms() + 0.5 < b.bounds[b.section]; };
+    while (b.section < static_cast<int>(b.bounds.size()) && chart_ms >= b.bounds[b.section] &&
+           (battle_conceded || (!open_note(player) && !open_note(ai)))) {
+        const int s = b.section;
+        b.winners[s] = (battle_conceded || b.tug < 9) ? 1 : 0;
+        b.crowns[s] = section_crown(b.section_judge[s][0], b.section_judge[s][1], b.section_judge[s][2]);
+        b.section_judge[s][3] = b.judge_p[3] - b.base_judge[3];
+        static std::mt19937 momentum_rng{std::random_device{}()};
+        const int push = std::uniform_int_distribution<int>(2, 4)(momentum_rng);
+        b.momentum += b.winners[s] == 1 ? -push : push;
         b.base_judge = b.judge_p;
         b.section_score[s] = player.get_score() - b.base_score;
         b.base_score = player.get_score();
-        b.live_p = b.live_ai = 0;
+        const bool more = b.section + 1 < static_cast<int>(b.bounds.size());
+        b.live_p = more ? b.points_p[s + 1] : 0;
+        b.live_ai = more ? b.points_ai[s + 1] : 0;
         b.tug = 9;
         b.state = 0;
         b.section++;

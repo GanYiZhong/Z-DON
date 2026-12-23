@@ -4,16 +4,19 @@
 // (CHN05 AiEnsoGameManager / AiEnsoInput and its ai_tuninginfo table):
 //   - the AI's strength comes from the course's star level (tuning levels 1..10, 11 above 10) and its condition
 //     (1 worst .. 5 best, rolled once per session and shown as its tension): each note's hit time is drawn from a
-//     normal distribution whose variance goes from the level's "worst" to its "best" with the condition; a draw
-//     outside the bad window is a miss
-//   - a state machine on the open section's point difference (AI - player) moves the AI between neutral,
-//     "superior" (the player leads: the AI tightens) and "inferior" (the player trails: the AI loosens); each state
-//     scales the variance, and at some levels the AI copies the player's own recent timing ("trace")
+//     normal distribution whose spread goes from the level's "worst" to its "best" with the condition, and drifts to
+//     the player's own mean and spread as their hits of this song fill the level's sample size; a draw outside the
+//     bad window is a miss
+//   - a state machine on the open section's point difference (player - AI, plus a momentum) moves the AI between
+//     neutral, "superior" (the AI leads) and "inferior" (it trails); each state scales the variance by
+//     2^(-coef / 15): it loosens ahead and tightens behind. A section the AI wins takes 2..4 off the momentum, one it
+//     loses adds 2..4. At some levels it hits right with the player ("trace")
+//   - a note counts for the section its chart time is in
 //   - section points: good / ok / bad score the level's ryo / ka / fuka (5/3/0 .. 2/1/0); rolls score nothing
 //   - the tug value clamp(player - AI + 9, 1, 17) decides a section when it closes: below 9 the AI wins it, else
 //     the player (a tie goes to the player); the player wins the match with at least as many sections as the AI
 //   - each section also gets a crown from the player's judges in it (donderful / full combo / clear at > 70%)
-//   - rolls and balloons are hit at a steady 11..21 hits/s by level
+//   - rolls and balloons: one hit with each of the player's
 #include <array>
 #include <random>
 #include <vector>
@@ -26,7 +29,6 @@ struct ZdonAiDriver {
     std::mt19937 rng;
     int planned_index[2] = {-1, -1};   // the note (don, ka lane front) whose hit time is drawn
     double planned_offset[2] = {0, 0}; // ms from the note; NaN = this note is missed
-    double next_roll_ms = -1e18;
 
     explicit ZdonAiDriver(int level_, unsigned seed) : level(level_), rng(seed) {}
     double draw_offset(double bad_window_ms); // NaN = miss
@@ -34,8 +36,9 @@ struct ZdonAiDriver {
 
 // the arcade's AI tuning row (ai_tuninginfo) for a tuning level 1..11
 struct ZdonAiTuning {
-    int variance_worst, variance_best;            // ms^2 of the hit spread at condition 1 / 5
-    std::array<int, 3> trace_prob, variance_coef; // per state (neutral, superior, inferior): %, % of the variance
+    int variance_worst, variance_best; // ms^2 of the hit spread at condition 1 / 5
+    std::array<int, 3> trace_prob,
+        variance_coef; // per state (neutral, superior, inferior): %, variance x 2^(-coef / 15)
     int state_n_s, state_n_i, state_s_n, state_i_n;
     int samples;                           // the player's recent offsets kept for tracing
     int ryo, ka, fuka;                     // section points of good / ok / bad
@@ -124,5 +127,7 @@ void zdon_ai_vs_chara_release();
 // per frame, after the players updated: on the song's first frame cuts the sections (3, 5 from 200 notes; the cuts
 // fall on bar lines), then closes sections, keeps the tug and the AI's state, and at the end records the result
 void zdon_ai_battle_update(double chart_ms, const Player& player, const Player& ai);
+// a judged note of either lane, for its section (judge: 0 good, 1 ok, 2 bad)
+void zdon_ai_note_judged(bool ai, double hit_ms, int judge);
 // the player skipped the song: the sections still open go to the AI and the match is not recorded
 void zdon_ai_battle_concede();

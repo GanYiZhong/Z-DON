@@ -2109,7 +2109,8 @@ void Player::check_note(double ms_from_start, DrumType drum_type, double current
         live.recent_hits_count = std::min(live.recent_hits_count + 1, static_cast<int>(live.recent_hits.size()));
         // Z-DON AI battle: the AI learns the player's timing
         auto& ai = global_data.zdon_ai;
-        if (ai.active && !zdon_ai && player_num == PlayerNum::P1) {
+        const double ok_ms = difficulty <= static_cast<int>(Difficulty::NORMAL) ? Timing::OK_EASY : Timing::OK;
+        if (ai.active && !zdon_ai && player_num == PlayerNum::P1 && std::abs(offset_ms) <= ok_ms) {
             if (static_cast<int>(ai.player_offsets.size()) >= zdon_ai_tuning(ai.level).samples) {
                 ai.player_offsets.erase(ai.player_offsets.begin());
             }
@@ -2147,7 +2148,9 @@ void Player::check_note(double ms_from_start, DrumType drum_type, double current
     auto& lane = (drum_type == DrumType::DON) ? don_notes : kat_notes;
     HitTarget target;
     if (modifiers.auto_play || zdon_ai) {
-        if ((is_drumroll || is_balloon) && !other_notes.empty()) {
+        const bool note_first = zdon_ai && !lane.empty() && !other_notes.empty() &&
+                                lane.front().hit_ms < other_notes.front().hit_ms; // still due as the roll begins
+        if ((is_drumroll || is_balloon) && !other_notes.empty() && !note_first) {
             target.kind = HitTarget::Kind::ROLL;
         } else if (!lane.empty()) {
             target.kind = HitTarget::Kind::DRUM;
@@ -2161,6 +2164,11 @@ void Player::check_note(double ms_from_start, DrumType drum_type, double current
     }
     if (target.kind == HitTarget::Kind::ROLL) {
         const Note roll = other_notes.front();
+        if (auto& ai = global_data.zdon_ai; ai.active && !zdon_ai && player_num == PlayerNum::P1 &&
+                                            (is_drumroll || drum_type == DrumType::DON)) { // the AI hits along
+            ai.roll_hits = std::abs(ai.roll_ms - roll.hit_ms) < 1.0 ? ai.roll_hits + 1 : 1;
+            ai.roll_ms = roll.hit_ms;
+        }
         if (is_drumroll) {
             check_drumroll(current_ms, drum_type, background);
         } else if (roll.type == NoteType::BALLOON_HEAD) {
