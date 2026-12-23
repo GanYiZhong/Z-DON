@@ -106,6 +106,9 @@ namespace texture_lazy {
     size_t room_bytes();
     // ZDON_LAZY_PREFILL: 0 = off, else the number of background jobs
     unsigned prefill_jobs();
+    // evict_all leaves the images of this owner's textures alone ("": none): a screen whose textures were made ahead
+    // of its load (TextureWrapper::prewarm_tick)
+    void keep_owner(const std::string& owner);
     // how to decode a source when an evicted texture is drawn
     void set_decoder(Image (*decode)(const std::filesystem::path& source));
 

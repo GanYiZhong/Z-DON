@@ -417,6 +417,7 @@ std::string TextureWrapper::skin_text(const std::string& key, const std::string&
 
 void TextureWrapper::init(const fs::path& skin_path) {
     graphics_path = skin_path;
+    drop_prewarm(false);
     texture_retain::clear(); // a new or reloaded skin: nothing loaded before may be reused
 
     if (!fs::exists(graphics_path)) {
@@ -1452,6 +1453,9 @@ private:
     bool stop = false;
 };
 
+// Z-DON prewarm_tick: textures made per load_folder call (a folder of several hundred took 7 ms of one frame)
+constexpr size_t kPrewarmTextures = 24;
+
 void TextureWrapper::load_folder(const std::string& screen_name, const std::string& subset) {
     lua_texture_lookup.clear();
     texture_fallbacks.clear();
@@ -1519,6 +1523,9 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
                 if (skip && skip->contains(tex_name)) {
                     continue;
                 }
+                if (stash_ready_only && pending.size() >= kPrewarmTextures) {
+                    break; // the rest of a big folder in the next call
+                }
 
                 std::string tex_id = std::format("{}/{}", subset_key, tex_name);
 
@@ -1577,6 +1584,36 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
                     } else {
                         spdlog::error("Texture {} was not found in {}", tex_name, folder.string());
                     }
+                }
+            }
+
+            if (stash_ready_only && !files.empty()) { // Z-DON prewarm_tick: nothing decoded or uploaded here
+                size_t bytes = 0;
+                Predecoded& pre = predecoded();
+                std::scoped_lock lock(pre.mutex);
+                for (const fs::path& f : files) {
+                    const DirIndex::Entry* e = dirs.file_entry(f);
+                    if (!e) {
+                        return;
+                    }
+                    if (auto pit = pre.images.find(ImagePrefetch::image_key(f)); pit != pre.images.end()) {
+                        const Image& img = pit->second.image;
+                        if (e->size != pit->second.stat.size || e->mtime != pit->second.stat.mtime ||
+                            trim_candidate(img)) {
+                            return;
+                        }
+                        bytes += image_data_size(img.width, img.height, img.format);
+                        continue;
+                    }
+                    uint32_t w = 0, h = 0;
+                    if (!texture_bc7::has_file(ImagePrefetch::image_key(f), e->size, &w, &h) ||
+                        !texture_lazy::starts_evicted(screen_name, screen_loaded, f, static_cast<int>(w),
+                                                      static_cast<int>(h))) {
+                        return;
+                    }
+                }
+                if (bytes > texture_lazy::room_bytes()) {
+                    return; // would upload at once
                 }
             }
 
@@ -2467,6 +2504,147 @@ void TextureWrapper::end_predecode() {
     pre.given_gl = 0;
 }
 
+// Z-DON: the texture objects of a screen made ahead (prewarm_tick)
+namespace {
+    struct Prewarm {
+        std::string owner;
+        DirIndex dirs; // filled by the job, then the main thread's
+        std::vector<std::string> subsets;
+        std::atomic<bool> listed{false};
+        bool started = false; // the predecoded images were taken
+        size_t pos = 0;
+        size_t frames = 0;
+        double ms = 0, max_ms = 0;
+        std::vector<std::shared_ptr<TextureObject>> made; // held until the load (texture_retain may refuse some)
+    };
+    std::shared_ptr<Prewarm>& prewarm_slot() {
+        static auto* p = new std::shared_ptr<Prewarm>();
+        return *p;
+    }
+    std::string prewarm_owner() {
+        return prewarm_slot() ? prewarm_slot()->owner : std::string();
+    }
+} // namespace
+
+std::vector<std::shared_ptr<TextureObject>> TextureWrapper::drop_prewarm(bool evict) {
+    std::shared_ptr<Prewarm> pw = std::move(prewarm_slot());
+    prewarm_slot().reset();
+    if (!pw) {
+        return {};
+    }
+    texture_lazy::keep_owner("");
+    std::vector<std::shared_ptr<TextureObject>> made = std::move(pw->made);
+    if (evict && pw->started) {
+        spdlog::info("Textures made ahead for {}: another screen loads", pw->owner);
+        texture_lazy::evict_all();
+        made.clear();
+    }
+    return made;
+}
+
+void TextureWrapper::prewarm_tick() {
+    static const double budget = [] {
+        const char* v = std::getenv("ZDON_PREWARM_MS");
+        return v && *v ? std::max(0.0, std::atof(v)) : 1.0;
+    }();
+    if (budget <= 0 || screen_loaded != "entry" || !texture_lazy::enabled()) {
+        return;
+    }
+    std::shared_ptr<Prewarm>& slot = prewarm_slot();
+    if (!slot) {
+        const std::shared_ptr<Prefill>& pf = prefill_slot();
+        if (!pf || !pf->whole || pf->upload || !texture_retain::wanted(pf->owner)) {
+            return;
+        }
+        {
+            std::scoped_lock lock(pf->mutex);
+            if (pf->files.empty() || pf->done < pf->files.size()) {
+                return; // still decoding (or stopped at its cap: the load takes what is there)
+            }
+        }
+        auto pw = std::make_shared<Prewarm>();
+        pw->owner = pf->owner;
+        jobs::submit(jobs::Priority::Background, [pw, roots = all_graphics_roots()] {
+            std::vector<fs::path> level;
+            std::unordered_set<std::string> seen;
+            for (const fs::path& root : roots) {
+                const auto* entries = pw->dirs.is_dir(root, pw->owner) ? pw->dirs.list(root / pw->owner) : nullptr;
+                for (size_t i = 0; entries && i < entries->size(); ++i) {
+                    if ((*entries)[i].is_dir) {
+                        level.push_back((*entries)[i].path);
+                        std::string name = (*entries)[i].path.filename().string();
+                        if (seen.insert(name).second) {
+                            pw->subsets.push_back(std::move(name));
+                        }
+                    }
+                }
+            }
+            for (const fs::path& dir : level) {
+                const auto* entries = pw->dirs.list(dir);
+                std::vector<fs::path> frames;
+                for (size_t i = 0; entries && i < entries->size(); ++i) {
+                    if ((*entries)[i].is_dir) {
+                        frames.push_back((*entries)[i].path);
+                    }
+                }
+                for (const fs::path& f : frames) {
+                    pw->dirs.list(f);
+                }
+                if (pw->dirs.is_file(dir, "texture.json")) {
+                    try {
+                        read_json_shared(dir / "texture.json"); // parsed here, cached for the folder's load
+                    } catch (const std::exception&) {           // NOLINT(bugprone-empty-catch): the load reports it
+                    }
+                }
+            }
+            pw->listed.store(true, std::memory_order_release);
+        });
+        slot = std::move(pw);
+        return;
+    }
+    Prewarm& pw = *slot;
+    if (pw.pos >= pw.subsets.size() && pw.started) {
+        return;
+    }
+    if (!pw.listed.load(std::memory_order_acquire)) {
+        return;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    auto elapsed = [&] {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    };
+    if (!pw.started) {
+        pw.started = true;
+        texture_lazy::keep_owner(pw.owner);
+        take_prefill(pw.owner);
+    } else {
+        // as load_screen_textures sets them, for load_folder; the entry screen's own state comes back after
+        const std::string showing = std::exchange(screen_loaded, pw.owner);
+        dir_index = &pw.dirs;
+        stash = &pw.made;
+        stash_ready_only = true;
+        while (pw.pos < pw.subsets.size() && elapsed() < budget) {
+            const size_t before = pw.made.size();
+            load_folder(pw.owner, pw.subsets[pw.pos]);
+            if (pw.made.size() == before) { // nothing left in it, or nothing that is ready
+                ++pw.pos;
+            }
+        }
+        stash_ready_only = false;
+        stash = nullptr;
+        dir_index = nullptr;
+        screen_loaded = showing;
+    }
+    const double ms = elapsed();
+    ++pw.frames;
+    pw.ms += ms;
+    pw.max_ms = std::max(pw.max_ms, ms);
+    if (pw.pos >= pw.subsets.size()) {
+        spdlog::info("Textures made ahead for {}: {} objects of {} folders in {} frames ({:.1f} ms, longest {:.2f} ms)",
+                     pw.owner, pw.made.size(), pw.subsets.size(), pw.frames, pw.ms, pw.max_ms);
+    }
+}
+
 void TextureWrapper::predecode_tick() {
     std::shared_ptr<Prefill>& slot = prefill_slot();
     if (!slot || !slot->upload || slot->taken.load(std::memory_order_acquire)) {
@@ -2531,6 +2709,8 @@ void TextureWrapper::load_screen_textures(const std::string& screen_name, std::s
     using clock = std::chrono::steady_clock;
     const auto t_start = clock::now();
     screen_loaded = screen_name;
+    // Z-DON: the objects made ahead for this screen (held here: texture_retain may have refused some)
+    const auto made_ahead = drop_prewarm(prewarm_owner() != screen_name);
     take_prefill(screen_name); // Z-DON: before the evicted files are planned
     const std::vector<fs::path> roots = all_graphics_roots();
     DirIndex dirs;

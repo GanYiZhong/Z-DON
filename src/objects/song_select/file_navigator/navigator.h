@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <queue>
@@ -8,6 +9,7 @@
 #include <unordered_map>
 
 #include "../../../libs/file/filesystem.h"
+#include "../../../libs/jobs.h"
 #include "box_song.h"
 #include "genre_bg.h"
 
@@ -100,17 +102,25 @@ private:
         std::vector<fs::path> song_paths;
         std::unordered_map<std::string, std::vector<std::pair<bool, fs::path>>> plan;
         std::unordered_map<std::string, std::unique_ptr<SongParser>> preparsed;
-        bool new_songs = false; // song_paths are the NEW collection's hits (no plan)
-        bool complete = false;  // set by the prefetch thread when it was not aborted
+        bool new_songs = false;         // song_paths are the NEW collection's hits (no plan)
+        bool complete = false;          // set by the prefetch thread when it was not aborted
+        std::atomic<bool> abort{false}; // Z-DON: this one only (join_loader sets it too)
+        std::atomic<bool> done{false};  // the thread is about to end
     };
     std::thread prefetch_thread;
     std::unique_ptr<InlinePrefetch> prefetch;
-    void start_inline_prefetch(const fs::path& path);
+    void start_inline_prefetch(const fs::path& path, jobs::Priority priority = jobs::Priority::Normal);
+    // Z-DON: the folder the cursor rests on is read before it is opened
+    void prefetch_under_cursor(double current_ms);
+    fs::path rest_path;
+    double rest_since = 0.0;
+    std::atomic<bool> loader_busy{false}; // a folder's loader thread runs
     void start_new_songs_prefetch(const fs::path& path);
     std::vector<fs::path> find_new_songs(const fs::path& path) const;
     void join_prefetch();
     void scan_song_tree(const fs::path& path, std::vector<fs::path>& song_paths,
-                        std::unordered_map<std::string, std::vector<std::pair<bool, fs::path>>>& plan);
+                        std::unordered_map<std::string, std::vector<std::pair<bool, fs::path>>>& plan,
+                        const std::atomic<bool>& abort);
     std::thread song_files_thread;
     std::mutex song_files_join_mutex;
     std::mutex pending_mutex;

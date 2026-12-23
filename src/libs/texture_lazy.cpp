@@ -477,6 +477,12 @@ namespace texture_lazy {
         ray::SetTextureWrap(*const_cast<Texture*>(t), wrap);
     }
 
+    static std::string kept_owner;
+
+    void keep_owner(const std::string& owner) {
+        kept_owner = owner;
+    }
+
     void evict_all() {
         warm_queue.clear();
         warm_pos = 0;
@@ -496,7 +502,7 @@ namespace texture_lazy {
                 p.gl_id = 0;
                 p.rows_done = 0;
             }
-            if (!p.evicted && !p.source.empty() && p.image.data) {
+            if (!p.evicted && !p.source.empty() && p.image.data && (kept_owner.empty() || p.owner != kept_owner)) {
                 candidates.push_back(&p);
             }
         }

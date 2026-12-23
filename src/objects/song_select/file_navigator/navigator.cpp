@@ -623,7 +623,7 @@ void Navigator::dump_library_if_requested() {
         std::vector<fs::path> song_paths;
         std::unordered_map<std::string, std::vector<std::pair<bool, fs::path>>> plan;
         try {
-            scan_song_tree(d, song_paths, plan);
+            scan_song_tree(d, song_paths, plan, abort_loading);
         } catch (const std::exception& e) {
             out << d.string() << " throws " << e.what() << '\n';
             continue;
@@ -1048,7 +1048,11 @@ void Navigator::join_loader() {
     if (loader_thread.joinable()) {
         loader_thread.join();
     }
+    if (prefetch) {
+        prefetch->abort = true;
+    }
     join_prefetch();
+    prefetch.reset(); // cut short, or of a list that may be read anew
     abort_loading = false;
 }
 
@@ -1252,6 +1256,8 @@ void Navigator::flush_pending_boxes() {
         }
         is_processing = false;
         if (inline_streaming && inline_state.has_value()) {
+            spdlog::info("Folder opened: {} rows, {:.0f} ms after the press", inline_state->songs_count,
+                         get_current_ms() - wheel_leg_ms);
             emit_wheel_event(WHEEL_EVENT_OPEN_SWAP);
         }
         inline_streaming = false;
@@ -1624,7 +1630,7 @@ void Navigator::load_collection_new(const fs::path& path, const BoxDef& box_def)
     std::vector<fs::path> hits;
     std::unordered_map<std::string, std::unique_ptr<SongParser>> preparsed;
     join_prefetch();
-    // join_loader aborts a prefetch still running when the animation ends: its list may be cut short
+    // a prefetch that was stopped (join_loader): its list may be cut short
     if (prefetch && prefetch->new_songs && prefetch->complete && prefetch->path == path && !abort_loading) {
         hits = std::move(prefetch->song_paths);
         preparsed = std::move(prefetch->preparsed);
@@ -2076,7 +2082,8 @@ void Navigator::load_collection_play_count(const fs::path& path, const BoxDef& b
 }
 
 void Navigator::scan_song_tree(const fs::path& path, std::vector<fs::path>& song_paths,
-                               std::unordered_map<std::string, std::vector<std::pair<bool, fs::path>>>& plan) {
+                               std::unordered_map<std::string, std::vector<std::pair<bool, fs::path>>>& plan,
+                               const std::atomic<bool>& abort) {
     // Collect the song files with ONE pass per directory, reading the type off the
     // directory entry itself (the listing already carries it) instead of stat()ing every
     // path again, and deciding "osu folder" from the same listing instead of re-listing
@@ -2101,7 +2108,7 @@ void Navigator::scan_song_tree(const fs::path& path, std::vector<fs::path>& song
         }
         if (listing) {
             for (const LibraryIndex::Entry& e : listing->entries) {
-                if (abort_loading) {
+                if (abort) {
                     return;
                 }
                 fs::path p = dir / e.name;
@@ -2117,7 +2124,7 @@ void Navigator::scan_song_tree(const fs::path& path, std::vector<fs::path>& song
             return;
         }
         for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-            if (abort_loading) {
+            if (abort) {
                 return;
             }
             const fs::directory_entry& e = *it;
@@ -2142,7 +2149,7 @@ void Navigator::scan_song_tree(const fs::path& path, std::vector<fs::path>& song
         std::vector<Typed> subdirs;
         bool is_osu = false;
         list(dir, listing, entries);
-        if (abort_loading) {
+        if (abort) {
             return;
         }
         for (Typed& e : entries) {
@@ -2186,23 +2193,28 @@ void Navigator::scan_song_tree(const fs::path& path, std::vector<fs::path>& song
             }
         }
     }
-    for (size_t i = 0; i < work.size() && !abort_loading; i++) {
+    for (size_t i = 0; i < work.size() && !abort; i++) {
         // a copy: scan_dir appends to `work`, which can move the element a reference would point at
         const Work item = work[i]; // NOLINT(performance-unnecessary-copy-initialization)
         scan_dir(item.dir, item.key, item.listing);
     }
 }
 
-void Navigator::start_inline_prefetch(const fs::path& path) {
+void Navigator::start_inline_prefetch(const fs::path& path, jobs::Priority priority) {
+    if (prefetch) {
+        prefetch->abort = true;
+    }
     join_prefetch();
     prefetch = std::make_unique<InlinePrefetch>();
     prefetch->path = path;
     InlinePrefetch* pf = prefetch.get();
-    prefetch_thread = std::thread([this, pf] {
-        scan_song_tree(pf->path, pf->song_paths, pf->plan);
-        if (!abort_loading) {
-            pf->preparsed = parse_songs_parallel(pf->song_paths, abort_loading, jobs::Priority::Normal);
+    prefetch_thread = std::thread([this, pf, priority] {
+        scan_song_tree(pf->path, pf->song_paths, pf->plan, pf->abort);
+        if (!pf->abort) {
+            pf->preparsed = parse_songs_parallel(pf->song_paths, pf->abort, priority);
         }
+        pf->complete = !pf->abort;
+        pf->done = true;
     });
     fixed_step::join(prefetch_thread);
 }
@@ -2210,6 +2222,9 @@ void Navigator::start_inline_prefetch(const fs::path& path) {
 // Only once the startup scan is done: the prefetch thread must not join song_files_thread (the
 // loader does) and reads song_levels without a lock.
 void Navigator::start_new_songs_prefetch(const fs::path& path) {
+    if (prefetch) {
+        prefetch->abort = true;
+    }
     join_prefetch();
     prefetch = std::make_unique<InlinePrefetch>();
     prefetch->path = path;
@@ -2217,12 +2232,48 @@ void Navigator::start_new_songs_prefetch(const fs::path& path) {
     InlinePrefetch* pf = prefetch.get();
     prefetch_thread = std::thread([this, pf] {
         pf->song_paths = find_new_songs(pf->path);
-        if (!abort_loading) {
-            pf->preparsed = parse_songs_parallel(pf->song_paths, abort_loading, jobs::Priority::Normal);
+        if (!pf->abort) {
+            pf->preparsed = parse_songs_parallel(pf->song_paths, pf->abort, jobs::Priority::Normal);
         }
-        pf->complete = !abort_loading;
+        pf->complete = !pf->abort;
+        pf->done = true;
     });
     fixed_step::join(prefetch_thread);
+}
+
+// The folder's list used to be read only once it was opened, and its first opening showed an empty row until the
+// files were read. At background priority, one folder at a time, dropped when the cursor moves on.
+void Navigator::prefetch_under_cursor(double current_ms) {
+#ifndef __EMSCRIPTEN__
+    constexpr double kRestMs = 250.0;
+    if (is_processing || inline_streaming || pending_inline_path || loader_busy || !song_files_ready ||
+        open_index < 0 || open_index >= std::ssize(items)) {
+        return;
+    }
+    const auto* folder = dynamic_cast<const FolderBox*>(items[open_index].get());
+    const fs::path at = folder ? folder->path : fs::path();
+    if (at != rest_path) {
+        rest_path = at;
+        rest_since = current_ms;
+        if (prefetch && prefetch->path != at) {
+            prefetch->abort = true;
+        }
+        return;
+    }
+    if (at.empty() || current_ms - rest_since < kRestMs) {
+        return;
+    }
+    if (prefetch && (prefetch->path == at || !prefetch->done)) {
+        return; // read already, or the last one is still stopping
+    }
+    if (!parse_box_def(at).collection.empty() || has_child_folders(at)) {
+        rest_since = current_ms + 1e12; // not a plain song folder: nothing to read ahead
+        return;
+    }
+    start_inline_prefetch(at, jobs::Priority::Background);
+#else
+    (void)current_ms;
+#endif
 }
 
 void Navigator::join_prefetch() {
@@ -2315,14 +2366,14 @@ void Navigator::load_songs_inline_async(const fs::path path, BoxDef box_def) {
     std::vector<fs::path> song_paths;
     std::unordered_map<std::string, std::vector<std::pair<bool, fs::path>>> plan;
     join_prefetch();
-    if (prefetch && !prefetch->new_songs && prefetch->path == path && !abort_loading) {
+    if (prefetch && !prefetch->new_songs && prefetch->complete && prefetch->path == path && !abort_loading) {
         song_paths = std::move(prefetch->song_paths);
         plan = std::move(prefetch->plan);
         preparsed = std::move(prefetch->preparsed);
         prefetch.reset();
     } else {
         prefetch.reset();
-        scan_song_tree(path, song_paths, plan);
+        scan_song_tree(path, song_paths, plan, abort_loading);
         preparsed = parse_songs_parallel(song_paths, abort_loading);
     }
 
@@ -2484,7 +2535,10 @@ void Navigator::exit_inline() {
 void Navigator::begin_inline_load() {
     emit_wheel_event(WHEEL_EVENT_OPEN_BEGIN);
     if (pending_inline_path && pending_inline_box_def.collection.empty()) {
-        start_inline_prefetch(*pending_inline_path);
+        // read already, or on its way (prefetch_under_cursor)
+        if (!prefetch || prefetch->new_songs || prefetch->path != *pending_inline_path || prefetch->abort) {
+            start_inline_prefetch(*pending_inline_path);
+        }
     } else if (pending_inline_path && pending_inline_box_def.collection == "NEW" && song_files_ready) {
         start_new_songs_prefetch(*pending_inline_path);
     }
@@ -3767,6 +3821,7 @@ void Navigator::update(double current_ms) {
     background_fade_change->update(current_ms);
 
     flush_pending_boxes();
+    prefetch_under_cursor(current_ms);
 
     if (open_start_folder && !is_processing) {
         if (!items.empty() && items[open_index]->path == *open_start_folder) {
@@ -3809,9 +3864,16 @@ void Navigator::update(double current_ms) {
                 items[open_index]->vertical = false;
             }
 
-            join_loader();
+            // Z-DON: not join_loader: that stopped the folder's own prefetch, and this thread waited for the file it
+            // was reading (a first opening from a cold disk); the loader thread waits for it instead
+            if (loader_busy) {
+                join_loader();
+            } else if (loader_thread.joinable()) {
+                loader_thread.join();
+            }
             loading_complete = false;
             is_inline = true;
+            loader_busy = true;
 #ifndef __EMSCRIPTEN__
             loader_thread = std::thread([this, path = *pending_inline_path, box_def = pending_inline_box_def] {
                 try {
@@ -3820,10 +3882,12 @@ void Navigator::update(double current_ms) {
                     spdlog::error("Loading {} failed: {}", path.string(), e.what());
                     loading_complete = true;
                 }
+                loader_busy = false;
             });
             fixed_step::join(loader_thread);
 #else
             load_songs_inline_async(*pending_inline_path, pending_inline_box_def);
+            loader_busy = false;
 #endif
             inline_state->songs_count = 0; // will be updated as boxes arrive
             genre_bg_start = genre_bg_end = open_index;

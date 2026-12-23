@@ -148,6 +148,7 @@ void unload_skin() {
     ai_vs_chara_release();
     tex.unload_textures();
     global_tex.unload_textures();
+    tex.drop_prewarm(false);
     texture_retain::clear(); // before the GL context goes (shutdown) or the skin changes
     zdon_ai_vs_chara_release();
     chara3d_clear_part_pool();

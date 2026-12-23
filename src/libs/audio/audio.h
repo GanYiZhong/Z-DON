@@ -249,6 +249,10 @@ public:
     // ZDON_PREDECODE_VERIFY=1 (dev) decodes every taken sound again and compares.
     void predecode_screen_sounds(const std::string& screen_name, const std::string& mode = "");
     void cancel_predecoded_sounds(const std::string& screen_name);
+    // The named short sounds of a menu screen, and the intros of its looping ones, decoded on a background job
+    // before they are first played there: a menu sound otherwise decodes on the frame that plays it (first_use_sound),
+    // the bgm's intro as a whole. They wait until played; unchanged files only. Off with ZDON_PREDECODE=0.
+    void predecode_first_uses(const std::string& screen_name, std::vector<std::string> names);
 
     std::string load_sound(const fs::path& file_path, const std::string& name);
     // Z-DON: load_sound whose PCM stays resident across unloads (screen changes; still stopped and

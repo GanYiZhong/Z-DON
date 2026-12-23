@@ -205,10 +205,17 @@ protected:
     static void predecode_next(const std::string& screen) {
         if (screen == "title") {
             tex.start_predecode("song_select", {"entry"}); // the entry screen comes in between
+            audio.predecode_first_uses("entry", {"bgm", "cloud", "entry_start_1p", "entry_start_2p", "select_mode",
+                                                 "mode_game", "mode_ai", "mode_practice", "mode_shop", "mode_battle",
+                                                 "name_select_bgm", "name_entry_vo"});
+            audio.predecode_first_uses("song_select", {"bgm", "voice_enter", "ura_switch", "add_favorite"});
         } else if (screen == "entry") {
             audio.predecode_screen_sounds("song_select");
+            audio.predecode_first_uses("song_select",
+                                       {"bgm", "voice_enter", "ura_switch", "add_favorite", "voice_select_diff"});
         } else if (screen == "result") {
             audio.predecode_screen_sounds("song_select");
+            audio.predecode_first_uses("song_select", {"bgm", "ura_switch", "add_favorite"});
         } else if (screen == "dan_result") {
             audio.predecode_screen_sounds("dan_select");
         }

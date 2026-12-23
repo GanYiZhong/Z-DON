@@ -144,8 +144,52 @@ namespace {
         }
         free_batch_locked(*b);
     }
+    // Short sounds of the coming menu screens decoded ahead of their first use (predecode_first_uses), by path;
+    // they stay until played. `generation` drops the jobs of an old skin or sample rate.
+    struct AheadSounds {
+        std::mutex mutex;
+        std::unordered_map<std::string, PreSound> sounds;
+        std::atomic<unsigned> generation{0};
+    };
+    AheadSounds& ahead_sounds() {
+        static auto* a = new AheadSounds();
+        return *a;
+    }
+    void drop_ahead_sounds() {
+        AheadSounds& a = ahead_sounds();
+        std::scoped_lock lock(a.mutex);
+        ++a.generation;
+        for (auto& [key, ps] : a.sounds) {
+            free_pcm(ps.snd);
+        }
+        a.sounds.clear();
+    }
+    bool take_ahead(const fs::path& file_path, PreSound& out) {
+        PreSound ps;
+        {
+            AheadSounds& a = ahead_sounds();
+            std::scoped_lock lock(a.mutex);
+            auto it = a.sounds.find(predecode_key(file_path));
+            if (it == a.sounds.end()) {
+                return false;
+            }
+            ps = it->second;
+            a.sounds.erase(it);
+        }
+        uint64_t size = 0;
+        int64_t mtime = 0;
+        if (!file_stat(file_path, size, mtime) || size != ps.size || mtime != ps.mtime) {
+            free_pcm(ps.snd);
+            return false;
+        }
+        out = std::move(ps);
+        return true;
+    }
     // the predecoded PCM of file_path when its file is unchanged (the caller owns out.snd.data / out.head then)
     bool take_predecoded(const fs::path& file_path, PreSound& out) {
+        if (take_ahead(file_path, out)) {
+            return true;
+        }
         std::shared_ptr<SoundBatch> b = current_batch();
         if (!b) {
             return false;
@@ -1274,6 +1318,7 @@ bool AudioEngine::init_audio_device(const fs::path& sounds_path, const AudioConf
 
 void AudioEngine::close_audio_device() {
     drop_batch(nullptr); // Z-DON: predecoded sounds of the old skin
+    drop_ahead_sounds();
     loudness_scanner.reset();
     audio_dev::stop();
     drop_resident_sounds(); // a skin change or reload: the next skin's files may differ
@@ -2048,6 +2093,9 @@ sound* AudioEngine::decode_loop_intro(const fs::path& file_path) {
     if (!fs::exists(intro_file, ec)) {
         return nullptr;
     }
+    if (PreSound ps; take_ahead(intro_file, ps)) { // Z-DON: decoded ahead (predecode_first_uses)
+        return new sound(ps.snd);
+    }
     SF_INFO info;
     SNDFILE* f = open_sound_file(intro_file, info);
     auto* intro = new sound{};
@@ -2595,6 +2643,75 @@ void AudioEngine::predecode_screen_sounds(const std::string& screen_name, const 
         b->ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         spdlog::info("Sound predecode for {}: {} sounds decoded ahead in {:.0f} ms ({:.1f} MB)", b->screen, n, b->ms,
                      b->bytes / 1048576.0);
+    });
+}
+
+void AudioEngine::predecode_first_uses(const std::string& screen_name, std::vector<std::string> names) {
+    if (!predecode_enabled() || !is_ready || !lazy_long_sounds(screen_name)) {
+        return;
+    }
+    const unsigned generation = ahead_sounds().generation.load();
+    jobs::submit(jobs::Priority::Background, [screen_name, names = std::move(names), sounds = sounds_path,
+                                              rate = target_sample_rate, generation, this] {
+        AheadSounds& a = ahead_sounds();
+        const auto start = std::chrono::steady_clock::now();
+        size_t n = 0, bytes = 0;
+        auto decode = [&](const fs::path& path, bool whole) {
+            const std::string key = predecode_key(path);
+            PreSound ps;
+            {
+                std::scoped_lock lock(a.mutex);
+                if (a.generation.load() != generation || a.sounds.contains(key)) {
+                    return;
+                }
+            }
+            if (!file_stat(path, ps.size, ps.mtime)) {
+                return;
+            }
+#ifdef SUPPORT_FUMEN
+            if (is_bank_file(path)) {
+                return;
+            }
+#endif
+            SF_INFO info;
+            SNDFILE* file = open_sound_file(path, info);
+            if (!file) {
+                return;
+            }
+            // a long one (a bgm) starts from a short head on its first use anyway: about a millisecond
+            if (info.frames <= 0 || info.channels <= 0 ||
+                (!whole && info.frames > static_cast<sf_count_t>(info.samplerate) * kProgressiveMinSeconds)) {
+                sf_close(file);
+                return;
+            }
+            if (!read_short_sound(file, info, path, rate, ps.snd)) {
+                return;
+            }
+            compact_sound(ps.snd); // as store_sound and decode_loop_intro keep it
+            const size_t size = pcm_bytes(ps.snd);
+            std::scoped_lock lock(a.mutex);
+            if (a.generation.load() != generation || !a.sounds.try_emplace(key, ps).second) {
+                free_pcm(ps.snd);
+                return;
+            }
+            bytes += size;
+            ++n;
+        };
+        for (const ScreenSound& w : screen_sound_files(sounds, screen_name, false, "", ComboVoices{})) {
+            if (w.resident || std::ranges::find(names, w.name) == names.end()) {
+                continue;
+            }
+            std::error_code ec;
+            if (const fs::path intro = loop_intro_path(w.file); fs::exists(intro, ec)) {
+                decode(intro, true); // decoded whole before its sound starts: most of a menu bgm's first use
+            }
+            decode(w.file, false);
+        }
+        if (n > 0) {
+            spdlog::info("Sounds of {} decoded ahead of their first use: {} in {:.0f} ms ({:.1f} MB)", screen_name, n,
+                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(),
+                         bytes / 1048576.0);
+        }
     });
 }
 

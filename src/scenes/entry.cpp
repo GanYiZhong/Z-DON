@@ -87,6 +87,7 @@ void EntryScreen::on_screen_start() {
     reload_preview_chara(PlayerNum::P1);
     wait_chara[0].reset();
     wait_chara[1].reset();
+    chara_warmed_ = 0;
     announce_played = false;
     waiwai_adv_played = false;
     players.clear();
@@ -982,6 +983,12 @@ std::optional<Screens> EntryScreen::update() {
     }
     nameplate.update(current_time);
     chara->update(current_time);
+    // Z-DON: the Don a join shows, loaded once ahead (its model then waits in the part pool), one seat at a time
+    // on quiet frames: the first join otherwise read the model files on the frame of the press
+    if (chara_warmed_ < 2 && current_time - wait_idle_since_ > 200.0 + 100.0 * chara_warmed_ &&
+        (state == EntryState::WAITING || state == EntryState::SELECT_SIDE)) {
+        make_preview_chara(chara_warmed_++ == 0 ? PlayerNum::P1 : PlayerNum::P2);
+    }
     if (state == EntryState::WAITING) {
         for (auto& c : wait_chara) {
             if (c) {

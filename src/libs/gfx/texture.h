@@ -241,6 +241,8 @@ private:
     // where load_folder puts them while it makes them; dropped with unload_textures
     std::vector<std::shared_ptr<TextureObject>> ondemand_stash;
     std::vector<std::shared_ptr<TextureObject>>* stash = nullptr;
+    // Z-DON: set while prewarm_tick loads a folder: only when all its images are at hand
+    bool stash_ready_only = false;
     // Z-DON: game folders only another play mode draws (practice, AI battle, dan, tutorial), left out of this
     // screen's load (deferred_game_subsets); a lookup of one of their textures loads the folder then
     std::vector<std::pair<std::string, std::string>> deferred_folders; // (screen, subset)
@@ -413,6 +415,12 @@ public:
     // the frame, default 1.0, 0 = off), a band of rows at a time like the warm-up (texture_lazy.h); its load
     // takes those textures instead of uploading the same pixels again
     void predecode_tick();
+    // Z-DON: once per frame after its present: makes the texture objects of a retained screen (texture_retain.h) whose
+    // predecode is done, a folder at a time (ZDON_PREWARM_MS of the frame, default 1.0, 0 = off), while the entry
+    // screen shows; the screen's load then reuses them. A folder with an image not decoded yet is left to the load.
+    void prewarm_tick();
+    // ends it: the objects it made, held no longer than the caller does (evict: another screen loads)
+    std::vector<std::shared_ptr<TextureObject>> drop_prewarm(bool evict);
 
     const std::string& loaded_screen() const { return screen_loaded; }
     bool has_folder(const std::string& screen_name, const std::string& subset) const {

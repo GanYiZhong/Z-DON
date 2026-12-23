@@ -81,6 +81,7 @@ private:
     std::unique_ptr<Chara3D> wait_chara[2]; // wait panels, P1 / P2
     bool announce_played = false;
     bool waiwai_adv_played = false;
+    int chara_warmed_ = 0;       // Z-DON: seats whose Don was loaded ahead of a join (update)
     double wait_idle_since_ = 0; // WAITING: time of the last input, for the AFK popup
     std::vector<std::unique_ptr<EntryPlayer>> players;
 

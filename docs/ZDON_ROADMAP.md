@@ -124,6 +124,8 @@ Z-DON 另外改的：
 - 選曲：成績面板停在歌上才建立；沒變的玩家資料不寫 scores.db（決定歌曲 9.6–19.3 → 5 ms 以下）；搜尋用一次建好的表（`zdon_search_rows`，指向 song_files，重掃時清空）；段位課程在掃描執行緒排序。
 - Lua：`player_board`／`medals` 不再每幀查資料庫；每次小回收約 128 KB（`limit_young_garbage`），YataiDON14 結算 6–16 ms 的尖峰消失；SimpleStyle／Dark 的 `ss_ui.lua` 重用表（`simplestyle_gen` 已同步）。`ZDON_LUA_PROFILE=2` 記每個腳本方法的時間與配置量。
 - 量過不做：YataiDON14 背景資料夾預解（省約 20 ms，多占 90 MB）。
+- 2026-12-24 第一次的卡頓（BC7、180 Hz、Nijiiro，改前 → 改後的載入幀）：標題 → 加入 48 → 31–37 ms、第一次加入 8 → 4–7 ms、進選曲 70 → 33–37 ms（未壓縮 126 → 113–121 ms）。作法：標題就先解加入／選曲會播的短音效與 bgm 前奏（`predecode_first_uses`，原本 bgm 的 11–14 ms 幾乎都是前奏）；加入畫面每幀最多 1 ms 先建好選曲的貼圖物件（`prewarm_tick`，`ZDON_PREWARM_MS=0` 關；未壓縮時幾乎沒有作用）；咚的模型先載一次放進部件池。
+- 展開分類：主執行緒不再中止並等待預讀（冷硬碟會卡，且中止到一半的歌單仍被拿去用，會少歌）；游標停 0.25 秒就先讀該分類。log「Folder opened: N rows, M ms after the press」。冷硬碟沒有實測。
 - 還在：關閉大資料夾一幀 6–10 ms、結算／選曲 bgm 第一次載入 10–30 ms、Green 選曲每幀建小表、第一次進選曲約 0.2 秒。
 - 165 fps 對 180 Hz（沒有 G-Sync）每秒約 19 次重複畫面；設 180 就是每次更新一張新畫面。沒有改預設。
 
