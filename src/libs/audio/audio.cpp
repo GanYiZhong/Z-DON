@@ -3011,6 +3011,24 @@ void AudioEngine::stop_sound(const std::string& name) {
     }
 }
 
+void AudioEngine::stop_playing_sounds(bool loops) {
+    std::vector<std::string> names;
+    {
+        std::shared_lock<std::shared_mutex> g(names_lock);
+        for (const auto& [name, id] : sound_ids) {
+            if (slot_at(id)->pcm.load(std::memory_order_acquire) &&
+                (loops || !slot_at(id)->loop.load(std::memory_order_relaxed))) {
+                names.push_back(name);
+            }
+        }
+    }
+    for (const auto& name : names) {
+        if (is_sound_playing(name)) {
+            stop_sound(name);
+        }
+    }
+}
+
 void AudioEngine::set_sound_loop(const std::string& name, bool loop) {
     if (fixed_step::on()) {
         fixed_step::audio_set_loop(name, loop);

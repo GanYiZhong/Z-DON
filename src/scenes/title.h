@@ -21,6 +21,7 @@
 enum class TitleState {
     OP_VIDEO,
     WARNING,
+    ATTRACT_DEMO,
     ATTRACT_VIDEO,
     ATTRACT_CAMERA,
     TOURNAMENT
@@ -29,7 +30,8 @@ enum class TitleState {
 class TitleScreen : public Screen {
 private:
     std::vector<fs::path> op_video_list;
-    std::vector<fs::path> attract_video_list;
+    std::vector<fs::path> attract_video_list; // in name order: each loop shows the next one
+    std::optional<fs::path> attract_demo;     // Z-DON: attractdemo_<language>.mp4, every loop
 
     TitleState state = TitleState::OP_VIDEO;
 
@@ -62,6 +64,9 @@ private:
     FadeAnimation* text_overlay_fade = nullptr;
 
     void scene_manager(double current_ms);
+    bool run_state(double current_ms); // false when the state has nothing (more) to show
+    TitleState next_state() const;
+    void silence_attract(); // the start was pressed: the loop holds its picture and is quiet
     void reset_attract_objects();
 
     bool update_gacha(double current_ms);

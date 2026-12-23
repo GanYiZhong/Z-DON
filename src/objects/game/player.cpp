@@ -180,7 +180,7 @@ void Player::init_player_textures() {
         return std::nullopt;
     };
 
-    // Cabinet order: speed, doron, abekobe, random.
+    // Cabinet order: speed, doron, abekobe, random, note position.
     t_badges.clear();
     if (auto sb = speed_badge()) {
         t_badges.push_back(*sb);
@@ -195,6 +195,9 @@ void Player::init_player_textures() {
         t_badges.push_back(tex.get_texture("lane/mod_detarame"));
     } else if (modifiers.random == 1 && tex.has_texture("lane/mod_kimagure")) {
         t_badges.push_back(tex.get_texture("lane/mod_kimagure"));
+    }
+    if (visual_offset != 0 && !is_zdon_ai() && tex.has_texture("lane/mod_offset")) {
+        t_badges.push_back(tex.get_texture("lane/mod_offset"));
     }
 }
 
@@ -2177,7 +2180,7 @@ void Player::check_balloon(double current_ms, DrumType drum_type, const Note& ba
     if (curr_balloon_count == balloon.count.value()) {
         is_balloon = false;
         balloon_counter->update(current_ms, curr_balloon_count);
-        play_as(player_num, balloon_pop_id, VolumePreset::HITSOUND);
+        play_as(player_num, balloon_pop_id, VolumePreset::SOUND);
         note_correct(balloon, current_ms);
         curr_balloon_count = 0;
         if (!balloon_popped) {
@@ -2223,7 +2226,7 @@ void Player::check_kusudama(double ms_from_start, double current_ms, DrumType dr
     }
 
     if (owner->kusudama_shared_hits == balloon.count.value()) {
-        play_as(PlayerNum::ALL, kusudama_pop_id, VolumePreset::HITSOUND); // shared by both players
+        play_as(PlayerNum::ALL, kusudama_pop_id, VolumePreset::SOUND); // shared by both players
 
         is_balloon = false;
         // the arcade's two successes: 01, or 02 in the last quarter of its time

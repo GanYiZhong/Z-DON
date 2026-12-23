@@ -215,6 +215,11 @@ void DanGameScreen::begin_song_presentation(const DanSongEntry& entry, int song_
         reset_song_clock(DanBetween::HELD_OPEN_MS);
         return;
     }
+    if (song_number == 1) { // the course opens on doors already closed
+        between.start_closed(get_current_ms(), current_song_title, subtitle, parser->metadata.subtitle_full_display);
+        reset_song_clock(DanBetween::FIRST_OPEN_MS);
+        return;
+    }
     between.start(get_current_ms(), current_song_title, subtitle, parser->metadata.subtitle_full_display);
     reset_song_clock(DanBetween::SONG_OPEN_MS);
 }
@@ -856,6 +861,7 @@ std::optional<Screens> DanGameScreen::update() {
         prev_good = prev_ok = prev_bad = prev_drumroll = prev_score = 0;
         song_stats.clear();
         result_transition = ResultTransition(PlayerNum::DAN);
+        audio.stop_playing_sounds(true);
         init_dan();
         audio.play_sound("restart", VolumePreset::SOUND);
     }

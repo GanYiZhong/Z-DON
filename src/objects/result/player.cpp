@@ -101,7 +101,7 @@ ResultPlayer::ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p, const 
 
     if (!load("ResultPlayer", "result_player", static_cast<int>(player_num), is_2p, has_2p, sd.result_data.gauge_length,
               sd.selected_difficulty, sd.selected_difficulty, static_cast<int>(crown_type), score_diff, is_shinuchi,
-              mods.display, mods.inverse, mods.random, mods.speed)) {
+              mods.display, mods.inverse, mods.random, mods.speed, global_data.config->general.visual_offset)) {
         return;
     }
 

@@ -279,6 +279,8 @@ public:
     bool has_loop_intro(const std::string& name);
     sound* decode_loop_intro(const fs::path& file_path); // merge 4917fdc8: <stem>_start beside it, decoded
     void stop_sound(const std::string& name);
+    // Z-DON: every named sound now playing (effects, voices); loops: the looping ones too
+    void stop_playing_sounds(bool loops);
     void set_sound_loop(const std::string& name, bool loop);
     bool is_sound_playing(const std::string& name);
     // times play_sound(name) has been called (a skin can count hits even while the sound

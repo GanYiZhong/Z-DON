@@ -1,5 +1,7 @@
 #include "title.h"
 
+#include <algorithm>
+#include <array>
 #include <random>
 
 #include "../libs/file/config.h"
@@ -39,6 +41,7 @@ void TitleScreen::on_screen_start() {
     announce_campaigns.clear();
     reset_attract_objects();
     load_videos();
+    network.popular_songs(); // asked for now, so the first loop has them
     state = TitleState::OP_VIDEO;
     // A skin without this key just draws nothing rather than dereferencing a null SkinInfo.
     if (const SkinInfo* hit_taiko_info = font_manager.get_text_info("hit_taiko_to_start")) {
@@ -102,20 +105,60 @@ static void scan_mp4_folder(const char* folder, std::vector<fs::path>& out) {
     }
 }
 
+static std::string movie_language() {
+    const std::string& language = global_data.config->general.language;
+    if (language.starts_with("zh")) {
+        return "cn_tw";
+    }
+    if (language.starts_with("ko")) {
+        return "kor";
+    }
+    return language.starts_with("ja") ? "jpn" : "en_us";
+}
+
 void TitleScreen::load_videos() {
     op_video_list.clear();
     attract_video_list.clear();
     scan_mp4_folder("op_videos", op_video_list);
     scan_mp4_folder("attract_videos", attract_video_list);
+
+    // Movies named ..._<language> exist once per language: only this language's are shown, as on the arcade
+    static constexpr std::array<std::string_view, 4> kLanguages = {"_jpn", "_en_us", "_cn_tw", "_kor"};
+    const std::string wanted = "_" + movie_language();
+    std::erase_if(attract_video_list, [&](const fs::path& path) {
+        const std::string stem = path.stem().string();
+        return !stem.ends_with(wanted) &&
+               std::ranges::any_of(kLanguages, [&](std::string_view language) { return stem.ends_with(language); });
+    });
+    // of these the how-to-play demo is shown every loop
+    attract_demo.reset();
+    std::erase_if(attract_video_list, [&](const fs::path& path) {
+        if (!path.stem().string().starts_with("attractdemo_")) {
+            return false;
+        }
+        attract_demo = path;
+        return true;
+    });
+    std::ranges::sort(attract_video_list);
 }
 
-static void start_random_video(const std::vector<fs::path>& list, std::optional<VideoPlayer>& video,
-                               double current_ms) {
-    std::mt19937 rng(fixed_step::seed());
-    std::uniform_int_distribution<size_t> dist(0, list.size() - 1);
-    video.emplace(list[dist(rng)]);
+static void start_video(const fs::path& path, std::optional<VideoPlayer>& video, double current_ms) {
+    video.emplace(path);
     video->set_volume(global_data.config->volume.attract_mode);
     video->start(current_ms);
+}
+
+static size_t random_index(size_t count) {
+    std::mt19937 rng(fixed_step::seed());
+    return std::uniform_int_distribution<size_t>(0, count - 1)(rng);
+}
+
+// The arcade plays all its movies in number order in one loop; a skin has far more of them, so each loop shows the next
+// one. The first is random: it would always be the same one after a start of the game.
+static const fs::path& next_attract_video(const std::vector<fs::path>& list) {
+    static std::optional<size_t> index;
+    index = (index ? *index + 1 : random_index(list.size())) % list.size();
+    return list[*index];
 }
 
 void TitleScreen::reset_attract_objects() {
@@ -154,61 +197,116 @@ Screens TitleScreen::on_screen_end(Screens next_screen) {
     return Screen::on_screen_end(next_screen);
 }
 
-void TitleScreen::scene_manager(double current_ms) {
-    if (state == TitleState::OP_VIDEO) {
-        if (!op_video.has_value()) {
+// Skins with zdon_attract_caution_last (Nijiiro) run the current cabinet's loop: title, demo, songs, movie, caution
+TitleState TitleScreen::next_state() const {
+    const bool caution_last = tex.skin_config_by_name.contains("zdon_attract_caution_last");
+    const TitleState loop_end = network.is_tournament() ? TitleState::TOURNAMENT : TitleState::OP_VIDEO;
+    switch (state) {
+    case TitleState::OP_VIDEO:
+        return caution_last ? TitleState::ATTRACT_DEMO : TitleState::WARNING;
+    case TitleState::WARNING:
+        return caution_last ? loop_end : TitleState::ATTRACT_DEMO;
+    case TitleState::ATTRACT_DEMO:
+        return caution_last ? TitleState::ATTRACT_CAMERA : TitleState::ATTRACT_VIDEO;
+    case TitleState::ATTRACT_VIDEO:
+        return caution_last ? TitleState::WARNING : TitleState::ATTRACT_CAMERA;
+    case TitleState::ATTRACT_CAMERA:
+        return caution_last ? TitleState::ATTRACT_VIDEO : loop_end;
+    case TitleState::TOURNAMENT:
+        break;
+    }
+    return TitleState::OP_VIDEO;
+}
+
+static bool run_video(std::optional<VideoPlayer>& video, double current_ms) {
+    video->update(current_ms);
+    if (!video->is_finished()) {
+        return true;
+    }
+    video->stop();
+    video.reset();
+    return false;
+}
+
+bool TitleScreen::run_state(double current_ms) {
+    switch (state) {
+    case TitleState::OP_VIDEO:
+        if (!op_video) {
             if (op_video_list.empty()) {
-                state = TitleState::WARNING;
-                return;
+                return false;
             }
-            start_random_video(op_video_list, op_video, current_ms);
+            start_video(op_video_list[random_index(op_video_list.size())], op_video, current_ms);
         }
-        op_video->update(current_ms);
-        if (op_video->is_finished()) {
-            op_video->stop();
-            op_video.reset();
-            state = TitleState::WARNING;
-        }
-    } else if (state == TitleState::WARNING) {
-        if (!warning_board.has_value()) {
+        return run_video(op_video, current_ms);
+    case TitleState::WARNING:
+        if (!warning_board) {
             warning_board.emplace(current_ms);
         }
         warning_board->update(current_ms);
         if (warning_board->is_finished()) {
             warning_board.reset();
-            state = TitleState::ATTRACT_VIDEO;
+            return false;
         }
-    } else if (state == TitleState::ATTRACT_VIDEO) {
-        if (!attract_video.has_value()) {
-            if (attract_video_list.empty()) {
-                state = TitleState::ATTRACT_CAMERA;
-                return;
+        return true;
+    case TitleState::ATTRACT_DEMO:
+    case TitleState::ATTRACT_VIDEO:
+        if (!attract_video) {
+            if (state == TitleState::ATTRACT_DEMO ? !attract_demo.has_value() : attract_video_list.empty()) {
+                return false;
             }
-            start_random_video(attract_video_list, attract_video, current_ms);
+            start_video(state == TitleState::ATTRACT_DEMO ? *attract_demo : next_attract_video(attract_video_list),
+                        attract_video, current_ms);
         }
-        attract_video->update(current_ms);
-        if (attract_video->is_finished()) {
-            attract_video->stop();
-            attract_video.reset();
-            state = TitleState::ATTRACT_CAMERA;
-        }
-    } else if (state == TitleState::ATTRACT_CAMERA) {
-        if (!attract_scene.has_value()) {
+        return run_video(attract_video, current_ms);
+    case TitleState::ATTRACT_CAMERA:
+        if (!attract_scene) {
+            // no songs (offline, or the list is still on its way): the scene would be an empty background
+            const auto* songs = network.popular_songs();
+            if (songs == nullptr || songs->empty()) {
+                return false;
+            }
             attract_scene.emplace();
         }
         attract_scene->update(current_ms);
         if (attract_scene->is_finished()) {
             attract_scene.reset();
-            state = network.is_tournament() ? TitleState::TOURNAMENT : TitleState::OP_VIDEO;
+            return false;
         }
-    } else if (state == TitleState::TOURNAMENT) {
-        if (!tournament.has_value()) {
+        return true;
+    case TitleState::TOURNAMENT:
+        if (!tournament) {
             tournament.emplace(current_ms);
         }
         tournament->update(current_ms);
         if (tournament->is_finished() && !gacha_busy) {
             tournament.reset();
-            state = TitleState::OP_VIDEO;
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+void TitleScreen::scene_manager(double current_ms) {
+    if (fade_out->is_started) {
+        return;
+    }
+    // a state with nothing to show is passed in the same frame; at most one round
+    constexpr int kStates = 6;
+    for (int i = 0; i < kStates && !run_state(current_ms); i++) {
+        state = next_state();
+    }
+}
+
+void TitleScreen::silence_attract() {
+    for (auto* video : {&op_video, &attract_video}) {
+        if (*video) {
+            (*video)->set_volume(0.0f);
+        }
+    }
+    for (const char* name : {"error", "bachi_hit", "bachi_swipe", "warning_voiceover", "camera"}) {
+        if (audio.is_sound_playing(name)) {
+            audio.stop_sound(name);
         }
     }
 }
@@ -280,6 +378,7 @@ std::optional<Screens> TitleScreen::update() {
             g_card_reader->stop_polling();
 
             if (!fade_out->is_started && zdon_take_credit()) {
+                silence_attract();
                 fade_out->start();
                 fade_out->unlock_input();
                 audio.play_sound("don", VolumePreset::HITSOUND);
@@ -306,6 +405,7 @@ void TitleScreen::start_entry() {
         return;
     }
     if (!fade_out->is_started) {
+        silence_attract();
         fade_out->start();
     }
     fade_out->unlock_input();
@@ -368,7 +468,7 @@ void TitleScreen::draw() {
         op_video->draw();
     } else if (state == TitleState::WARNING && warning_board) {
         warning_board->draw();
-    } else if (state == TitleState::ATTRACT_VIDEO && attract_video) {
+    } else if ((state == TitleState::ATTRACT_DEMO || state == TitleState::ATTRACT_VIDEO) && attract_video) {
         attract_video->draw();
     } else if (state == TitleState::ATTRACT_CAMERA && attract_scene) {
         attract_scene->draw();

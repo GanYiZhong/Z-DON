@@ -21,10 +21,13 @@ public:
     // the arcade's: closed this long after the last note, the outro still playing, and open 3 s after the music's end
     static constexpr double CLOSE_AFTER_NOTES_MS = 2000.0;
     static constexpr double HELD_OPEN_MS = 3000.0;
+    static constexpr double FIRST_OPEN_MS = 4000.0; // the course's first song
 
     // held: the doors stay closed until release()
     void start(double now, const std::string& title, const std::string& subtitle, bool show_subtitle,
                bool held = false);
+    // the first song: no closing and no closing sound, the doors open FIRST_OPEN_MS from now
+    void start_closed(double now, const std::string& title, const std::string& subtitle, bool show_subtitle);
     // the music behind held doors is over: they open HELD_OPEN_MS from now
     void release(double now);
     bool is_held() const { return active && held; }
@@ -36,6 +39,9 @@ public:
     bool song_may_start() const { return !active || elapsed >= SONG_OPEN_MS; }
 
 private:
+    void begin(double now, double closed_ms, double opens_in_ms, const std::string& title, const std::string& subtitle,
+               bool show_subtitle);
+
     bool active = false;
     bool held = false;
     bool open_fired = false;
@@ -47,12 +53,25 @@ private:
 
 inline void DanBetween::start(double now, const std::string& title, const std::string& subtitle, bool show_subtitle,
                               bool held) {
-    active = true;
+    begin(now, 0.0, SONG_OPEN_MS, title, subtitle, show_subtitle);
     this->held = held;
-    open_ms = now + SONG_OPEN_MS;
+    audio.play_sound("fusuma_close", VolumePreset::SOUND);
+}
+
+inline void DanBetween::start_closed(double now, const std::string& title, const std::string& subtitle,
+                                     bool show_subtitle) {
+    begin(now, SONG_OPEN_MS - 1.0, FIRST_OPEN_MS, title, subtitle, show_subtitle);
+}
+
+// closed_ms: how far into the skin's clip it begins
+inline void DanBetween::begin(double now, double closed_ms, double opens_in_ms, const std::string& title,
+                              const std::string& subtitle, bool show_subtitle) {
+    active = true;
+    held = false;
+    open_ms = now + opens_in_ms;
     open_fired = false;
-    start_ms = now;
-    elapsed = 0.0;
+    start_ms = now - closed_ms;
+    elapsed = closed_ms;
 
     fn_draw = {};
     if (load("DanBetween", "dan_between")) {
@@ -60,8 +79,6 @@ inline void DanBetween::start(double now, const std::string& title, const std::s
         sol::protected_function fn_start = lua_object["start"];
         call(fn_start, "DanBetween:start", title, subtitle, show_subtitle);
     }
-
-    audio.play_sound("fusuma_close", VolumePreset::SOUND);
 }
 
 inline void DanBetween::release(double now) {

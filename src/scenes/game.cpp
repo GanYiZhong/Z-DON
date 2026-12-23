@@ -564,6 +564,7 @@ void GameScreen::restart_song() {
 
     result_transition = ResultTransition(scene_player_num());
     ai_cover_start_ms = -1.0;
+    audio.stop_playing_sounds(true); // the last run's voices and effects, as the arcade
     audio.play_sound("restart", VolumePreset::SOUND);
     init_skip();
     reset_song_clock();
@@ -614,6 +615,7 @@ bool GameScreen::notes_over() const {
 
 void GameScreen::open_pause_menu() {
     pause_playback();
+    audio.stop_playing_sounds(false); // as the arcade: no voice or effect rings on over the menu
     pause_used = true;
     pause_menu.open_menu(get_current_ms(), switchable_modes());
     spdlog::info("Pause menu opened at {:.1f} ms", clock.position());
