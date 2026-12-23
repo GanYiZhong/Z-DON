@@ -210,8 +210,27 @@ void DanGameScreen::begin_song_presentation(const DanSongEntry& entry, int song_
     song_info = SongInfo(current_song_title, subtitle, parser->metadata.subtitle_full_display, entry.genre_index - 1,
                          song_number, 0, entry.genre_label);
 
+    if (between.is_held()) { // closed over the last song's outro
+        between.release(get_current_ms());
+        reset_song_clock(DanBetween::HELD_OPEN_MS);
+        return;
+    }
     between.start(get_current_ms(), current_song_title, subtitle, parser->metadata.subtitle_full_display);
     reset_song_clock(DanBetween::SONG_OPEN_MS);
+}
+
+void DanGameScreen::close_doors_over_outro(const DanSongEntry& next) {
+    try {
+        const SongParser sp(next.song_path);
+        const std::string& lang = global_data.config->general.language;
+        between.start(get_current_ms(),
+                      localized_text(sp.metadata.title, lang, LocalizedTextFallback::ENGLISH_OR_FIRST),
+                      localized_text(sp.metadata.subtitle, lang, LocalizedTextFallback::NONE),
+                      sp.metadata.subtitle_full_display, true);
+    } catch (const std::exception& e) {
+        spdlog::warn("Dan: could not read {} for the doors: {}", next.song_path.string(), e.what());
+        between.start(get_current_ms(), "", "", false, true);
+    }
 }
 
 void DanGameScreen::fill_unplayed_songs() {
@@ -806,6 +825,9 @@ std::optional<Screens> DanGameScreen::update() {
             constexpr double MIN_TAIL_MS = 2600.0;
             const double since_end = clock.position() - players[0]->end_time;
             const bool music_running = song_music && audio.is_sound_playing(*song_music);
+            if (since_end >= DanBetween::CLOSE_AFTER_NOTES_MS && !between.is_held()) {
+                close_doors_over_outro(sd.dan.songs[song_index + 1]);
+            }
             if (since_end < MIN_TAIL_MS || (music_running && since_end < MAX_TAIL_MS)) {
                 return std::nullopt;
             }

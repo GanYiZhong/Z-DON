@@ -84,6 +84,7 @@ private:
     void init_dan();
     void change_song();
     void begin_song_presentation(const DanSongEntry& entry, int song_number);
+    void close_doors_over_outro(const DanSongEntry& next);
 
     void update_skip_dan();
     void poll_skip_dan();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <string>
 
 #include "../../libs/audio/audio.h"
@@ -17,8 +18,16 @@ public:
 
     static constexpr double SONG_OPEN_MS = (F_OPEN - F_START) * 1000.0 / FPS;
     static constexpr double TOTAL_MS = (F_END - F_START) * 1000.0 / FPS;
+    // the arcade's: closed this long after the last note, the outro still playing, and open 3 s after the music's end
+    static constexpr double CLOSE_AFTER_NOTES_MS = 2000.0;
+    static constexpr double HELD_OPEN_MS = 3000.0;
 
-    void start(double now, const std::string& title, const std::string& subtitle, bool show_subtitle);
+    // held: the doors stay closed until release()
+    void start(double now, const std::string& title, const std::string& subtitle, bool show_subtitle,
+               bool held = false);
+    // the music behind held doors is over: they open HELD_OPEN_MS from now
+    void release(double now);
+    bool is_held() const { return active && held; }
     void stop();
 
     void update(double now);
@@ -28,14 +37,19 @@ public:
 
 private:
     bool active = false;
+    bool held = false;
     bool open_fired = false;
+    double open_ms = 0.0;
     double start_ms = 0.0;
     double elapsed = 0.0;
     sol::protected_function fn_draw;
 };
 
-inline void DanBetween::start(double now, const std::string& title, const std::string& subtitle, bool show_subtitle) {
+inline void DanBetween::start(double now, const std::string& title, const std::string& subtitle, bool show_subtitle,
+                              bool held) {
     active = true;
+    this->held = held;
+    open_ms = now + SONG_OPEN_MS;
     open_fired = false;
     start_ms = now;
     elapsed = 0.0;
@@ -50,8 +64,14 @@ inline void DanBetween::start(double now, const std::string& title, const std::s
     audio.play_sound("fusuma_close", VolumePreset::SOUND);
 }
 
+inline void DanBetween::release(double now) {
+    held = false;
+    open_ms = now + HELD_OPEN_MS;
+}
+
 inline void DanBetween::stop() {
     active = false;
+    held = false;
     open_fired = false;
     elapsed = 0.0;
     fn_draw = {};
@@ -62,7 +82,12 @@ inline void DanBetween::update(double now) {
     if (!active) {
         return;
     }
-    elapsed = now - start_ms;
+    // the skin's clip waits on its last closed frame until the doors may open
+    if (held || now < open_ms) {
+        elapsed = std::min(now - start_ms, SONG_OPEN_MS - 1.0);
+    } else {
+        elapsed = SONG_OPEN_MS + (now - open_ms);
+    }
     if (!open_fired && elapsed >= SONG_OPEN_MS) {
         open_fired = true;
         audio.play_sound("fusuma_open", VolumePreset::SOUND);
