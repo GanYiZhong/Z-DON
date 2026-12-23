@@ -775,10 +775,9 @@ void GameScreen::save_score(const std::string& player_id, PlayerNum player_num) 
                                        .input_log = target->input_log,
                                        .judge_params = target->judge_params()};
         const Score& score = request.score;
-        // Z-DON: whether it replaces a stored best, ranked as the scores table ranks (crown first, then score)
+        // Z-DON: whether it beats a stored best; the score and the crown are records of their own
         result.new_best =
-            !skipped && previous.has_value() &&
-            (score.crown > previous->crown || (score.crown == previous->crown && score.score > previous->score));
+            !skipped && previous.has_value() && (score.crown > previous->crown || score.score > previous->score);
 
         const auto submission =
             score_submission_for(player_id, scores_manager, *global_data.config, sd.selected_collection,

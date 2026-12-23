@@ -35,7 +35,7 @@ struct GeneralConfig {
     // "ok" (outside the good window), "all" (every hit)
     std::string zdon_hit_timing_show = "half";
     // Z-DON: the difficulty folder's "not cleared / FC / DFC" orders list only those songs (off: those first)
-    bool zdon_sort_filter = true;
+    bool zdon_sort_filter = false;
     bool zdon_practice_loop = true; // Z-DON: practice resumed at a jump mark loops to the next mark
     int zdon_ai_level = 5;          // Z-DON AI battle (zdon_ai.h): the AI's skill 1..10, +1 per match won, -1 per loss
     // Z-DON coin mode (default off): the skin shows the cabinet's credit text (COIN(S) n) instead of the free-play

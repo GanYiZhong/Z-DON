@@ -153,7 +153,7 @@ YataiDON 本身由它的貢獻者撰寫；**Z-DON 在它之上的修改完全由
 ### 選曲
 
 - **搜尋面板**（F2）：即時搜尋，類型（Tab）、難度（F3）、星級（PgUp／PgDn）篩選，支援滑鼠；Enter 跳到該曲。
-- **難度資料夾只列未通過的譜面**（`zdon_sort_filter`，預設開；關掉就是上游的排序）。
+- **難度資料夾照機台排序**：最接近目標的譜面排最前面（`zdon_sort_filter`，預設關；打開則只列未達成的譜面）。
 - **最近成績**：每張譜面最近 10 筆。
 - 開始演奏時才存選項（選曲計時結束不會用到舊的選項）；清單還在捲動時按咚，會等它停下來。
 
@@ -274,7 +274,7 @@ Z-DON 的 `config.toml` 設定（都可以不寫，沒寫就是預設值）：
 | `[general]` | `zdon_language_auto` | 新設定檔為 `true` | 跟隨系統語言 |
 | `[general]` | `zdon_hit_timing`／`zdon_hit_timing_show` | `true`／`"half"` | 每一下的偏差顯示（`half`、`ok`、`all`） |
 | `[general]` | `zdon_song_progress` | `true` | 給 skin 的歌曲進度 |
-| `[general]` | `zdon_sort_filter` | `true` | 難度資料夾只列未通過的譜面 |
+| `[general]` | `zdon_sort_filter` | `false` | 難度資料夾只列未通過的譜面 |
 | `[general]` | `zdon_practice_loop` | `true` | 練習模式的 A–B 循環 |
 | `[general]` | `zdon_practice_metronome` | `false` | 練習模式的節拍器 |
 | `[general]` | `zdon_lane3d`／`zdon_lane3d_preset` | `false`／`0` | 3D 視角與鏡頭預設 |

@@ -1105,6 +1105,7 @@ void sort_items(std::vector<std::unique_ptr<BaseBox>>& items, int first_index, i
         }
 
         sort_boxes_by(sortable, [](const BaseBox& b) { return strip_text_markup(b.text_name); });
+        std::ranges::stable_sort(sortable, {}, [](const std::unique_ptr<BaseBox>& b) { return b->sort_group; });
 
         int sortable_idx = 0;
         for (int i = first_index; i <= last_index; i++) {
@@ -1619,6 +1620,7 @@ void Navigator::load_collection_difficulty(const fs::path& path, const BoxDef& b
         fs::path path;
         fs::path sibling;
         bool unmet;
+        int group; // Z-DON: the arcade's order, the charts nearest the goal first
     };
     std::vector<Hit> hits;
 
@@ -1651,18 +1653,22 @@ void Navigator::load_collection_difficulty(const fs::path& path, const BoxDef& b
         }
 
         bool unmet = false;
+        int group = 0;
         if (crown_needed > 0) {
             unmet = true;
+            int crown = 0;
             const auto& hashes = scores_manager.get_hashes(song_path);
             const std::string& hash = hashes[course];
             if (!hash.empty()) {
-                auto score = scores_manager.get_score(hash, course, scores_manager.player_1);
-                if (score.has_value() && static_cast<int>(score->crown) >= crown_needed) {
-                    unmet = false;
-                }
+                const std::string& player =
+                    global_data.player_num == PlayerNum::P2 ? scores_manager.player_2 : scores_manager.player_1;
+                auto score = scores_manager.get_score(hash, course, player);
+                crown = score.has_value() ? static_cast<int>(score->crown) : 0;
+                unmet = crown < crown_needed;
             }
+            group = unmet ? crown_needed - 1 - crown : crown;
         }
-        hits.push_back(Hit{song_path, sibling, unmet});
+        hits.push_back(Hit{song_path, sibling, unmet, group});
     }
 
     if (crown_needed > 0) {
@@ -1670,7 +1676,7 @@ void Navigator::load_collection_difficulty(const fs::path& path, const BoxDef& b
             // Z-DON: "not cleared / not full combo / not donderful" lists only those songs
             std::erase_if(hits, [](const Hit& h) { return !h.unmet; });
         } else {
-            std::ranges::stable_partition(hits, [](const Hit& h) { return h.unmet; });
+            std::ranges::stable_sort(hits, {}, &Hit::group);
         }
     }
 
@@ -1689,6 +1695,7 @@ void Navigator::load_collection_difficulty(const fs::path& path, const BoxDef& b
         enqueue_inline_back_every_ten(songs_added, parent);
         auto song = make_song_box(h.path, box_def, take_parser(preparsed, h.path));
         apply_song_genre(song.get(), parse_box_def(h.sibling));
+        song->sort_group = h.group;
         song->fade_in(266);
         enqueue_inline_box(std::move(song));
         songs_added++;

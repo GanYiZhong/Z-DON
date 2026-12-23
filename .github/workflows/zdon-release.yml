@@ -286,7 +286,14 @@ jobs:
         working-directory: platform/android
         env:
           NETWORK_AUTH_KEY: ${{ secrets.NETWORK_AUTH_KEY }}
-        run: ./gradlew assembleRelease --no-daemon -PgfxBackend=raylib   # Z-DON code draws through raylib (density, texture paths); not bgfx yet
+        # Z-DON code draws through raylib (density, texture paths); not bgfx yet. Maven Central at times answers 429:
+        # try again after a while
+        run: |
+          for wait in 60 180 0; do
+            ./gradlew assembleRelease --no-daemon -PgfxBackend=raylib && exit 0
+            [ "$wait" = 0 ] || sleep "$wait"
+          done
+          exit 1
 
       - name: Name the APK
         run: |

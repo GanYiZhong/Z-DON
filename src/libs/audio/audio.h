@@ -124,6 +124,12 @@ inline constexpr SoundId kNoSound = 0xFFFFFFFFu;
 // Z-DON: everything the mixer callback touches is reached through atomics: a slot per sound name
 // (playback state), immutable PCM published by pointer, and retired PCM freed only after the
 // callback has moved on. The callback takes no lock and does no I/O.
+// Z-DON: what a voice added to the last frame mixed. Cut off there (stopped, restarted, its cursor taken over), it
+// fades out from that level over a few ms instead of clicking.
+struct MixTail {
+    float left = 0.0f, right = 0.0f;
+};
+
 struct SoundSlot {
     std::atomic<sound*> pcm{nullptr}; // the stored sound (PCM part), null when not loaded
     std::atomic<bool> is_playing{false};
@@ -136,7 +142,9 @@ struct SoundSlot {
     std::atomic<float> pan{0.5f};
     std::atomic<float> pitch{1.0f};
     std::atomic<uint64_t> play_count{0};
-    bool in_active = false; // mixer thread only: listed in the active voices
+    bool in_active = false;    // mixer thread only: listed in the active voices
+    MixTail last;              // mixer thread only: what it added to the newest frame
+    unsigned int mixed_to = 0; // mixer thread only: where that left it
     // Z-DON polyphony (make_polyphonic): the slot of the name keeps the parameters and plays through a
     // ring of `voices` extra slots (ids voice_base...), each a voice reading the name's PCM.
     std::atomic<SoundId> owner{kNoSound}; // a ring voice: the slot whose PCM it plays
@@ -197,6 +205,7 @@ struct music {
 
     // mixer only
     uint32_t mixer_gen = 0;
+    MixTail last; // as SoundSlot::last
 
     music() = default;
     music(const music&) = delete;
@@ -386,6 +395,7 @@ private:
     bool is_ready;
     std::atomic<float> master_volume;
     float limiter_gain = 1.0f; // the mixer's own
+    MixTail cut_tail;          // the mixer's own: the fading rest of voices cut off
 
     SDL_AudioStream* sdl_stream = nullptr;
     PlatformAudioDevice* platform_audio = nullptr; // platform's own output, if it has one

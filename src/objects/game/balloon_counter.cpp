@@ -18,7 +18,8 @@ void BalloonCounter::update_count(int count) {
     count = std::clamp(count, 0, std::max(balloon_total, 0));
     if (balloon_count != count) {
         balloon_count = count;
-        const int new_stage = (balloon_total > 0) ? std::min(5, balloon_count * 6 / balloon_total) : 0;
+        // the arcade counts its steps back from the last hit
+        const int new_stage = 5 - std::min(5, (balloon_total - balloon_count) / std::max(1, balloon_total / 6));
         if (new_stage != stage || balloon_count == 1) {
             stage_ms = now_ms;
         }

@@ -183,7 +183,7 @@ Modelled on PaulSimulator's training mode; usable with a drum alone.
 
 - **Search panel** (F2): live search with genre (Tab), difficulty (F3) and star (PgUp / PgDn) filters, mouse support;
   Enter jumps to the song.
-- **Difficulty folders list only uncleared charts** (`zdon_sort_filter`, on by default; off = upstream order).
+- **Difficulty folders put the charts nearest the goal first**, as the arcade does (`zdon_sort_filter`, off by default: list only the uncleared ones).
 - **Recent plays**: the last 10 plays of each chart.
 - Options are saved when the song starts (the select timer no longer starts a song with stale options), and a don
   pressed while the list is still moving waits for it to settle.
@@ -328,7 +328,7 @@ Z-DON's `config.toml` keys (all optional; missing keys take the default):
 | `[general]` | `zdon_language_auto` | `true` on a new config | Follow the system language |
 | `[general]` | `zdon_hit_timing` / `zdon_hit_timing_show` | `true` / `"half"` | Per-hit timing display (`half`, `ok`, `all`) |
 | `[general]` | `zdon_song_progress` | `true` | Song progress for skins |
-| `[general]` | `zdon_sort_filter` | `true` | Difficulty folders list only uncleared charts |
+| `[general]` | `zdon_sort_filter` | `false` | Difficulty folders list only uncleared charts |
 | `[general]` | `zdon_practice_loop` | `true` | A–B loops in practice |
 | `[general]` | `zdon_practice_metronome` | `false` | Metronome in practice |
 | `[general]` | `zdon_lane3d` / `zdon_lane3d_preset` | `false` / `0` | 3D view and its camera preset |

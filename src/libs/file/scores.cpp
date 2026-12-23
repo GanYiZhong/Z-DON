@@ -430,6 +430,24 @@ ScoresManager::~ScoresManager() {
     }
 }
 
+// Z-DON: as on the arcade a chart's best score, crown and rank are records of their own: the play with the highest
+// score, with the best crown and rank of any play
+template<class Cache>
+static void keep_best(Cache& cache, const typename Cache::key_type& key, const Score& play) {
+    auto [it, added] = cache.try_emplace(key, play);
+    if (added) {
+        return;
+    }
+    Score& best = it->second;
+    const Crown crown = std::max(best.crown, play.crown);
+    const Rank rank = std::max(best.rank, play.rank);
+    if (play.score > best.score) {
+        best = play;
+    }
+    best.crown = crown;
+    best.rank = rank;
+}
+
 void ScoresManager::load_score_cache() {
     std::scoped_lock lock(maps_mutex);
     score_cache.clear();
@@ -438,7 +456,7 @@ void ScoresManager::load_score_cache() {
     sqlite3_stmt* stmt;
     const char* query = "SELECT player_id, hash, difficulty, score, good, ok, bad, drumroll, max_combo, crown, rank "
                         "FROM scores "
-                        "ORDER BY crown DESC, score DESC;";
+                        "ORDER BY score DESC, crown DESC;";
     if (sqlite3_prepare_v2(db_fsd, query, -1, &stmt, nullptr) != SQLITE_OK) {
         spdlog::error("load_score_cache: failed to prepare statement: {}", sqlite3_errmsg(db_fsd));
         return;
@@ -454,12 +472,8 @@ void ScoresManager::load_score_cache() {
             continue;
         }
 
-        // Rows are ordered best-first, so the first row seen for a key is the best one.
         play_count_cache[{hash, player_id}]++;
         auto key = std::make_tuple(hash, difficulty, player_id);
-        if (score_cache.contains(key)) {
-            continue;
-        }
 
         Score s;
         s.score = sqlite3_column_int(stmt, 3);
@@ -473,7 +487,7 @@ void ScoresManager::load_score_cache() {
         if (s.rank == Rank::_WHITE) { // stored before scores below half stopped counting
             s.rank = rank_for_score(s.score);
         }
-        score_cache.emplace(std::move(key), s);
+        keep_best(score_cache, key, s);
     }
     sqlite3_finalize(stmt);
 }
@@ -712,8 +726,7 @@ int ScoresManager::apply_remote_scores(const std::vector<RemoteScore>& scores, c
     sqlite3_exec(db_fsd, "SAVEPOINT zdon_remote_scores;", nullptr, nullptr, nullptr);
     for (const RemoteScore& rs : scores) {
         auto local = get_score(rs.hash, rs.difficulty, player_id);
-        bool remote_is_better = !local || rs.score.crown > local->crown ||
-                                (rs.score.crown == local->crown && rs.score.score > local->score);
+        bool remote_is_better = !local || rs.score.crown > local->crown || rs.score.score > local->score;
         if (remote_is_better) {
             save_score(rs.hash, rs.difficulty, player_id, rs.score, unix_now(), "{}");
             updated++;
@@ -837,16 +850,7 @@ Score ScoresManager::save_score(const std::string& hash, int difficulty, const s
     auto key = std::make_tuple(hash, difficulty, player_id);
     std::scoped_lock lock(maps_mutex);
     play_count_cache[{hash, player_id}]++;
-    auto it = score_cache.find(key);
-    bool is_better = it == score_cache.end() || score.crown > it->second.crown ||
-                     (score.crown == it->second.crown && score.score > it->second.score);
-    if (is_better) {
-        if (it == score_cache.end()) {
-            score_cache.emplace(key, score);
-        } else {
-            it->second = score;
-        }
-    }
+    keep_best(score_cache, key, score);
 
     return score;
 }

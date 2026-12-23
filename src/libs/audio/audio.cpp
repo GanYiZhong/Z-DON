@@ -592,6 +592,18 @@ void AudioEngine::mix(float* out, unsigned int framesPerBuffer, AudioEngine* eng
         audio_dev::record_voices(engine->active_voices.size());
     }
     engine->mix_streams(out, framesPerBuffer);
+    if (MixTail& tail = engine->cut_tail; tail.left != 0.0f || tail.right != 0.0f) {
+        const float fade = std::exp(-1.0f / (0.0015f * static_cast<float>(engine->target_sample_rate)));
+        for (unsigned long i = 0; i < buffer_size; i += 2) {
+            out[i] += tail.left;
+            out[i + 1] += tail.right;
+            tail.left *= fade;
+            tail.right *= fade;
+        }
+        if (std::max(std::abs(tail.left), std::abs(tail.right)) < 1e-5f) {
+            tail = {};
+        }
+    }
     engine->mix_epoch.fetch_add(1, std::memory_order_seq_cst);
 
     audio_dev::capture(out, framesPerBuffer);
@@ -615,7 +627,14 @@ void AudioEngine::mix(float* out, unsigned int framesPerBuffer, AudioEngine* eng
     }
 }
 
+static void cut_voice(MixTail& tail, MixTail& last) {
+    tail.left += last.left;
+    tail.right += last.right;
+    last = {};
+}
+
 void AudioEngine::mix_sounds(float* out, unsigned int framesPerBuffer) {
+    const float* newest = out + static_cast<size_t>(framesPerBuffer - 1) * 2;
     auto add_voice = [this](SoundId id) {
         SoundSlot& s = *slot_at(id);
         if (!s.in_active) {
@@ -655,6 +674,7 @@ void AudioEngine::mix_sounds(float* out, unsigned int framesPerBuffer) {
         const sound* pcm =
             snd.is_playing.load(std::memory_order_acquire) ? src.pcm.load(std::memory_order_seq_cst) : nullptr;
         if (!pcm) {
+            cut_voice(cut_tail, snd.last);
             snd.is_playing.store(false, std::memory_order_relaxed); // unloaded while playing
             snd.in_active = false;
             active_voices[v] = active_voices.back();
@@ -671,6 +691,11 @@ void AudioEngine::mix_sounds(float* out, unsigned int framesPerBuffer) {
         const float mono_l = std::sqrt(std::max(0.0f, 1.0f - pan)), mono_r = std::sqrt(std::max(0.0f, pan));
         const int route = snd.route.load(std::memory_order_relaxed); // two-player: one player's channel
         unsigned int frame = snd.current_frame.load(std::memory_order_relaxed);
+        const unsigned int from_frame = frame;
+        if (frame != snd.mixed_to) {
+            cut_voice(cut_tail, snd.last);
+        }
+        const MixTail before{newest[0], newest[1]};
 
         const float pitch = snd.pitch.load(std::memory_order_relaxed);
         const unsigned int channels = pcm->channels;
@@ -780,12 +805,21 @@ void AudioEngine::mix_sounds(float* out, unsigned int framesPerBuffer) {
         }
         frame = static_cast<unsigned int>(frame_f);
 
-        // a store_sound/unload that replaced the PCM meanwhile has reset the position already
+        snd.last = {newest[0] - before.left, newest[1] - before.right};
+        snd.mixed_to = frame;
+
+        // a store_sound/unload that replaced the PCM meanwhile, or a new hit, has reset the position already
+        bool restarted = false;
         if (src.pcm.load(std::memory_order_relaxed) == pcm) {
-            snd.frame_frac.store(static_cast<float>(frame_f - static_cast<double>(frame)), std::memory_order_relaxed);
-            snd.current_frame.store(frame, std::memory_order_relaxed);
+            unsigned int expected = from_frame;
+            restarted = !snd.current_frame.compare_exchange_strong(expected, frame, std::memory_order_relaxed);
+            if (!restarted) {
+                snd.frame_frac.store(static_cast<float>(frame_f - static_cast<double>(frame)),
+                                     std::memory_order_relaxed);
+            }
         }
-        if (!still_playing) {
+        if (!still_playing && !restarted) {
+            snd.last = {};
             snd.is_playing.store(false, std::memory_order_release);
             snd.in_active = false;
             active_voices[v] = active_voices.back();
@@ -815,6 +849,7 @@ void AudioEngine::mix_streams(float* out, unsigned int framesPerBuffer) {
     if (!list) {
         return;
     }
+    const float* newest = out + static_cast<size_t>(framesPerBuffer - 1) * 2;
     for (music* mp : list->streams) {
         music& mus = *mp;
         const uint32_t gen = mus.cmd_gen.load(std::memory_order_acquire);
@@ -825,8 +860,10 @@ void AudioEngine::mix_streams(float* out, unsigned int framesPerBuffer) {
             if (gen != mus.mixer_gen) {
                 mus.mixer_gen = gen;
                 mus.current_frame.store(mus.cmd_out_frame.load(std::memory_order_relaxed), std::memory_order_relaxed);
+                cut_voice(cut_tail, mus.last);
             }
             if (!mus.is_playing.load(std::memory_order_acquire)) {
+                cut_voice(cut_tail, mus.last);
                 continue;
             }
             const float volume =
@@ -838,6 +875,7 @@ void AudioEngine::mix_streams(float* out, unsigned int framesPerBuffer) {
             unsigned long long pos = mus.current_frame.load(std::memory_order_relaxed);
             unsigned long frames_to_process = framesPerBuffer;
             unsigned long output_index = 0;
+            const MixTail before{newest[0], newest[1]};
             while (frames_to_process > 0) {
                 if (pos >= total) {
                     if (mus.loop && total > 0) {
@@ -859,18 +897,22 @@ void AudioEngine::mix_streams(float* out, unsigned int framesPerBuffer) {
                 output_index += n;
                 frames_to_process -= n;
             }
+            mus.last = {newest[0] - before.left, newest[1] - before.right};
             mus.current_frame.store(pos, std::memory_order_relaxed);
             continue;
         }
 
         apply_stream_flush(mus);
         if (gen != mus.ring_gen.load(std::memory_order_acquire)) {
+            cut_voice(cut_tail, mus.last);
             continue; // a seek/stop the decoder hasn't carried out yet: hold the position, play nothing
         }
         if (!mus.is_playing.load(std::memory_order_acquire)) {
+            cut_voice(cut_tail, mus.last);
             continue;
         }
 
+        const MixTail before{newest[0], newest[1]};
         const float volume =
             base_volume(mus.category.load(std::memory_order_relaxed), mus.volume) * mus.normalization_gain;
         const float pan = mus.pan.load(std::memory_order_relaxed);
@@ -893,6 +935,7 @@ void AudioEngine::mix_streams(float* out, unsigned int framesPerBuffer) {
             }
             done += run;
         }
+        mus.last = {newest[0] - before.left, newest[1] - before.right};
         mus.read_pos.store(rp + n, std::memory_order_release);
         mus.current_frame.fetch_add(n, std::memory_order_relaxed);
 

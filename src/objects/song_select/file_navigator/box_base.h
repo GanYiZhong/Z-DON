@@ -78,6 +78,7 @@ public:
 
     bool is_new = false;
     bool preserve_order = false;
+    int sort_group = 0; // Z-DON: within a folder the lower groups come first, each in title order
 
     BaseBox(fs::path path, const BoxDef& box_def);
     virtual ~BaseBox();
