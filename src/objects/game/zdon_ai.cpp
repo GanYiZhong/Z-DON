@@ -798,7 +798,7 @@ void zdon_ai_battle_update(double chart_ms, const Player& player, const Player& 
             !battle_conceded && player.get_modifiers().subdiff == 0 &&
             ((!global_data.force_auto_play && !player.is_auto_play()) || std::getenv("ZDON_AI_RECORD_AUTO"));
         if (record) {
-            const ScoresManager::Batch one_commit(scores_manager);
+            const ScoresManager::Batch one_commit(scores_manager, true);
             global_data.config->general.zdon_ai_wins += b.won ? 1 : 0;
             save_config(*global_data.config);
             const auto& sd = global_data.session_data[static_cast<int>(PlayerNum::P1)];

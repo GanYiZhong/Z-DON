@@ -165,6 +165,7 @@ void AIGameScreen::on_match_over() {
 }
 
 void AIGameScreen::record_match(const SessionData& session) {
+    const ScoresManager::Batch one_commit(scores_manager, true);
     AIMatchResult& match = ai_match;
     match.sections.clear();
     for (int section = 0; section < section_count; ++section) {

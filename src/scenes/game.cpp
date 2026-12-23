@@ -383,9 +383,11 @@ void GameScreen::start_song(double chart_ms) {
             play_song_audio(0.0);
             spdlog::info("Song started at {}", chart_ms);
         }
-        adopt_movie(true);
+        // a video still being opened joins when it is ready (update_background): waiting for it held the first notes
+        movie_start_ms = get_current_ms();
+        adopt_movie(false);
         if (movie) {
-            movie->start(get_current_ms());
+            movie->start(movie_start_ms);
             movie->set_volume(0.0);
         }
         song_started = true;
@@ -649,6 +651,7 @@ std::optional<Screens> GameScreen::update_pause_menu(Screens back) {
     case PauseMenu::Action::RESUME: {
         const double held = pause_menu.paused_ms(now);
         close_pause_menu();
+        movie_start_ms += held;
         if (movie) {
             movie->delay(held);
         }
@@ -696,7 +699,12 @@ std::optional<Screens> GameScreen::update_pause_menu(Screens back) {
 
 void GameScreen::update_background(double current_ms) {
     if (has_movie()) {
+        const bool opening = pending_movie.valid();
         adopt_movie(false);
+        if (opening && movie && song_started) {
+            movie->start(movie_start_ms);
+            movie->set_volume(0.0);
+        }
         if (movie) {
             movie->update(current_ms);
         }
@@ -1130,6 +1138,7 @@ void GameScreen::end_song(double end_time, double transition_delay, BackgroundNo
                          r.total_drumroll);
         }
 
+        const ScoresManager::Batch one_commit(scores_manager, true);
         for (const auto& player : players) {
             if (player->is_zdon_ai()) {
                 // Z-DON AI battle: the AI's play is never saved to the 2P profile (and is no "new best")

@@ -188,7 +188,7 @@ std::optional<Screens> Game2PScreen::update() {
         return init;
     }
 
-    double current_time = get_current_ms();
+    double current_time = get_frame_ms(); // Z-DON: as GameScreen: the notes stay on the display's grid
     allnet_indicator.update(current_time);
     if (pause_menu.active()) {
         return update_pause_menu(select_screen()); // Z-DON: pause menu (pause_menu.h)

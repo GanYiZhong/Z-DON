@@ -3,6 +3,7 @@
 #include <ostream>
 
 #include "../../../libs/global_data.h"
+#include "../../../libs/jobs.h"
 #include "box_base.h"
 
 class FolderBox : public BaseBox {
@@ -19,6 +20,17 @@ public:
     std::unique_ptr<FadeAnimation> enter_fade;
     std::optional<Texture> box_texture;
     std::optional<Texture> box_icon;
+
+    // Z-DON: box.png and box_icon.png are decoded on a worker; update() uploads one a frame (ten folders appearing
+    // at once were ten decodes in one frame)
+    struct PendingImage {
+        std::string path;
+        Image image{};
+        jobs::Handle job;
+        ~PendingImage();
+    };
+    std::shared_ptr<PendingImage> pending_texture;
+    std::shared_ptr<PendingImage> pending_icon;
 
     FolderBox(const fs::path& path, const BoxDef& box_def);
     ~FolderBox() override;

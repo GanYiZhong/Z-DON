@@ -35,6 +35,8 @@ class Navigator {
 private:
     std::vector<fs::path> root_paths;
     std::vector<std::unique_ptr<BaseBox>> items;
+    // Z-DON: the songs of a folder that closed, freed about 1 ms a frame (700 at once took up to 10 ms)
+    std::vector<std::unique_ptr<BaseBox>> closed_boxes;
     TextureObject* t_background = nullptr;
     std::map<std::pair<std::string, std::string>, fs::path> song_files;
     // find_song_by_title's lookup tables over song_files, rebuilt when its size changes: the dojo

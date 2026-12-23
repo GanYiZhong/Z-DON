@@ -9,6 +9,7 @@
 
 #include "../gfx/color_utils.h"
 #include "../global_data.h"
+#include "../jobs.h"
 #include "../parsers/tja.h"
 
 inline int64_t unix_now() {
@@ -157,10 +158,12 @@ public:
     // nests in a transaction another thread may have open on this connection.
     class Batch {
     public:
-        explicit Batch(ScoresManager& manager) : db(manager.db_fsd) {
+        // later: the commit (about 13 ms) is made on a worker, for a save while the picture moves
+        explicit Batch(ScoresManager& manager, bool later = false)
+            : db(manager.db_fsd), commit_job(later ? &manager.commit_job : nullptr) {
             sqlite3_exec(db, "SAVEPOINT zdon_batch;", nullptr, nullptr, nullptr);
         }
-        ~Batch() { release(db, "RELEASE zdon_batch;"); }
+        ~Batch();
         Batch(const Batch&) = delete;
         Batch& operator=(const Batch&) = delete;
 
@@ -170,10 +173,12 @@ public:
 
     private:
         sqlite3* db;
+        jobs::Handle* commit_job;
     };
 
 private:
     sqlite3* db_fsd;
+    jobs::Handle commit_job; // Z-DON: the last commit made on a worker (Batch)
     sqlite3_stmt* add_song_stmt = nullptr;
     sqlite3_stmt* store_song_cache_stmt = nullptr; // with the song_cache table made once
     sqlite3_stmt* remove_song_cache_stmt = nullptr;

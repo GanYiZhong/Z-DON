@@ -224,16 +224,21 @@ namespace vblank_pacing {
             if (m.period_ms <= 0.0 || !m.adapter) {
                 return false;
             }
-            for (int attempt = 0; attempt < 3; ++attempt) {
+            double best = 1e9;
+            for (int attempt = 0; attempt < 5 && best > 0.1; ++attempt) {
                 KmtScanLine scan{m.adapter, m.source, FALSE, 0};
                 const double before = get_current_ms();
                 if (S.kmt_scan(&scan) != 0) {
+                    m.monitor = nullptr; // sleep or a driver reset: open the adapter again at the next query
                     return false;
                 }
                 const double after = get_current_ms();
-                if (after - before > 0.4 && attempt < 2) {
+                // line 0 while blanking says only "somewhere in the blanking": as good as a slow reading
+                const double doubt = after - before + (scan.in_vblank && scan.line < m.active_lines ? 0.2 : 0.0);
+                if (doubt >= best) {
                     continue; // preempted in between: the line and the time do not belong together
                 }
+                best = doubt;
                 // lines scanned since the last vblank began (which is when the flip happens)
                 const double line = scan.line;
                 double since = line >= m.active_lines ? line - m.active_lines : line + m.total_lines - m.active_lines;
@@ -243,9 +248,8 @@ namespace vblank_pacing {
                 S.vblank_ms = (before + after) * 0.5 - since / m.total_lines * m.period_ms;
                 S.period_ms = m.period_ms;
                 S.last_query_ms = now_ms;
-                return true;
             }
-            return false;
+            return best < 1e9;
         }
 
         // What a `target` on a `hz` display takes: refreshes per shown frame and frames run per refresh.
@@ -474,6 +478,7 @@ namespace vblank_pacing {
 
     void set_target(double target_fps) {
         S.target_fps = std::max(target_fps, 0.0);
+        S.swap_waits = S.vsync || (S.target_fps <= 0.0 && S.tear_free);
         plan_target();
         S.shown_vblank_ms = 0.0;
         S.work.clear();

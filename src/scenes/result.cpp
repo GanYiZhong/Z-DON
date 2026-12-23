@@ -35,7 +35,6 @@ void ResultScreen::on_screen_start() {
     }
     density::freeze_release();
     quitting = false;
-    fade_in.emplace(global_data.player_num);
     skipped_time = 0;
     skip_enabled_ms = 0;
     fs::path loading_graphic_path = session_data.selected_song.parent_path() / "Loading.png";
@@ -53,6 +52,8 @@ void ResultScreen::on_screen_start() {
     }
     players.clear();
     players.emplace_back(global_data.player_num, false, false);
+    // Z-DON: last: its animation starts here, and what was built after it cut its beginning off
+    fade_in.emplace(global_data.player_num);
 }
 
 Screens ResultScreen::on_screen_end(Screens next_screen) {
@@ -233,7 +234,7 @@ std::optional<Screens> ResultScreen::update() {
     if (const auto failed_start = Screen::update()) {
         return failed_start;
     }
-    double current_time = get_current_ms();
+    double current_time = get_frame_ms();
     allnet_indicator.update(current_time);
     if (fade_in.has_value()) {
         fade_in->update(current_time);

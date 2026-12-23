@@ -1407,7 +1407,8 @@ void Player::reset_chart() {
             const SkinInfo* lyric_cfg = tex.get_skin_config(SC::LYRIC);
             int lyric_font = (lyric_cfg && lyric_cfg->font_size > 0) ? lyric_cfg->font_size
                                                                      : static_cast<int>(40 * tex.screen_scale);
-            font_manager.register_text(all_lyrics, lyric_font);
+            // Z-DON: OutlinedText draws at the size times the skin's texture density
+            font_manager.register_text(all_lyrics, lyric_font * std::max(tex.texture_density, 1));
         }
     }
 

@@ -970,6 +970,13 @@ static void run_frame() {
         L.target_duration = frame_duration(applied_fps);
         L.next_frame_time = std::chrono::steady_clock::now();
         vblank_pacing::set_target(applied_fps);
+        if (vblank_pacing::active()) { // from a fixed rate to automatic and back, without a restart
+            if (vblank_pacing::wants_vsync()) {
+                ray::SetWindowState(ray::FLAG_VSYNC_HINT);
+            } else {
+                ray::ClearWindowState(ray::FLAG_VSYNC_HINT);
+            }
+        }
     }
     vblank_pacing::set_early_start(global_data.config->general.zdon_press_time_judge &&
                                    global_data.config->general.zdon_early_hitsound);

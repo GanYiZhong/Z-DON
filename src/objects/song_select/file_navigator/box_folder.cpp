@@ -10,6 +10,7 @@
 #include "../../../libs/audio/audio.h"
 #include "../../../libs/file/filesystem.h"
 #include "../../../libs/file/scores.h"
+#include "../../../libs/fixed_step.h"
 #include "../../../libs/library_index.h"
 #include "navigator.h"
 
@@ -307,6 +308,38 @@ void FolderBox::run_deferred_scans(std::atomic<bool>& abort_flag) {
     }
 }
 
+FolderBox::PendingImage::~PendingImage() {
+    unload_image(image);
+}
+
+static std::shared_ptr<FolderBox::PendingImage> decode_ahead(const fs::path& file) {
+    auto pending = std::make_shared<FolderBox::PendingImage>();
+    pending->path = file.string();
+    // the job keeps only a weak hold: a box that goes away first takes the image with it
+    pending->job = jobs::submit(jobs::Priority::Normal, [weak = std::weak_ptr(pending)] {
+        if (const auto p = weak.lock()) {
+            p->image = load_image(p->path.c_str());
+        }
+    });
+    if (fixed_step::on()) {
+        pending->job.wait();
+    }
+    return pending;
+}
+
+// true: uploaded now
+static bool take_decoded(std::shared_ptr<FolderBox::PendingImage>& pending, std::optional<Texture>& texture) {
+    if (!pending || !pending->job.done()) {
+        return false;
+    }
+    if (pending->image.data) {
+        texture = load_texture_from_image(pending->image, true);
+        set_texture_filter(*texture, texture_filter::TRILINEAR);
+    }
+    pending.reset();
+    return true;
+}
+
 FolderBox::~FolderBox() {
     if (!custom_voice.empty()) {
         audio.unload_sound(custom_voice);
@@ -331,11 +364,11 @@ void FolderBox::load_text() {
         if (!dir_ec && it != end) {
             box_texture = load_texture_mipmapped((it->path()).string().c_str());
         }
-    } else if (fs::exists(fs::path(path / "box.png")) && !box_texture.has_value()) {
-        box_texture = load_texture_mipmapped((path / "box.png").string().c_str());
+    } else if (!box_texture.has_value() && !pending_texture && fs::exists(path / "box.png")) {
+        pending_texture = decode_ahead(path / "box.png");
     }
-    if (!is_osu_folder && fs::exists(path / "box_icon.png") && !box_icon.has_value()) {
-        box_icon = load_texture_mipmapped((path / "box_icon.png").string().c_str());
+    if (!is_osu_folder && !box_icon.has_value() && !pending_icon && fs::exists(path / "box_icon.png")) {
+        pending_icon = decode_ahead(path / "box_icon.png");
     }
     if (!is_osu_folder && custom_voice.empty() && fs::exists(path / "box.ogg")) {
         custom_voice = audio.load_sound(path / "box.ogg", "box_voice_" + path.string());
@@ -345,6 +378,8 @@ void FolderBox::load_text() {
 
 void FolderBox::unload_text() {
     BaseBox::unload_text();
+    pending_texture.reset();
+    pending_icon.reset();
     if (box_texture.has_value()) {
         unload_texture(box_texture.value());
         box_texture.reset();
@@ -369,6 +404,11 @@ std::string FolderBox::hover_voice() const {
 }
 
 void FolderBox::update(double current_time) {
+    static double uploaded_at = -1.0; // one picture a frame, over all boxes
+    if ((pending_texture || pending_icon) && (uploaded_at != current_time || fixed_step::on()) &&
+        (take_decoded(pending_texture, box_texture) || take_decoded(pending_icon, box_icon))) {
+        uploaded_at = current_time;
+    }
     if (scan_pending) {
         std::scoped_lock lock(scan_cache_mutex);
         auto it = scan_cache.find(path);

@@ -8,6 +8,7 @@
 #include <rapidjson/writer.h>
 #include <regex>
 
+#include "../fixed_step.h"
 #include "../gfx/color_utils.h"
 #include "../math/sha256.h"
 #include "../network/network.h"
@@ -107,6 +108,16 @@ static void zdon_players_id_as_text(sqlite3* db, const fs::path& db_path) {
     if (foreign_keys) {
         sqlite3_exec(db, "PRAGMA foreign_keys = ON;", nullptr, nullptr, nullptr);
     }
+}
+
+ScoresManager::Batch::~Batch() {
+    if (commit_job == nullptr || fixed_step::on()) {
+        release(db, "RELEASE zdon_batch;");
+        return;
+    }
+    // Savepoints of one name nest: whatever is written before the worker gets there joins this commit
+    commit_job->wait();
+    *commit_job = jobs::submit(jobs::Priority::Normal, [db = db] { release(db, "RELEASE zdon_batch;"); });
 }
 
 void ScoresManager::Batch::release(sqlite3* db, const char* sql) {
@@ -425,6 +436,7 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
 }
 
 ScoresManager::~ScoresManager() {
+    commit_job.wait();
     if (add_song_stmt) {
         sqlite3_finalize(add_song_stmt);
     }

@@ -695,6 +695,7 @@ void Navigator::load_start_folder() {
 }
 
 void Navigator::release_text() {
+    closed_boxes.clear();
     for (auto& box : items) {
         box->unload_text();
     }
@@ -712,6 +713,7 @@ void Navigator::reset_for_skin_reload() {
     pending_inline_path.reset();
     genre_bg.reset();
     items.clear();
+    closed_boxes.clear();
     while (!pending_boxes.empty()) {
         pending_boxes.pop();
     }
@@ -1074,6 +1076,7 @@ void Navigator::enqueue_box(std::unique_ptr<BaseBox> box) {
 }
 
 void Navigator::enqueue_inline_box(std::unique_ptr<BaseBox> box) {
+    box->preregister_text(); // Z-DON: as enqueue_box: the glyphs are drawn here, not on the main thread
     std::scoped_lock lock(pending_mutex);
     if (auto* song = dynamic_cast<SongBox*>(box.get())) {
         if (is_favorite_song(*song)) {
@@ -3748,6 +3751,12 @@ void Navigator::exit_diff_select() {
 }
 
 void Navigator::update(double current_ms) {
+    if (!closed_boxes.empty()) {
+        const double until = get_current_ms() + 1.0;
+        do {
+            closed_boxes.pop_back();
+        } while (!closed_boxes.empty() && get_current_ms() < until);
+    }
     if (genre_bg.has_value()) {
         genre_bg->update(current_ms);
     }
@@ -3842,6 +3851,7 @@ void Navigator::update(double current_ms) {
 
         if (all_done) {
             pending_inline_folder = nullptr;
+            std::move(items.begin() + state.first_song_index, items.begin() + end, std::back_inserter(closed_boxes));
             items.erase(items.begin() + state.first_song_index, items.begin() + end);
             items.erase(items.begin() + state.folder_index);
             items.insert(items.begin() + state.folder_index, std::move(state.saved_folder_box));

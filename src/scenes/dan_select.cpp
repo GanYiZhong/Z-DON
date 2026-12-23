@@ -355,7 +355,7 @@ std::optional<Screens> DanSelectScreen::update() {
     if (const auto failed_start = Screen::update()) {
         return failed_start;
     }
-    double current_ms = get_current_ms();
+    double current_ms = get_frame_ms();
     publish_scan_state(current_ms);
     if (!global_data.cli_dan.empty() && scan_ready) { // `--dan`: start the course as the confirm box would
         for (size_t i = 0; i < dan_navigator.boxes.size(); i++) {

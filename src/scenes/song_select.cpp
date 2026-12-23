@@ -792,7 +792,7 @@ std::optional<Screens> SongSelectScreen::update() {
         return next;
     }
     SongSelectState prev_state = state;
-    double current_time = get_current_ms();
+    double current_time = get_frame_ms();
     const bool timers_held = holds_select_timers();
     update_selection_ui(current_time, join_request_ms < 0.0 && !timers_held);
     update_diff_sort(current_time);

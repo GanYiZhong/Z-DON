@@ -88,8 +88,9 @@ public:
 
     std::unique_ptr<VideoPlayer> movie;
     // Z-DON: a background video opens on a worker (container probe + the whole audio track read);
-    // movie is set when it is done (adopt_movie), at the latest when the song starts
+    // movie is set when it is done (adopt_movie); after the song started, it joins at the song's place
     std::future<std::unique_ptr<VideoPlayer>> pending_movie;
+    double movie_start_ms = 0.0;
     void open_movie(const fs::path& path);
     void adopt_movie(bool wait);
     bool has_movie() const { return movie || pending_movie.valid(); }

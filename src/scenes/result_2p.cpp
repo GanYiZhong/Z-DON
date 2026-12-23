@@ -31,10 +31,10 @@ void Result2PScreen::on_screen_start() {
         loading_graphic.reset();
     }
     background.emplace(PlayerNum::TWO_PLAYER, tex.screen_width);
-    fade_in.emplace(PlayerNum::TWO_PLAYER);
     players.clear();
     players.emplace_back(PlayerNum::P1, true, false);
     players.emplace_back(PlayerNum::P2, true, true);
+    fade_in.emplace(PlayerNum::TWO_PLAYER); // Z-DON: last, as in ResultScreen
     // Z-DON AI battle: this song joins the credit's (the play-all summary)
     if (global_data.zdon_ai.active && global_data.zdon_ai.finished) {
         const auto& b = global_data.zdon_ai;
@@ -85,7 +85,7 @@ std::optional<Screens> Result2PScreen::update() {
     if (const auto failed_start = Screen::update()) {
         return failed_start;
     }
-    double current_time = get_current_ms();
+    double current_time = get_frame_ms();
     allnet_indicator.update(current_time);
     if (zdon_bgm_pending && current_time >= zdon_bgm_at_ms) {
         zdon_bgm_pending = false;

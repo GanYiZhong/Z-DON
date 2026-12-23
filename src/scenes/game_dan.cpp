@@ -547,6 +547,7 @@ void DanGameScreen::save_song_score(DanResultSong& song_res) {
     const auto submission =
         sd.dan.gen3 ? std::nullopt : score_submission_for(player_id, scores_manager, *global_data.config);
 
+    const ScoresManager::Batch one_commit(scores_manager, true);
     ScoreSubmitter(scores_manager, network).submit(request, submission, &song_res.score_id);
 }
 
@@ -684,7 +685,7 @@ std::optional<Screens> DanGameScreen::update() {
         return init;
     }
 
-    double current_ms = get_current_ms();
+    double current_ms = get_frame_ms(); // Z-DON: as GameScreen: the notes stay on the display's grid
     allnet_indicator.update(current_ms);
 
     transition->update(current_ms);
