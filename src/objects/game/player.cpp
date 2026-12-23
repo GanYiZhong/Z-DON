@@ -752,6 +752,9 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
     });
     if (gogo_time.has_value()) {
         gogo_time->update(current_ms);
+        if (gogo_time->is_finished()) {
+            gogo_time.reset();
+        }
     }
     if (fireworks.has_value()) {
         fireworks->update(current_ms);
@@ -1470,7 +1473,9 @@ void Player::handle_gogotime(double ms_from_start, const TimelineObject& timelin
         apply_anim(AnimIndex::DON_SABI);
         apply_anim(AnimIndex::DON_SABI_START);
     } else {
-        gogo_time.reset();
+        if (gogo_time.has_value()) {
+            gogo_time->end(get_current_ms());
+        }
         if (0 < miss_streak && miss_streak < MISS_STREAK_TINT) {
             apply_anim(AnimIndex::DON_MISS);
         } else if (0 < miss_streak) {
@@ -1986,6 +1991,7 @@ void Player::check_drumroll(double current_ms, DrumType drum_type, std::optional
     const bool is_big = !other_notes.empty() && other_notes.front().type == NoteType::ROLL_HEAD_L;
     draw_arc_list.emplace_back(NoteType(drum_type), current_ms, arc_player(), is_big, false, 0.0f, 0.0f, rainbow_arc,
                                false, fade_arc);
+    lane_hit_effect = LaneHitEffect(drum_type, Judgments::OK); // a counted roll hit lights the lane as a note does
     curr_drumroll_count++;
     if (curr_drumroll_count == 1) {
         roll_heat = 0;
@@ -2035,6 +2041,7 @@ void Player::check_balloon(double current_ms, DrumType drum_type, const Note& ba
     if (background.has_value()) {
         background->handle_balloon(PlayerNum(is_2p + 1), balloon.count.value() - curr_balloon_count - 1);
     }
+    lane_hit_effect = LaneHitEffect(drum_type, Judgments::OK);
     curr_balloon_count++;
     roll_hits.set(balloon.index, curr_balloon_count);
     total_drumroll++;
@@ -2079,6 +2086,7 @@ void Player::check_kusudama(double ms_from_start, double current_ms, DrumType dr
     const int points = kusudama_partner ? 50 : 100; // shared by the two players, like the arcade's
     score += points;
     score_counter.add_popup(points);
+    lane_hit_effect = LaneHitEffect(drum_type, Judgments::OK);
     owner->kusudama_shared_hits++;
     owner->kusudama_counter->update(current_ms, owner->kusudama_shared_hits);
     // merge 4917fdc8 (upstream c44402e4): the Don's kusudama animation

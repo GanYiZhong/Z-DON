@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: ['**'] # Z-DON: no tags: `rolling` is the commit main just ran, a second run only holds up the release
 
 jobs:
   format:
@@ -14,11 +15,13 @@ jobs:
 
   console:
     needs: format
+    if: github.repository == 'Yonokid/YataiDON' # Z-DON: not platforms this CI checks; the release builds Android
     uses: ./.github/workflows/build-console.yml
     secrets: inherit
 
   mobile:
     needs: format
+    if: github.repository == 'Yonokid/YataiDON' # Z-DON: not platforms this CI checks; the release builds Android
     uses: ./.github/workflows/build-mobile.yml
     secrets: inherit
 

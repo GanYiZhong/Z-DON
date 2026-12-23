@@ -89,6 +89,8 @@ void Gauge::add_good() {
     add_points(good_points);
 }
 
+static constexpr double RAINBOW_OUT_MS = 200.0;
+
 void Gauge::add_ok() {
     add_points(ok_points);
 }
@@ -102,13 +104,17 @@ void Gauge::add_bad() {
         if (rainbow_fade_in.has_value() && rainbow_fade_in.value()) {
             rainbow_fade_in.value()->pause();
         }
-        rainbow_fade_in.reset();
-        rainbow_start_ms = -1.0;
-        rainbow_frac = 0.0f;
+        rainbow_end_ms = now_ms;
     }
 }
 
 void Gauge::update(double current_ms) {
+    now_ms = current_ms;
+    if (rainbow_end_ms >= 0.0 && (get_is_rainbow() || current_ms - rainbow_end_ms >= RAINBOW_OUT_MS)) {
+        rainbow_fade_in.reset();
+        rainbow_start_ms = rainbow_end_ms = -1.0;
+        rainbow_frac = 0.0f;
+    }
     if (get_is_rainbow() && !rainbow_fade_in.has_value()) {
         rainbow_fade_in = tex.require_animation<FadeAnimation>(63);
         rainbow_fade_in.value()->start();
@@ -119,7 +125,9 @@ void Gauge::update(double current_ms) {
     tamashii_fire_change->update(current_ms);
 
     if (rainbow_fade_in.has_value()) {
-        rainbow_fade_in.value()->update(current_ms);
+        if (rainbow_end_ms < 0.0) {
+            rainbow_fade_in.value()->update(current_ms);
+        }
         rainbow_frac = fmod((current_ms - rainbow_start_ms) / 75.0, 8.0);
     }
 }
@@ -135,7 +143,10 @@ void Gauge::draw(float y) {
     }
     const bool anim_active = gauge_update_anim && gauge_update_anim->is_started && !gauge_update_anim->is_finished;
     const float anim_alpha = gauge_update_anim ? gauge_update_anim->attribute : 0.0f;
-    const float rainbow_fade = rainbow_fade_in.has_value() ? rainbow_fade_in.value()->attribute : -1.0f;
+    float rainbow_fade = rainbow_fade_in.has_value() ? rainbow_fade_in.value()->attribute : -1.0f;
+    if (rainbow_end_ms >= 0.0) {
+        rainbow_fade *= static_cast<float>(std::clamp(1.0 - (now_ms - rainbow_end_ms) / RAINBOW_OUT_MS, 0.0, 1.0));
+    }
     const int fire_frame = tamashii_fire_change ? static_cast<int>(tamashii_fire_change->attribute) : 0;
     call(fn_draw, "Gauge:draw", y, points, previous_points, max_points, clear_points, get_is_clear(), get_is_rainbow(),
          anim_active, anim_alpha, rainbow_fade, rainbow_frac, fire_frame);

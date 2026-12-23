@@ -42,19 +42,22 @@ void GogoTime::update(double current_ms) {
     if (lane_resize) {
         lane_resize->update(current_ms);
     }
+    if (end_ms >= 0.0) {
+        out_fade = static_cast<float>(std::clamp(1.0 - (current_ms - end_ms) / 200.0, 0.0, 1.0));
+    }
 }
 
 void GogoTime::draw(float judge_x, float judge_y) {
     if (lane_resize && t_lane_effect) {
         // grow vertically only: shrink height by (1-s), shift down half of that to stay centered
         float cut = t_lane_effect->y2[0] * (1.0f - static_cast<float>(lane_resize->attribute));
-        tex.draw_texture(t_lane_effect, {.y = judge_y + cut / 2, .y2 = -cut, .fade = 0.5});
+        tex.draw_texture(t_lane_effect, {.y = judge_y + cut / 2, .y2 = -cut, .fade = 0.5f * out_fade});
     }
     tex.draw_texture(t_fire, {.frame = static_cast<int>(fire_change->attribute),
                               .scale = static_cast<float>(fire_resize->attribute),
                               .center = true,
                               .x = judge_x,
                               .y = judge_y,
-                              .fade = fire_fade,
+                              .fade = fire_fade * out_fade,
                               .blend = fire_additive ? std::optional<int>(blend_mode::ADDITIVE) : std::nullopt});
 }

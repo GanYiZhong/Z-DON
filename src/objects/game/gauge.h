@@ -63,6 +63,8 @@ private:
     FadeAnimation* gauge_update_anim;
     std::optional<FadeAnimation*> rainbow_fade_in;
     double rainbow_start_ms = -1.0;
+    double rainbow_end_ms = -1.0; // Z-DON: a full gauge was lost then: the rainbow fades out (the arcade's fever_end)
+    double now_ms = 0.0;
     float rainbow_frac = 0.0f;
     int difficulty;
     double previous_points = 0;
