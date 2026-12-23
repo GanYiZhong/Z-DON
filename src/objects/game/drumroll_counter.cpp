@@ -43,6 +43,8 @@ void DrumrollCounter::update_count(int count) {
 
 void DrumrollCounter::update(double current_ms, int count) {
     update_count(count);
+    fade->start(); // the arcade's fan stays for the whole roll, however slowly it is hit, and leaves from the roll's
+                   // end
     update_animations(current_ms);
 }
 

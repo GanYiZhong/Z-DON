@@ -244,6 +244,7 @@ public:
     static BoxDef parse_box_def_uncached(const fs::path& path);
     std::atomic<bool> song_files_ready{true};
     bool diff_sort_ready() { return awaiting_diff_sort; }
+    bool sort_by_2p = false; // two players: 2P opened the sort window, so its crowns order the songs (as on the arcade)
     bool in_inline() const { return is_inline; }
     const std::optional<std::set<fs::path>>& get_diff_sort_scope() const { return diff_sort_scope; }
     void apply_diff_sort(int course, int level, int order = 1);

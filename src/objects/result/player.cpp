@@ -67,7 +67,10 @@ ResultPlayer::ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p, const 
     }
 
     // an unsaved run (auto, paused ...) never looked its best up: no gain to show
-    int score_diff = sd.zdon_unsaved.empty() ? std::max(0, sd.result_data.score - sd.result_data.prev_score) : 0;
+    // nor has the first play of a chart: the arcade marks a record only over a stored best
+    int score_diff = sd.zdon_unsaved.empty() && sd.result_data.prev_known
+                         ? std::max(0, sd.result_data.score - sd.result_data.prev_score)
+                         : 0;
 
     Modifiers mods = player_data_to_modifiers(pd.value_or(PlayerData{}));
     bool is_shinuchi = global_data.config->general.score_method == ScoreMethod::SHINUCHI;
@@ -250,7 +253,7 @@ void ResultPlayer::update_score_animation(double current_ms, bool is_skipped) {
     if (!score.empty() && !high_score_sound_played) {
         SessionData& sd = global_data.session_data[static_cast<int>(player_num)];
         // Z-DON: an unsaved run (auto, replay, ...) never looked its best up, so it has nothing to beat
-        if (sd.zdon_unsaved.empty() && sd.result_data.score > sd.result_data.prev_score &&
+        if (sd.zdon_unsaved.empty() && sd.result_data.prev_known && sd.result_data.score > sd.result_data.prev_score &&
             !zdon_ai_result_lane(player_num)) {
             audio.play_player_sound("high_score_voice_" + std::to_string(static_cast<int>(player_num)) + "p",
                                     player_num, VolumePreset::VOICE);
@@ -284,6 +287,15 @@ void ResultPlayer::update(double current_ms, bool fade_in_finished, bool is_skip
                               static_cast<unsigned char>(it->second.width), 255};
                 chara->set_don_colors(c, c, c);
             }
+        }
+    }
+    if (!chara_revealed && lua_object.valid()) {
+        // chara_reveal_clear: the one pose of every cleared song (Nijiiro's arcade; full combos too)
+        sol::optional<bool> clear_pose = lua_object["chara_reveal_clear"];
+        if (clear_pose && clear_pose.value()) {
+            chara_revealed = true;
+            chara->set_anim(AnimIndex::DON_RESULT_CLEAR_LOOP);
+            chara->set_anim(AnimIndex::DON_RESULT_CLEAR);
         }
     }
     if (!chara_revealed && lua_object.valid()) {

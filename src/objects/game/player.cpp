@@ -414,6 +414,8 @@ void Player::reload_for_dan(const std::shared_ptr<SongParser>& new_parser, int n
         global_data.camera = CameraConfig();
     }
     draw_judge_list.clear();
+    is_gogo_time = false; // a chart that ends inside a #GOGOSTART
+    gogo_time.reset();
 
     gauge.reset();
     reset_chart();
@@ -1546,6 +1548,10 @@ void Player::handle_gogotime(double ms_from_start, const TimelineObject& timelin
         return;
     }
 
+    if (is_gogo_time == timeline_object.gogo_time.value()) { // #GOGOSTART twice: the arcade's entrance plays once
+        consume_timeline_entry(buffer_index);
+        return;
+    }
     is_gogo_time = timeline_object.gogo_time.value();
 
     if (is_gogo_time) {
@@ -2150,7 +2156,7 @@ void Player::check_balloon(double current_ms, DrumType drum_type, const Note& ba
     if (!balloon.count.has_value()) {
         return;
     }
-    if (!balloon_counter.has_value()) {
+    if (!balloon_counter.has_value() || balloon_counter->has_missed()) {
         balloon_counter = BalloonCounter(balloon.count.value(), is_2p);
     }
     if (balloon_idle) {
@@ -2361,9 +2367,10 @@ void Player::check_note(double ms_from_start, DrumType drum_type, double current
         if ((curr_note.hit_ms - good_window_ms <= ms_from_start) &&
             (ms_from_start <= curr_note.hit_ms + good_window_ms)) {
             record_hit_offset(curr_note);
-            if (draw_judge_list.size() < 7) {
-                draw_judge_list.emplace_back(Judgments::GOOD, big);
+            if (draw_judge_list.size() >= 7) { // the oldest one makes room, as on the arcade
+                draw_judge_list.erase(draw_judge_list.begin());
             }
+            draw_judge_list.emplace_back(Judgments::GOOD, big);
             lane_hit_effect = LaneHitEffect(drum_type, Judgments::GOOD);
             note_judgments.set(curr_note.index, Judgments::GOOD);
             note_offsets.set(curr_note.index, static_cast<float>(ms_from_start - curr_note.hit_ms));
@@ -2458,8 +2465,9 @@ void Player::balloon_counter_manager(double current_ms) {
         balloon_idle = false;
         apply_anim(rest_anim());
     }
-    if (!is_balloon && balloon_counter.has_value() && !balloon_counter->has_popped()) {
-        balloon_counter.reset();
+    if (!is_balloon && balloon_counter.has_value() && !balloon_counter->has_popped() &&
+        !balloon_counter->has_missed()) {
+        balloon_counter->miss();
         apply_anim(AnimIndex::DON_BALLOON_FAILURE);
     }
     if (balloon_counter.has_value()) {
@@ -2469,7 +2477,9 @@ void Player::balloon_counter_manager(double current_ms) {
             balloon_popped = true;
             apply_anim(AnimIndex::DON_BALLOON_SUCCESS);
         }
-        if (balloon_counter->is_finished()) {
+        if (balloon_counter->is_finished() && balloon_counter->has_missed()) {
+            balloon_counter.reset();
+        } else if (balloon_counter->is_finished()) {
             is_balloon = false;
             finish_balloon_counter();
         }

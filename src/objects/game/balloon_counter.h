@@ -8,6 +8,7 @@ private:
     int balloon_count{0};
     int balloon_total;
     bool is_popped{false};
+    bool is_missed{false};
     bool is_2p;
     int stage = 0;
     double now_ms = 0;
@@ -30,4 +31,8 @@ public:
     bool is_finished() const;
 
     bool has_popped() const;
+
+    // its time ran out before the last hit: it fades instead of going in one frame (the arcade plays a clip here)
+    void miss();
+    bool has_missed() const;
 };

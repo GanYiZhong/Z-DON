@@ -296,7 +296,7 @@ void ResultScreen::zdon_draw_new_best() const {
         }
         // a better crown with a lower score is a new best too: then without the difference
         std::string label = zhud::text("new_best_plain");
-        if (r.score > r.prev_score) {
+        if (r.prev_known && r.score > r.prev_score) {
             std::string digits = std::to_string(r.score - r.prev_score);
             for (int i = static_cast<int>(digits.size()) - 3; i > 0; i -= 3) {
                 digits.insert(static_cast<size_t>(i), ",");

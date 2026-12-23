@@ -35,11 +35,24 @@ void BalloonCounter::update_count(int count) {
 void BalloonCounter::update(double current_ms, int count) {
     now_ms = current_ms;
     stretch->update(current_ms);
-    if (is_popped) {
+    if (is_popped || is_missed) {
         fade->update(current_ms);
     }
 
-    update_count(count);
+    if (!is_missed) {
+        update_count(count);
+    }
+}
+
+void BalloonCounter::miss() {
+    if (!is_popped && !is_missed) {
+        is_missed = true;
+        fade->start();
+    }
+}
+
+bool BalloonCounter::has_missed() const {
+    return is_missed;
 }
 
 void BalloonCounter::draw(float y) {

@@ -1701,7 +1701,7 @@ void Navigator::load_collection_difficulty(const fs::path& path, const BoxDef& b
             const auto& hashes = scores_manager.get_hashes(song_path);
             const std::string& hash = hashes[course];
             if (!hash.empty()) {
-                const std::string player = get_player_id(global_data.player_num);
+                const std::string player = get_player_id(is_2p && sort_by_2p ? PlayerNum::P2 : global_data.player_num);
                 auto score = scores_manager.get_score(hash, course, player);
                 crown = score.has_value() ? static_cast<int>(score->crown) : 0;
                 unmet = crown < crown_needed;

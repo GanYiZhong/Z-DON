@@ -339,9 +339,14 @@ void SongSelectScreen::handle_input_diff_sorting() {
             navigator.cancel_diff_sort();
         } else {
             last_diff_sort = *result;
+            remember_sort();
             navigator.apply_diff_sort(result->first, result->second);
         }
     }
+}
+
+void SongSelectScreen::remember_sort() {
+    sort_memory[navigator.sort_by_2p ? 1 : 0] = {last_diff_sort.first, last_diff_sort.second, last_diff_order};
 }
 
 void SongSelectScreen::apply_sort_window_result() {
@@ -356,6 +361,7 @@ void SongSelectScreen::apply_sort_window_result() {
     state = SongSelectState::BROWSING;
     last_diff_sort = {(*r)[0], (*r)[1]};
     last_diff_order = (*r)[2];
+    remember_sort();
     navigator.apply_diff_sort((*r)[0], (*r)[1], (*r)[2]);
 }
 
@@ -727,6 +733,11 @@ void SongSelectScreen::update_diff_sort(double current_time) {
         if (stats_future.valid()) {
             stats_future.wait();
             cached_stats = stats_future.get();
+        }
+        if (is_2p_screen()) {
+            const auto& last = sort_memory[navigator.sort_by_2p ? 1 : 0];
+            last_diff_sort = {last[0], last[1]};
+            last_diff_order = last[2];
         }
         const auto& scope = navigator.get_diff_sort_scope();
         diff_sort_selector.emplace(scope ? navigator.get_statistics({}, {}, &*scope) : cached_stats,
