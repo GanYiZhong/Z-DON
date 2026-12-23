@@ -306,15 +306,18 @@ jobs:
           path: release/Z-DON-Android.apk
           if-no-files-found: error
 
+  # macOS is uploaded by its own job below: its runners can stay unavailable for hours, and Linux and Android must not
+  # wait for that
   release:
     name: Upload to the rolling release
-    needs: [linux, macos, android]
+    needs: [linux, android]
     if: ${{ !cancelled() && inputs.upload != false }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
-    steps:
+      PLATFORMS: Linux Android
+    steps: &upload_steps
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -330,7 +333,8 @@ jobs:
         run: |
           shopt -s nullglob
           files=()
-          for os in Linux macOS; do
+          for os in $PLATFORMS; do
+            [ "$os" = Android ] && continue
             d="artifacts/Z-DON-$os"
             [ -d "$d" ] || { echo "no $os build"; continue; }
             chmod +x "$d/YataiDON" "$d/zdon_update.sh"
@@ -338,8 +342,19 @@ jobs:
             (cd "$d" && zip -qr "$GITHUB_WORKSPACE/Z-DON-$(echo $os | tr '[:upper:]' '[:lower:]').zip" .)
             files+=("Z-DON-$(echo $os | tr '[:upper:]' '[:lower:]').zip")
           done
-          [ -f artifacts/Z-DON-Android/Z-DON-Android.apk ] && cp artifacts/Z-DON-Android/Z-DON-Android.apk Z-DON-android.apk \
+          [[ "$PLATFORMS" == *Android* ]] && [ -f artifacts/Z-DON-Android/Z-DON-Android.apk ] && cp artifacts/Z-DON-Android/Z-DON-Android.apk Z-DON-android.apk \
             && files+=(Z-DON-android.apk)
           ls -l "${files[@]}"
           [ ${#files[@]} -gt 0 ] && gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
           echo "uploaded: ${files[*]} (version ${{ inputs.version || github.sha }})"
+
+  release-macos:
+    name: Upload macOS to the rolling release
+    needs: [macos]
+    if: ${{ inputs.upload != false }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      PLATFORMS: macOS
+    steps: *upload_steps
