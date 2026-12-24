@@ -54,10 +54,6 @@ Player::Player(const std::shared_ptr<SongParser>& parser_ref, PlayerNum player_n
         note_tex_ids[t] = tex.has_texture(name) ? tex.get_texture(name) : nullptr;
     }
 
-    if (parser && !parser->metadata.course_data.empty() && parser->metadata.course_data[difficulty].is_branching) {
-        branch_indicator = BranchIndicator();
-    }
-
     std::string player_id = get_player_id(player_num);
     auto pd = scores_manager.get_player_data(player_id);
     nameplate = Nameplate(pd ? pd->username : "", pd ? pd->title : "", player_num, pd ? pd->dan : -1,
@@ -1438,6 +1434,11 @@ void Player::reset_chart() {
     branch_score_base = 0;
     branch_level_hold = false;
     branch_route = BranchDifficulty::NORMAL;
+    // this chart's own lane, from Normal: dan's next song, practice going back
+    branch_indicator.reset();
+    if (!parser->metadata.course_data.empty() && parser->metadata.course_data[difficulty].is_branching) {
+        branch_indicator = BranchIndicator();
+    }
     branch_checkpoint_index = 0;
 
     // all playable notes including the master branch, in this order (scoring looks at each note's successor)
