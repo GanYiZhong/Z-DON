@@ -396,7 +396,18 @@ DanInfoCache DanGameScreen::calculate_dan_info() {
         info.bar_width = bar_full_w * progress;
 
         info.bar_texture = exam_bar_texture(progress);
-        info.bar_state = dan_bar_state(exam_for(exam, -1), val, true, near_end, just_before_end);
+        const bool song_over =
+            !players.empty() && players[0] && clock.position() >= players[0]->end_time + kBordersEndMs;
+        // the arcade's: after the last note a "less than" border shows gold (max) or red (up_100), no longer how close
+        const auto bar_state = [&](const Exam& ex, int value, bool live) -> std::string_view {
+            const bool less = ex.range == "less";
+            if (less && !live && value < ex.red && (ex.gold <= 0 || value >= ex.gold)) {
+                return "up_100";
+            }
+            return dan_bar_state(ex, value, live, near_end, just_before_end);
+        };
+        const bool course_over = song_over && song_index >= std::ssize(song_note_counts) - 1;
+        info.bar_state = bar_state(exam_for(exam, -1), val, exam.range != "less" || !course_over);
 
         info.gothrough = exam.gothrough;
         info.song_count = std::min(song_index, 3);
@@ -411,9 +422,8 @@ DanInfoCache DanGameScreen::calculate_dan_info() {
                 }
                 info.song_value[j] = std::max(0, sv);
                 info.song_progress[j] = std::max(0.0f, std::min(1.0f, sp));
-                const bool live_j = (j == song_index);
-                info.song_state[j] =
-                    dan_bar_state(ex, get_exam_progress_song(exam, j), live_j, near_end, just_before_end);
+                const bool live_j = j == song_index && (exam.range != "less" || !song_over);
+                info.song_state[j] = bar_state(ex, get_exam_progress_song(exam, j), live_j);
             }
             int cur = std::min(song_index, 2);
             info.counter_value = info.song_value[cur];
@@ -471,7 +481,9 @@ void DanGameScreen::check_exam_failures(bool course_finished, bool song_finished
 
         if (exam.range == "more" && val < exam.red) {
             mark_failed();
-            audio.play_sound("dan_failed", VolumePreset::SOUND); // both kinds of border share it on the arcade
+            if (exam.type != "gauge") { // the arcade's gauge has no sound of its own, only the fail banner's
+                audio.play_sound("dan_failed", VolumePreset::SOUND); // both kinds of border share it on the arcade
+            }
             spdlog::info("Dan exam {} ({}) failed: {} < {} ({}) at {} ms (song ends {} ms)", i, exam.type, val,
                          exam.red, exam.gothrough ? "gothrough" : "per-song", clock.position(),
                          players.empty() || !players[0] ? -1.0 : players[0]->end_time);
@@ -512,7 +524,7 @@ bool DanGameScreen::exam_out_of_reach(const Exam& exam, int value) const {
         return p.get_combo() - (exam.gothrough ? 0 : song_combo_base) + notes < exam.red;
     }
     if (exam.type == "renda") {
-        return !rolls.any();
+        return !rolls.rolls && value + rolls.balloon_hits < exam.red; // only balloons left: an upper limit
     }
     if (exam.type == "hit") {
         // with only balloons left there is an upper limit
@@ -791,14 +803,13 @@ std::optional<Screens> DanGameScreen::update() {
     SessionData& sd = global_data.session_data[static_cast<int>(global_data.player_num)];
 
     const bool final_song = song_index >= std::ssize(sd.dan.songs) - 1;
+    // the arcade settles the borders right after the last note, well before the banner
+    if (!failed_out && !score_saved && clock.position() >= players[0]->end_time + kBordersEndMs) {
+        check_exam_failures(final_song, true);
+    }
     if (!failed_out && clock.position() >= players[0]->end_time + (final_song ? kDanResultMs : kSongResultMs)) {
-        check_exam_failures(false, true);
         // a failed border ends the course after its song, whose music plays to its end like any other
         const bool is_last = final_song || std::ranges::any_of(exam_failed, [](bool failed) { return failed; });
-        if (final_song && !score_saved) {
-            check_exam_failures(true, true);
-        }
-
         // Save per-song result if not yet saved for this song
         if (std::ssize(sd.dan_result_data.songs) <= song_index) {
             DanResultSong song_res = build_song_result(sd);
