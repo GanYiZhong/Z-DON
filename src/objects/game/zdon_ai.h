@@ -48,7 +48,7 @@ const ZdonAiTuning& zdon_ai_tuning(int level);
 // the tuning level of a course's star level (1..10; 11 above 10)
 int zdon_ai_tuning_level(double star_level, int course);
 
-// the AI's condition for this session (1..5), rolled on the first call after zdon_ai_new_session()
+// the AI's condition (1..5), rolled on the first call after it was cleared (each visit to the AI song select)
 int zdon_ai_condition();
 void zdon_ai_new_session();
 

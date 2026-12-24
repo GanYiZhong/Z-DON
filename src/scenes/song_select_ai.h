@@ -451,12 +451,13 @@ public:
     ZdonAiSongSelectScreen() : SongSelectScreen("song_select") {}
 
     void on_screen_start() override {
+        global_data.zdon_ai_condition = 0; // the arcade's: a new one for every song (a replay from the result keeps it)
         SongSelectScreen::on_screen_start();
         if (player) {
             player->silent_start_voice = true; // the AI battle's decide has no start voice
         }
         zdon_ai_level_panel_reset();
-        zdon_ai_condition(); // rolls the session's condition (its tension) on the first visit
+        zdon_ai_condition(); // rolls the AI's condition (its tension) for the next song
         support_choosing = false;
         support_decided = false;
         support_menu.reset();

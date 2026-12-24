@@ -294,6 +294,16 @@ void Player::apply_anim(AnimIndex idx) {
     }
 }
 
+void Player::pump_anim(AnimIndex clip, AnimIndex rest) {
+    const auto [state, priority] = lookup_anim_priority(clip);
+    on_demand_state_anim = AnimationEntry{clip, state, priority};
+    if (chara->get_anim_count() > 0) {
+        resolved_target = clip;
+    }
+    chara->set_anim(rest); // what it returns to
+    chara->set_anim(clip);
+}
+
 void Player::update_resolved_animation() {
     AnimIndex target;
     if (on_demand_state_anim.has_value()) {
@@ -929,11 +939,6 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
             apply_anim(rest_anim());
             apply_anim(gauge_clear_now ? AnimIndex::DON_NORM_UP : AnimIndex::DON_NORM_DOWN);
         }
-        // balloon being hit vs. waiting for a hit
-        if (is_balloon && !balloon_idle && current_ms - last_balloon_hit_ms > 400.0) {
-            balloon_idle = true;
-            apply_anim(AnimIndex::DON_BALLOON_NOBEAT);
-        }
     }
     if (judge_counter.has_value()) {
         judge_counter->update(good_count, ok_count, bad_count, total_drumroll);
@@ -1559,7 +1564,10 @@ void Player::handle_gogotime(double ms_from_start, const TimelineObject& timelin
 
     if (is_gogo_time) {
         gogo_time = GogoTime();
-        fireworks = Fireworks();
+        // one burst for both players, as on the arcade: two in the same place shone twice as bright
+        if (!kusudama_partner || !kusudama_partner->fireworks.has_value()) {
+            fireworks = Fireworks();
+        }
         apply_anim(AnimIndex::DON_SABI);
         apply_anim(AnimIndex::DON_SABI_START);
     } else {
@@ -2162,11 +2170,8 @@ void Player::check_balloon(double current_ms, DrumType drum_type, const Note& ba
     if (!balloon_counter.has_value() || balloon_counter->has_missed()) {
         balloon_counter = BalloonCounter(balloon.count.value(), is_2p);
     }
-    if (balloon_idle) {
-        balloon_idle = false;
-        apply_anim(AnimIndex::DON_BALLOON_LOOP);
-    }
-    last_balloon_hit_ms = current_ms;
+    balloon_idle = false;
+    pump_anim(AnimIndex::DON_BALLOON_LOOP, AnimIndex::DON_BALLOON_NOBEAT);
     if (background.has_value()) {
         background->handle_balloon(PlayerNum(is_2p + 1), balloon.count.value() - curr_balloon_count - 1);
     }
@@ -2222,7 +2227,7 @@ void Player::check_kusudama(double ms_from_start, double current_ms, DrumType dr
     if (!kusu_anim) {
         start_kusu_anim();
     } else {
-        apply_anim(AnimIndex::DON_KUSU1P_LOOP);
+        pump_anim(AnimIndex::DON_KUSU1P_LOOP, AnimIndex::DON_KUSU1P_NOBEAT);
     }
 
     if (owner->kusudama_shared_hits == balloon.count.value()) {

@@ -175,7 +175,7 @@ int zdon_ai_tuning_level(double star_level, int course) {
 
 int zdon_ai_condition() {
     if (global_data.zdon_ai_condition < 1 || global_data.zdon_ai_condition > 5) {
-        // SceneAISongSelect: a stored condition, else a uniform 1..5 for the session
+        // SceneAISongSelect: a stored condition, else a uniform 1..5; cleared when a song is decided (song_select_ai.h)
         static std::mt19937 rng{std::random_device{}()};
         global_data.zdon_ai_condition = std::uniform_int_distribution<int>(1, 5)(rng);
     }

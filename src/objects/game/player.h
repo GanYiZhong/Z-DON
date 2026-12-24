@@ -318,6 +318,7 @@ protected:
     // Apply animation with proper state management (use instead of chara->set_anim directly)
     // State and priority are looked up from ANIM_PRIORITY_TABLE in player.cpp
     void apply_anim(AnimIndex idx);
+    void pump_anim(AnimIndex clip, AnimIndex rest); // Z-DON: from its first frame on every hit (the arcade's)
     void update_resolved_animation();
     void on_demand_anim_finished();
     void finish_balloon_counter();
@@ -379,7 +380,6 @@ private:
     bool tinted_miss_streak = false;
     bool tinted_rainbow = false;
     int miss_streak = 0;
-    double last_balloon_hit_ms = 0;
     bool balloon_idle = false;
     bool chara_at_balloon() const;
     bool kusu_anim = false;

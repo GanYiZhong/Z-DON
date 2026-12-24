@@ -349,7 +349,8 @@ void DanResultScreen::handle_input(double current_ms) {
     if (celebrating) {
         const double on_cel = current_ms - celebrate_start_ms;
         constexpr double CEL_EXIT_GATE_MS = 3500.0;
-        if (on_cel >= CEL_EXIT_GATE_MS || timed_out) {
+        constexpr double CEL_AUTO_MS = 8000.0; // nobody at the drum: the page's timeout cut it to one frame
+        if (don ? on_cel >= CEL_EXIT_GATE_MS : on_cel >= CEL_AUTO_MS) {
             if (congrats_due && has_dan_result_art("congrats")) {
 
                 congrats_showing = true;

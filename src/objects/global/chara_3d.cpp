@@ -1135,8 +1135,10 @@ static bool holds_last_frame(int base) {
            base == static_cast<int>(A::DON_SELECT1P_OUT) || base == static_cast<int>(A::DON_SELECT2P_OUT);
 }
 
-static bool is_kusu_pump(int base) {
-    return base == static_cast<int>(AnimIndex::DON_KUSU1P_LOOP) || base == static_cast<int>(AnimIndex::DON_KUSU2P_LOOP);
+// one pump a hit: played once, then back to the clip asked for before it
+static bool is_pump(int base) {
+    return base == static_cast<int>(AnimIndex::DON_BALLOON_LOOP) ||
+           base == static_cast<int>(AnimIndex::DON_KUSU1P_LOOP) || base == static_cast<int>(AnimIndex::DON_KUSU2P_LOOP);
 }
 
 static bool is_kusu_clip(int base) {
@@ -1223,7 +1225,7 @@ void Chara3D::set_anim(AnimIndex idx) {
             base == static_cast<int>(AnimIndex::DON_KUSU1P_NOBEAT) ||
             base == static_cast<int>(AnimIndex::DON_KUSU2P_NOBEAT) ||
             base == static_cast<int>(AnimIndex::DON_FUKKATU_FACE01) || base == static_cast<int>(AnimIndex::DON_MISS) ||
-            (get_anim_name(i).contains("loop") && !is_kusu_pump(base))) {
+            (get_anim_name(i).contains("loop") && !is_pump(base))) {
             is_looping = true;
         } else {
             if (is_looping) {

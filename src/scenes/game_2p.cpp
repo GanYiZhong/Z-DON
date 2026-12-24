@@ -168,6 +168,11 @@ void Game2PScreen::initialize_chart(const fs::path& song) {
         if (tex.options[SCO::AI_GAME_CHARA_3D]) { // the AI Don's own colours are in its model
             players[1]->use_costume(AI_COSTUME);
         }
+        // the CHN05 AI battle has no GOGO fire on its lanes; Green's (its own tuning table) keeps it
+        const auto green = tex.skin_config_by_name.find("zdon_ai_tuning");
+        if (green == tex.skin_config_by_name.end() || green->second.x == 0.0f) {
+            players[0]->hide_gogo_flame = players[1]->hide_gogo_flame = true;
+        }
         zdon_ai_battle_begin(level);
         global_data.zdon_ai.star = course != parser->metadata.course_data.end() ? course->second.level : 0.0;
     }
