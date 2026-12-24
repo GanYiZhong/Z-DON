@@ -469,7 +469,7 @@ void Player::zdon_ai_manager(double ms_from_start, double current_ms, std::optio
             --battle.roll_hits;
             autoplay_hit_side = autoplay_hit_side == Side::LEFT ? Side::RIGHT : Side::LEFT;
             spawn_hit_effects(DrumType::DON, autoplay_hit_side);
-            if (!zdon_auto_catchup) {
+            if (!zdon_auto_catchup && modifiers.zdon_voice) { // the player's voice option, as on the arcade
                 audio.play_sound(don_hitsound_id, VolumePreset::HITSOUND);
             }
             check_note(ms_from_start, DrumType::DON, current_ms, background);
@@ -502,7 +502,7 @@ void Player::zdon_ai_manager(double ms_from_start, double current_ms, std::optio
                 autoplay_hit_side = autoplay_hit_side == Side::LEFT ? Side::RIGHT : Side::LEFT;
                 spawn_hit_effects(type, autoplay_hit_side);
             }
-            if (!zdon_auto_catchup) {
+            if (!zdon_auto_catchup && modifiers.zdon_voice) { // the player's voice option, as on the arcade
                 audio.play_sound(k == 0 ? don_hitsound_id : kat_hitsound_id, VolumePreset::HITSOUND);
             }
             const size_t before = lane.size();

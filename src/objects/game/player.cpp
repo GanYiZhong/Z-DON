@@ -222,7 +222,7 @@ ResultData Player::get_result_score() {
 static constexpr int MISS_STREAK_TINT = 6; // misses in a row that darken the Don and the background
 
 AnimIndex Player::rest_anim() const {
-    if (is_gogo_time) {
+    if (is_gogo_time && !ending_anim.has_value()) { // as the arcade: a chart that ends in gogo leaves it at the ending
         return AnimIndex::DON_SABI;
     }
     if (miss_streak > 0) { // the arcade's order: gogo, 6 misses, a miss, clear, normal
@@ -338,13 +338,7 @@ void Player::on_demand_anim_finished() {
 
 void Player::on_miss() {
     miss_streak++;
-    if (!is_gogo_time && miss_streak <= MISS_STREAK_TINT) {
-        if (miss_streak == MISS_STREAK_TINT) {
-            apply_anim(AnimIndex::DON_MISS6);
-        } else if ((miss_streak > 0) && (chara->get_animindex() != AnimIndex::DON_MISS_NORMAL)) {
-            apply_anim(AnimIndex::DON_MISS);
-        }
-    }
+    apply_anim(rest_anim()); // a one-shot still playing (the recovery) returns to it
 }
 
 std::string_view Player::ending_kind() {
@@ -382,18 +376,25 @@ void Player::spawn_ending_anim(Background* background) {
         all_good = is_clear && (dan_verdict - 1) % 3 == 2;
     }
     const char* kind;
+    // the arcade's dan has the banner only: the Don keeps its resting motion
+    const auto pose = [this](AnimIndex idx) {
+        if (dan_verdict < 0) {
+            apply_anim(rest_anim());
+            apply_anim(idx);
+        }
+    };
     if (!is_clear) {
         ending_anim.emplace("FailAnimation", "fail_animation", is_2p);
         kind = "fail";
-        apply_anim(AnimIndex::DON_NORM_DOWN);
+        pose(AnimIndex::DON_NORM_DOWN);
     } else if (full) {
         ending_anim.emplace("FCAnimation", "fc_animation", is_2p, all_good, kusudama_partner != nullptr);
         kind = all_good ? "donderful" : "full_combo";
-        apply_anim(AnimIndex::DON_FULL_COMBO);
+        pose(AnimIndex::DON_FULL_COMBO);
     } else {
         ending_anim.emplace("ClearAnimation", "clear_animation", is_2p);
         kind = "clear";
-        apply_anim(AnimIndex::DON_NORM_UP);
+        pose(AnimIndex::DON_NORM_UP);
     }
     if (ending_background && ending_background->wants_handle_ending()) {
         ending_background->handle_ending(player_num, kind);
