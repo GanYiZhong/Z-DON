@@ -144,8 +144,6 @@ YataiDON 本身由它的貢獻者撰寫；**Z-DON 在它之上的修改完全由
 
 ### 練習
 
-參考 PaulSimulator 的特訓模式，只用鼓就能操作。
-
 - **A–B 區段循環**（`zdon_practice_loop`，預設開）：循環外的音符變灰、2 秒前導、循環結束音樂淡出、列出最近幾次與最好的一次。
 - **暫停時**：輸入小節號按 Enter 跳轉、F6（或兩邊咚）固定分歧、咔一次跳 4／8 小節、M 跳到最後一個失誤、音符上方顯示每一下的偏差。
 - BPM／分歧／小節資訊列、可選的節拍器、3D 視角。
@@ -375,7 +373,7 @@ Z-DON 建立在 [YataiDON](https://github.com/Yonokid/YataiDON) 與它所有貢�
 IID、mc08、QBaraki、KabanFriends、DragonRatTiger、Komi、sumandrew、WallK、dpkgluci、Ape、chuchy（osu parser）、
 churrochef（vertical scroll）、cainan（3D don chan）、RyutoSetsujin、Nyannurs、fehpizza（logo）、Radix、Thonktheta、
 SomehowScarlet、SunnyDeez。網站的難易度表資料來自 [YataiDON-Syakai](https://github.com/Yonokid/YataiDON-Syakai)。
-練習模式參考 PaulSimulator 的特訓模式；部分打擊時序的想法來自 GuminTaiko，TJA／osu!taiko 的擴充參考 OpenTaiko、taiko-web 與 osu!。
+部分打擊時序的想法來自 GuminTaiko，TJA／osu!taiko 的擴充參考 OpenTaiko、taiko-web 與 osu!。
 
 使用的函式庫：[raylib](https://www.raylib.com/)、[SDL3](https://github.com/libsdl-org/SDL)、[SQLite](https://www.sqlite.org/)、
 [RapidJSON](https://github.com/Tencent/rapidjson)、[toml++](https://github.com/marzer/tomlplusplus)、[spdlog](https://github.com/gabime/spdlog)、

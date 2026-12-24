@@ -649,7 +649,7 @@ YataiDONNijiiro `b3f266ab` → `f2ad6143`、PyTaikoGreen `5f74d795` → `f588cb4
 - Lua：`tex.ai_battle()` → table（level、state、section、count、live_p/live_ai、wins_p/wins_ai、total_*、finished、result、sections[]）。
 - 上游的 Screens::AI_GAME / PlayerNum::AI 是空殼，沒用（遊玩版面沿用 GAME_2P）；AI_SELECT 是 PyTaiko 留下的名字，Nijiiro 的 coin_overlay 與 entry 說明（entry_ai_battle_comment_*）已認得。
 
-## 2026-10-31 特訓（參考 PaulSimulator 的特訓模式）、等速、成績旗標、搜尋面板
+## 2026-10-31 特訓、等速、成績旗標、搜尋面板
 - 共用：`objects/global/zdon_hud.*`（引擎自己畫的小面板＋快取文字，日英中韓內建字串，skin 的 `zdon_<key>` 文字可覆寫），所以任何 skin 都看得到。
 - 特訓暫停時：數字鍵輸入小節號（Enter 跳、Backspace 刪、Esc 取消，輸入框開著時鼓不作用）；F6 把整首固定成 普通→玄人→達人→自動（分歧譜才有；重新開始仍保留）；音符上方顯示每一下的偏差 ms（藍＝早、橘＝晚，兩排錯開）。
 - 循環：A→B 之外的音符變灰（`Player::zdon_dim_range`）；只有 A 沒有後面的點＝A 到曲末循環（曲末＋1.5 s 跳回 A，`zdon_loop.to_end`）；每次繼續/循環至少 2 秒預備（往前多退幾小節）、音樂 0.9 秒淡入。

@@ -171,8 +171,6 @@ so the picture does not change, and measured on real hardware.
 
 ### Practice
 
-Modelled on PaulSimulator's training mode; usable with a drum alone.
-
 - **A–B section loop** (`zdon_practice_loop`, on by default): notes outside the loop are greyed, 2 s lead-in, music fades
   out at the loop end, recent passes and the best pass are listed.
 - **While paused**: type a bar number and Enter to jump, F6 (or both dons) to fix the branch, ka steps 4 / 8 bars,
@@ -432,9 +430,8 @@ Z-DON is built on the work of [YataiDON](https://github.com/Yonokid/YataiDON) an
 IID, mc08, QBaraki, KabanFriends, DragonRatTiger, Komi, sumandrew, WallK, dpkgluci, Ape, chuchy (osu parser),
 churrochef (vertical scroll), cainan (3D don chan), RyutoSetsujin, Nyannurs, fehpizza (logo), WilliamDavi (icon), Radix, Thonktheta,
 SomehowScarlet, SunnyDeez. The website's difficulty table data comes from
-[YataiDON-Syakai](https://github.com/Yonokid/YataiDON-Syakai). The practice mode is modelled on PaulSimulator's
-training mode; some hit timing ideas come from GuminTaiko, and the TJA / osu!taiko additions follow OpenTaiko,
-taiko-web and osu!.
+[YataiDON-Syakai](https://github.com/Yonokid/YataiDON-Syakai). Some hit timing ideas come from
+GuminTaiko, and the TJA / osu!taiko additions follow OpenTaiko, taiko-web and osu!.
 
 Libraries: [raylib](https://www.raylib.com/), [SDL3](https://github.com/libsdl-org/SDL), [SQLite](https://www.sqlite.org/),
 [RapidJSON](https://github.com/Tencent/rapidjson), [toml++](https://github.com/marzer/tomlplusplus), [spdlog](https://github.com/gabime/spdlog),
