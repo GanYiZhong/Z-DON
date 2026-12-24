@@ -25,6 +25,8 @@ public:
         }
     }
 
+    int drum_index() const { return player_index; }
+
     // the player's overlay pass runs before the screen draws the large drums over it: drawn later, by
     // PracticePlayer::draw_large_drum_hits, or the don / ka colour never shows
     void draw(float /*y*/) override {}
@@ -83,10 +85,7 @@ public:
     }
 
     void spawn_hit_effects(DrumType drum_type, Side side) override {
-        lane_hit_effect = LaneHitEffect(drum_type, Judgments::BAD); // judgment parameter workaround
-        if (draw_drum_hit_list.size() < 4) {
-            draw_drum_hit_list.push_back(std::make_unique<DrumHitEffect>(drum_type, side));
-        }
+        Player::spawn_hit_effects(drum_type, side);
         spawn_scrobble_effect(drum_type, side, static_cast<int>(player_num) - 1);
     }
 
@@ -100,9 +99,12 @@ public:
     }
 
     void spawn_scrobble_effect(DrumType drum_type, Side side, int player_index) {
-        if (draw_drum_hit_list.size() < 4) {
-            draw_drum_hit_list.push_back(std::make_unique<PracticeDrumHitEffect>(drum_type, side, player_index));
-        }
+        // one flash per pad of each large drum, started again by every hit, as in the other modes
+        std::erase_if(draw_drum_hit_list, [&](const auto& hit) {
+            const auto* p = dynamic_cast<const PracticeDrumHitEffect*>(hit.get());
+            return p && p->is_pad(drum_type, side) && p->drum_index() == player_index;
+        });
+        draw_drum_hit_list.push_back(std::make_unique<PracticeDrumHitEffect>(drum_type, side, player_index));
     }
 };
 
