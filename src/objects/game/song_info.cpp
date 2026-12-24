@@ -129,6 +129,13 @@ SongInfo::~SongInfo() {
     }
 }
 
+void SongInfo::restart() {
+    start_ms = -1.0;
+    if (fade) {
+        fade->start();
+    }
+}
+
 void SongInfo::update(double current_ms) {
     if (start_ms < 0.0) {
         start_ms = current_ms;
@@ -293,8 +300,13 @@ SongNum::SongNum(int value, SC key, const std::string& config_key) {
         height = 0.0f;
         return;
     }
-    const SkinInfo* text_cfg = font_manager.get_text_info(config_key);
-    std::string fmt = text_cfg && !text_cfg->text.empty() ? font_manager.get_text_label(config_key) : "{0}";
+    std::string label = config_key;
+    const SkinInfo* text_cfg = font_manager.get_text_info(label);
+    if (!text_cfg && label == "song_num_max_game") { // the label the skins really have
+        label = "song_num_max";
+        text_cfg = font_manager.get_text_info(label);
+    }
+    std::string fmt = text_cfg && !text_cfg->text.empty() ? font_manager.get_text_label(label) : "{0}";
     fill_song_num(fmt, value);
     text = std::make_unique<OutlinedText>(fmt, cfg->font_size, Color::WHITE, Color::BLACK, false, skin_outline(*cfg));
     width = text->width;

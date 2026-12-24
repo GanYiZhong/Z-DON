@@ -869,7 +869,7 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
                     note_type = NoteType::KAT_L;
                 }
             }
-            if (note_type == NoteType::BALLOON_HEAD || is_balloon) {
+            if (note_type == NoteType::BALLOON_HEAD) { // the note's own: a balloon running now is another note
                 note_type = NoteType::DON_L;
             }
             if (!rainbow_arc) {

@@ -54,6 +54,7 @@ private:
     std::optional<DanInfoCache> dan_info_cache;
 
     DanBetween between;
+    bool title_shown = false; // the title plate of this song is up: its cycle started
 
     std::optional<DanGameLua> draw_seq;
 

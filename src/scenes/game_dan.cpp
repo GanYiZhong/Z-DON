@@ -207,8 +207,11 @@ void DanGameScreen::begin_song_presentation(const DanSongEntry& entry, int song_
     const std::string& lang = global_data.config->general.language;
     current_song_title = localized_text(parser->metadata.title, lang, LocalizedTextFallback::ENGLISH_OR_FIRST);
     std::string subtitle = localized_text(parser->metadata.subtitle, lang, LocalizedTextFallback::NONE);
-    song_info = SongInfo(current_song_title, subtitle, parser->metadata.subtitle_full_display, entry.genre_index - 1,
-                         song_number, 0, entry.genre_label);
+    song_info = SongInfo(
+        current_song_title, subtitle, parser->metadata.subtitle_full_display, entry.genre_index - 1, song_number,
+        static_cast<int>(std::ssize(global_data.session_data[static_cast<int>(global_data.player_num)].dan.songs)),
+        entry.genre_label);
+    title_shown = false;
 
     if (between.is_held()) { // closed over the last song's outro
         between.release(get_current_ms());
@@ -759,6 +762,10 @@ std::optional<Screens> DanGameScreen::update() {
         }
         last_combo = combo;
         song_max_combo = std::max(song_max_combo, combo - song_combo_base);
+        if (!title_shown && between.song_may_start()) { // the plate comes in at the start of its cycle
+            title_shown = true;
+            song_info.restart();
+        }
         song_info.update(current_ms);
         update_skip_dan();
     }
@@ -988,11 +995,17 @@ void DanGameScreen::update_skip_dan() {
     if (skip_lane == PlayerNum::ALL) {
         return;
     }
-    const bool course_over =
-        song_index >= std::ssize(global_data.session_data[static_cast<int>(global_data.player_num)].dan.songs) - 1 &&
-        notes_over();
-    if (!skipped && !clock.is_paused() && !course_over) {
-        poll_skip_dan();
+    // as the arcade: from the doors' opening to the song's last note, each song counting afresh
+    if (!skipped && !clock.is_paused()) {
+        if (between.song_may_start() && !notes_over()) {
+            poll_skip_dan();
+        } else {
+            skip_count = 0;
+            skip_last = -1;
+            skip_text.reset();
+            while (is_l_kat_pressed(skip_lane) || is_r_kat_pressed(skip_lane)) { // not kept for the next song
+            }
+        }
     }
     push_skip_state();
 }

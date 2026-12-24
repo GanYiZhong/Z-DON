@@ -66,7 +66,8 @@ void GameScreen::on_screen_start() {
     load_hitsounds();
     warm_play_scripts();
     song_info = SongInfo(session_data.song_title, session_data.song_subtitle, parser->metadata.subtitle_full_display,
-                         session_data.genre_index, global_data.credit.songs_played + 1, 0, session_data.genre_label);
+                         session_data.genre_index, global_data.credit.songs_played + 1,
+                         global_data.config->limits.song_limit, session_data.genre_label); // 0: no total
     result_transition = ResultTransition(scene_player_num());
     ai_cover_start_ms = -1.0;
     bpm = parser->metadata.bpm;
@@ -1223,7 +1224,7 @@ void GameScreen::end_song(double end_time, double transition_delay, BackgroundNo
 void GameScreen::update_gameplay(double current_ms) {
     poll_pending_song();
     for (const auto& player : players) {
-        player->zdon_input_closed = result_transition.is_started;
+        player->zdon_input_closed = result_transition.is_started || skipped; // the arcade's: a skip mutes the drum
     }
     if (transition->is_finished()) {
         start_song(clock.position());

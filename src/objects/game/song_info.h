@@ -46,6 +46,7 @@ public:
     SongInfo& operator=(SongInfo&& other) noexcept;
     ~SongInfo();
 
+    void restart(); // the title / song number cycle from its start
     void update(double current_ms);
     void draw(float, float) { draw(); } // merge 09db50f: upstream's Lua song info took a position
     void draw();
