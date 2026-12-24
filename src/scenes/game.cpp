@@ -788,7 +788,7 @@ void GameScreen::save_score(const std::string& player_id, PlayerNum player_num) 
             result.prev_known = true;
         }
 
-        // Z-DON: the AI battle's song starts later (zdon_ai_end_delay) than the one a replay plays in
+        // Z-DON: the AI battle's song starts later than the one a replay plays in
         constexpr double kReplayStartDelay = 1000.0;
         InputLog log = target->input_log;
         if (start_delay > kReplayStartDelay) {
@@ -1223,8 +1223,11 @@ void GameScreen::end_song(double end_time, double transition_delay, BackgroundNo
 
 void GameScreen::update_gameplay(double current_ms) {
     poll_pending_song();
+    // the arcade's: the drum is dead behind the opening curtain (but not for a chart whose notes come that early)
+    const bool curtain = !transition->is_finished();
     for (const auto& player : players) {
-        player->zdon_input_closed = result_transition.is_started || skipped; // the arcade's: a skip mutes the drum
+        player->zdon_input_closed = result_transition.is_started || skipped || // the arcade's: a skip mutes the drum
+                                    (curtain && clock.position() < player->zdon_first_note_ms() - kInputBeforeNoteMs);
     }
     if (transition->is_finished()) {
         start_song(clock.position());

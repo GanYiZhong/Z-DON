@@ -105,7 +105,8 @@ public:
     static constexpr double kDanResultMs = 2500.0; // dan: the last note to the course's banner (the arcade's)
     static constexpr double kBordersEndMs =
         200.0; // dan: the last note to its borders' verdict (a late hit still counts)
-    static constexpr double kSongResultMs = 1500.0; // the last note to the clear / fail banner (the arcade's)
+    static constexpr double kInputBeforeNoteMs = 500.0; // the drum is live at the latest this long before a note
+    static constexpr double kSongResultMs = 1500.0;     // the last note to the clear / fail banner (the arcade's)
     double song_fade_start_ms = -1.0;
     bool song_tail_playing();                        // a song still going at the result's time fades out over 2 s first
     static constexpr double kZdonAiCutinMs = 2600.0; // the AI battle cut-in (skin ai_battle.lua END) before the ending

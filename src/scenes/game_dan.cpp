@@ -764,7 +764,13 @@ std::optional<Screens> DanGameScreen::update() {
     resync_song(current_ms);
 
     if (!failed_out) {
-        players[0]->zdon_input_closed = result_transition.is_started;
+        // the arcade's: between the songs the drum is dead, from 2.5 s after the last note until the next song's audio
+        const bool more_songs =
+            song_index + 1 < std::ssize(global_data.session_data[static_cast<int>(global_data.player_num)].dan.songs);
+        const bool before_song =
+            !song_started && clock.position() < players[0]->zdon_first_note_ms() - kInputBeforeNoteMs;
+        const bool after_song = more_songs && clock.position() >= players[0]->end_time + 2500.0;
+        players[0]->zdon_input_closed = result_transition.is_started || before_song || after_song;
         players[0]->update(clock.position(), current_ms, background);
         global_data.zdon_song_pos_ms = clock.position(); // Z-DON: the skin's song progress (zdon_lua.cpp)
         // the course's combo goes on from song to song; a song's own starts at 0

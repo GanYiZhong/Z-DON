@@ -48,13 +48,13 @@ void Game2PScreen::initialize_chart(const fs::path& song) {
     start_delay = (song.extension() == ".osu") ? 0 : start_delay;
     // Z-DON AI battle (also on a restart): 2P plays 1P's chart
     const bool ai_battle = global_data.zdon_ai.requested || global_data.zdon_ai.active;
-    // skin_config zdon_ai_end_delay (Green): the cabinet's song starts 3 s after the battle screen appears
-    if (ai_battle && start_delay > 0 && zdon_ai_end_delay_on()) {
+    // the cabinet's song starts 3 s after the battle screen appears
+    if (ai_battle && start_delay > 0) {
         start_delay = 3000.0;
         // skin_config zdon_ai_start_delay_ms (Green): the song starts 3.37 s after the arena reveal (footage
         // Tl7g8XXXvAM: reveal 136.63 s, song 140.0 s)
         if (const auto it = tex.skin_config_by_name.find("zdon_ai_start_delay_ms");
-            it != tex.skin_config_by_name.end() && it->second.x > 0.0f) {
+            zdon_ai_end_delay_on() && it != tex.skin_config_by_name.end() && it->second.x > 0.0f) {
             start_delay = it->second.x;
         }
     }
@@ -95,8 +95,13 @@ void Game2PScreen::initialize_chart(const fs::path& song) {
     live_p2p_ack = live_p2p_sent = 0;
     live_p2p_last = -1e9;
     live_first_direct = live_first_server = 0;
-    parser = std::make_shared<SongParser>(song, delay, PlayerNum::P1);
-    parser_2p = std::make_shared<SongParser>(song, delay, PlayerNum::P2);
+    // the arcade's: the 1P / 2P versions of a chart are for two players on the same course; two different ones, or the
+    // AI battle, play the single player's
+    const bool duet =
+        online || (!ai_battle && global_data.session_data[static_cast<int>(PlayerNum::P1)].selected_difficulty ==
+                                     global_data.session_data[static_cast<int>(PlayerNum::P2)].selected_difficulty);
+    parser = std::make_shared<SongParser>(song, delay, duet ? PlayerNum::P1 : PlayerNum::ALL);
+    parser_2p = std::make_shared<SongParser>(song, delay, duet ? PlayerNum::P2 : PlayerNum::ALL);
 
     initialize_song_movie();
     set_session_song_info(PlayerNum::P1);
