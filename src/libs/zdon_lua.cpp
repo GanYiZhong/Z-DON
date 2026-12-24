@@ -121,6 +121,7 @@ void register_zdon_lua_bindings(sol::table& tex) {
     //   level (tuning level 1..11), condition (1..5), state (0 neutral, 1 the player leads, 2 the player trails),
     //   tug (clamp(player - AI + 9, 1, 17) of the open section), section (1-based, count+1 when done), count,
     //   live_p, live_ai (the open section's points), wins_p, wins_ai, finished, result (finished: "win" / "lose"),
+    //   board_p, board_ai = { good, ok, bad, drumroll } of the open section (of the last one at the end)
     //   total_p, total_ai, judge_p, judge_ai = { good, ok, bad, drumroll }
     //   sections = { {p=, ai=, winner= -1 open / 0 player / 1 AI, crown= 0..3, end_ms=,
     //                 good=, ok=, bad=, roll= (the player's judges in it), score= (the player's score in it),
@@ -147,11 +148,6 @@ void register_zdon_lua_bindings(sol::table& tex) {
             std::array<int, 4> j{};
             if (i < b.section_judge.size()) {
                 j = b.section_judge[i];
-            }
-            if (open) {
-                for (int k = 0; k < 4; ++k) {
-                    j[k] = b.judge_p[k] - b.base_judge[k];
-                }
             }
             sol::table sec = lua.create_table_with("p", p, "ai", a, "winner", b.winners[i], "crown",
                                                    i < b.crowns.size() ? b.crowns[i] : 0, "end_ms", b.bounds[i]);
@@ -184,6 +180,13 @@ void register_zdon_lua_bindings(sol::table& tex) {
         t["live_p"] = b.live_p;
         t["live_ai"] = b.live_ai;
         t["judge_p"] = lua.create_table_with(1, b.judge_p[0], 2, b.judge_p[1], 3, b.judge_p[2], 4, b.judge_p[3]);
+        // the arcade's score boards: the open section's counts, the last one's once the battle is over
+        const size_t board = std::min(static_cast<size_t>(b.section), b.bounds.size() - 1);
+        const auto counts = [&lua](const std::array<int, 4>& c) {
+            return lua.create_table_with(1, c[0], 2, c[1], 3, c[2], 4, c[3]);
+        };
+        t["board_p"] = counts(b.section_judge[board]);
+        t["board_ai"] = counts(b.section_judge_ai[board]);
         t["judge_ai"] = lua.create_table_with(1, b.judge_ai[0], 2, b.judge_ai[1], 3, b.judge_ai[2], 4, b.judge_ai[3]);
         t["wins_p"] = wins_p;
         t["wins_ai"] = wins_ai;

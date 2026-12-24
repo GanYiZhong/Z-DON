@@ -583,7 +583,8 @@ void zdon_ai_battle_begin(int level) {
     b.condition = zdon_ai_condition();
 }
 
-static void make_sections(const std::vector<double>& note_times, const std::vector<double>& bar_times) {
+static void make_sections(const std::vector<double>& note_times, const std::vector<double>& bar_times,
+                          double chart_last_ms) {
     auto& b = global_data.zdon_ai;
     const size_t n = note_times.size();
     // 5 sections from 200 notes (music_ai_section's usual split); a skin's "zdon_ai_rules" x overrides it
@@ -596,7 +597,7 @@ static void make_sections(const std::vector<double>& note_times, const std::vect
     // chart's start; section i ends at SyusetsuJustTime(NumberOfSyousetsuByTime((i + 1) * step) + 1), the bar line
     // that starts the measure after the one holding that time; the last one ends 500 ms after the last note
     const double first = note_times.front();
-    const double last = note_times.back();
+    const double last = std::max(note_times.back(), chart_last_ms); // a closing roll or balloon counts to its end
     const double step = (last + 500.0) / static_cast<double>(count);
     for (size_t s = 1; s < count; ++s) {
         const double at = step * static_cast<double>(s);
@@ -617,6 +618,7 @@ static void make_sections(const std::vector<double>& note_times, const std::vect
     b.winners.assign(b.bounds.size(), -1);
     b.crowns.assign(b.bounds.size(), 0);
     b.section_judge.assign(b.bounds.size(), {0, 0, 0, 0});
+    b.section_judge_ai.assign(b.bounds.size(), {0, 0, 0, 0});
     b.section_score.assign(b.bounds.size(), 0);
     spdlog::info("[zdon_ai] tuning level {}, condition {}: {} notes, {} sections", b.level, b.condition, n,
                  b.bounds.size());
@@ -633,9 +635,7 @@ void zdon_ai_note_judged(bool ai, double hit_ms, int judge) {
     }
     const ZdonAiTuning& t = zdon_ai_tuning(b.level);
     (ai ? b.points_ai : b.points_p)[s] += judge == 0 ? t.ryo : judge == 1 ? t.ka : t.fuka;
-    if (!ai) {
-        b.section_judge[s][judge]++;
-    }
+    (ai ? b.section_judge_ai : b.section_judge)[s][judge]++;
 }
 
 void zdon_ai_battle_update(double chart_ms, const Player& player, const Player& ai) {
@@ -671,7 +671,7 @@ void zdon_ai_battle_update(double chart_ms, const Player& player, const Player& 
         if (times.empty()) {
             return; // the song has not started
         }
-        make_sections(times, ai.zdon_bar_times());
+        make_sections(times, ai.zdon_bar_times(), ai.end_time);
         if (zdon_ai_end_delay_on()) {
             ready_voice_cue();
             ready_se_pending = true;
@@ -721,7 +721,14 @@ void zdon_ai_battle_update(double chart_ms, const Player& player, const Player& 
     }
 
     // a section closes once its notes are all judged on both sides
-    const auto open_note = [&b](const Player& p) { return p.zdon_first_note_ms() + 0.5 < b.bounds[b.section]; };
+    // (a roll or balloon still running keeps it open too, as on the arcade)
+    const auto open_note = [&b](const Player& p) {
+        return p.zdon_rolling() || p.zdon_first_note_ms() + 0.5 < b.bounds[b.section];
+    };
+    if (b.section < static_cast<int>(b.bounds.size())) {
+        b.section_judge[b.section][3] = b.judge_p[3] - b.base_judge[3];
+        b.section_judge_ai[b.section][3] = b.judge_ai[3] - b.base_roll_ai;
+    }
     while (b.section < static_cast<int>(b.bounds.size()) && chart_ms >= b.bounds[b.section] &&
            (battle_conceded || (!open_note(player) && !open_note(ai)))) {
         const int s = b.section;
@@ -729,11 +736,11 @@ void zdon_ai_battle_update(double chart_ms, const Player& player, const Player& 
         b.tug = std::clamp(b.points_p[s] - b.points_ai[s] + 9, 1, 17);
         b.winners[s] = (battle_conceded || b.tug < 9) ? 1 : 0;
         b.crowns[s] = section_crown(b.section_judge[s][0], b.section_judge[s][1], b.section_judge[s][2]);
-        b.section_judge[s][3] = b.judge_p[3] - b.base_judge[3];
         static std::mt19937 momentum_rng{std::random_device{}()};
         const int push = std::uniform_int_distribution<int>(2, 4)(momentum_rng);
         b.momentum += b.winners[s] == 1 ? -push : push;
         b.base_judge = b.judge_p;
+        b.base_roll_ai = b.judge_ai[3];
         b.section_score[s] = player.get_score() - b.base_score;
         b.base_score = player.get_score();
         const bool more = b.section + 1 < static_cast<int>(b.bounds.size());

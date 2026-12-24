@@ -187,11 +187,12 @@ struct GlobalData {
         int judged_ai = 0;     // the AI's judged notes when the state was last looked at
         double roll_ms = -1.0; // the player's hits on the roll / balloon that starts here, for the AI to follow
         int roll_hits = 0;
-        std::vector<double> bounds;                    // each section's end, chart ms
-        std::vector<int> points_p, points_ai, winners; // per section; winners: -1 open, 0 player, 1 AI
-        std::vector<int> crowns;                       // per section: the player's crown 0 none .. 3 donderful
-        std::vector<std::array<int, 4>> section_judge; // per section: the player's good, ok, bad, drumroll
-        std::vector<int> section_score;                // per section: the player's score in it
+        std::vector<double> bounds;                       // each section's end, chart ms
+        std::vector<int> points_p, points_ai, winners;    // per section; winners: -1 open, 0 player, 1 AI
+        std::vector<int> crowns;                          // per section: the player's crown 0 none .. 3 donderful
+        std::vector<std::array<int, 4>> section_judge;    // per section: the player's good, ok, bad, drumroll
+        std::vector<std::array<int, 4>> section_judge_ai; // the AI's
+        std::vector<int> section_score;                   // per section: the player's score in it
         // the best play's record per section (score, good, ok, bad, drumroll) from before this play, empty: none;
         // new_best: this play beat that play's score (it is the record now)
         std::vector<std::array<int, 5>> section_best;
@@ -204,6 +205,7 @@ struct GlobalData {
         int base_score = 0; // the player's score at the section's start
         int section = 0;
         std::array<int, 4> base_judge{};          // the player's good / ok / bad / drumroll at the section's start
+        int base_roll_ai = 0;                     // the AI's drumroll hits at the section's start
         int live_p = 0, live_ai = 0;              // the current section's points so far
         std::array<int, 4> judge_p{}, judge_ai{}; // good, ok, bad, drumroll hits so far (score boards)
         bool finished = false;

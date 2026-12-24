@@ -1099,8 +1099,8 @@ void GameScreen::draw_skip() {
 
 bool GameScreen::song_tail_playing() {
     constexpr double FADE_MS = 2000.0;
-    if (global_data.config->general.fast_transitions || global_data.zdon_ai.active || zdon_record::active() ||
-        !song_music || !audio.is_sound_playing(*song_music)) {
+    if (global_data.config->general.fast_transitions || (global_data.zdon_ai.active && zdon_ai_end_delay_on()) ||
+        zdon_record::active() || !song_music || !audio.is_sound_playing(*song_music)) {
         return false;
     }
     // the arcade's: the fade waits for the chart's last measure to end
