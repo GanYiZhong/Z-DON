@@ -269,6 +269,11 @@ public:
     bool is_zdon_ai() const { return zdon_ai != nullptr; }
     std::vector<double> zdon_note_times() const; // the don/ka notes' hit times, sorted
     bool zdon_rolling() const { return is_drumroll || is_balloon; }
+    // the first thing to hit, a roll or balloon included; infinity: none
+    double zdon_first_hit_ms() const {
+        const double note = zdon_first_note_ms();
+        return other_notes.empty() ? note : std::min(note, other_notes.front().hit_ms);
+    }
     double zdon_first_note_ms() const;          // the first don/ka note not judged yet; infinity: none
     std::vector<double> zdon_bar_times() const; // the bar lines' times, sorted
 

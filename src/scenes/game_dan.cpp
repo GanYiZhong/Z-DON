@@ -213,18 +213,25 @@ void DanGameScreen::begin_song_presentation(const DanSongEntry& entry, int song_
         entry.genre_label);
     title_shown = false;
 
+    // a chart whose first note comes before the audio by more than the doors allow: it waits for the open doors
+    constexpr double SEEN_BEFORE_NOTE_MS = 1500.0;
+    const double at_open = parser->metadata.offset * 1000.0 + global_data.config->general.audio_offset + start_delay -
+                           DanBetween::MUSIC_AFTER_OPEN_MS;
+    const double late = std::max(0.0, at_open - (players[0]->zdon_first_hit_ms() - SEEN_BEFORE_NOTE_MS));
+    const double after_open = DanBetween::MUSIC_AFTER_OPEN_MS + late - start_delay;
+
     if (between.is_held()) { // closed over the last song's outro
         between.release(get_current_ms());
-        reset_song_clock(DanBetween::HELD_OPEN_MS + DanBetween::MUSIC_AFTER_OPEN_MS - start_delay);
+        reset_song_clock(DanBetween::HELD_OPEN_MS + after_open);
         return;
     }
     if (song_number == 1) { // the course opens on doors already closed
         between.start_closed(get_current_ms(), current_song_title, subtitle, parser->metadata.subtitle_full_display);
-        reset_song_clock(DanBetween::FIRST_OPEN_MS + DanBetween::MUSIC_AFTER_OPEN_MS - start_delay);
+        reset_song_clock(DanBetween::FIRST_OPEN_MS + after_open);
         return;
     }
     between.start(get_current_ms(), current_song_title, subtitle, parser->metadata.subtitle_full_display);
-    reset_song_clock(DanBetween::SONG_OPEN_MS + DanBetween::MUSIC_AFTER_OPEN_MS - start_delay);
+    reset_song_clock(DanBetween::SONG_OPEN_MS + after_open);
 }
 
 void DanGameScreen::close_doors_over_outro(const DanSongEntry& next) {
@@ -768,7 +775,7 @@ std::optional<Screens> DanGameScreen::update() {
         const bool more_songs =
             song_index + 1 < std::ssize(global_data.session_data[static_cast<int>(global_data.player_num)].dan.songs);
         const bool before_song =
-            !song_started && clock.position() < players[0]->zdon_first_note_ms() - kInputBeforeNoteMs;
+            !song_started && clock.position() < players[0]->zdon_first_hit_ms() - kInputBeforeNoteMs;
         const bool after_song = more_songs && clock.position() >= players[0]->end_time + 2500.0;
         players[0]->zdon_input_closed = result_transition.is_started || before_song || after_song;
         players[0]->update(clock.position(), current_ms, background);

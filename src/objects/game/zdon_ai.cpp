@@ -722,9 +722,15 @@ void zdon_ai_battle_update(double chart_ms, const Player& player, const Player& 
 
     // a section closes once its notes are all judged on both sides
     // (a roll or balloon still running keeps it open too, as on the arcade)
-    const auto open_note = [&b](const Player& p) {
-        return p.zdon_rolling() || p.zdon_first_note_ms() + 0.5 < b.bounds[b.section];
+    // (a chart whose last roll is never closed must not hold the battle open)
+    const double all_over = std::max(player.end_time, ai.end_time) + 500.0;
+    const auto open_note = [&b, chart_ms, all_over](const Player& p) {
+        return (p.zdon_rolling() && chart_ms < all_over) || p.zdon_first_note_ms() + 0.5 < b.bounds[b.section];
     };
+    // the last branch is decided: the route played can end earlier than the longest one
+    if (all_over < b.bounds.back()) {
+        b.bounds.back() = b.bounds.size() > 1 ? std::max(all_over, b.bounds[b.bounds.size() - 2]) : all_over;
+    }
     if (b.section < static_cast<int>(b.bounds.size())) {
         b.section_judge[b.section][3] = b.judge_p[3] - b.base_judge[3];
         b.section_judge_ai[b.section][3] = b.judge_ai[3] - b.base_roll_ai;

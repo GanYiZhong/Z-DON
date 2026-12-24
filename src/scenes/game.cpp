@@ -789,7 +789,6 @@ void GameScreen::save_score(const std::string& player_id, PlayerNum player_num) 
         }
 
         // Z-DON: the AI battle's song starts later than the one a replay plays in
-        constexpr double kReplayStartDelay = 1000.0;
         InputLog log = target->input_log;
         if (start_delay > kReplayStartDelay) {
             for (auto& hit : log) {
@@ -823,7 +822,11 @@ void GameScreen::save_score(const std::string& player_id, PlayerNum player_num) 
         if (auto& g = zdon_ghost[std::clamp(static_cast<int>(player_num), 0, 3)];
             !skipped && !g.rec.empty() && (!previous || score.score > previous->score)) {
             g.rec.emplace_back(static_cast<float>(std::max<double>(clock.position(), g.rec.back().first)), score.score);
-            scores_manager.set_zdon_ghost(sd.song_hash, sd.selected_difficulty, player_id, g.rec);
+            auto curve = g.rec;
+            for (auto& point : curve) { // kept in a normal play's time, as the replay above
+                point.first -= static_cast<float>(std::max(0.0, start_delay - kReplayStartDelay));
+            }
+            scores_manager.set_zdon_ghost(sd.song_hash, sd.selected_difficulty, player_id, curve);
         }
         if (profile) {
             result.submitted = true;
@@ -1227,7 +1230,7 @@ void GameScreen::update_gameplay(double current_ms) {
     const bool curtain = !transition->is_finished();
     for (const auto& player : players) {
         player->zdon_input_closed = result_transition.is_started || skipped || // the arcade's: a skip mutes the drum
-                                    (curtain && clock.position() < player->zdon_first_note_ms() - kInputBeforeNoteMs);
+                                    (curtain && clock.position() < player->zdon_first_hit_ms() - kInputBeforeNoteMs);
     }
     if (transition->is_finished()) {
         start_song(clock.position());
@@ -1383,6 +1386,9 @@ void GameScreen::zdon_ghost_update() {
                 const SessionData& sd = global_data.session_data[static_cast<int>(player->player_num)];
                 g.best = scores_manager.get_zdon_ghost(sd.song_hash, sd.selected_difficulty,
                                                        get_player_id(player->player_num));
+                for (auto& point : g.best) { // the AI battle's song starts later than a normal play's
+                    point.first += static_cast<float>(std::max(0.0, start_delay - kReplayStartDelay));
+                }
             }
         }
         if (!g.rec.empty() && t < g.rec.back().first - 500.0) {

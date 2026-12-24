@@ -1569,6 +1569,9 @@ void Player::handle_gogotime(double ms_from_start, const TimelineObject& timelin
         // one burst for both players, as on the arcade: two in the same place shone twice as bright
         if (!kusudama_partner || !kusudama_partner->fireworks.has_value()) {
             fireworks = Fireworks();
+        } else if (is_2p) { // the lane drawn last has it, or the 2P lane would cover a part
+            fireworks = std::move(kusudama_partner->fireworks);
+            kusudama_partner->fireworks.reset();
         }
         apply_anim(AnimIndex::DON_SABI);
         apply_anim(AnimIndex::DON_SABI_START);
