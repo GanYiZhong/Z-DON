@@ -113,6 +113,7 @@ private:
     void open_oni();
     void navigate_difficulty_left();
     void navigate_difficulty_right();
+    void apply_ura_mode();
     bool has_course(Difficulty d) const;
     void start_background_diffs();
     void decide_course();

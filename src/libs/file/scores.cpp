@@ -34,8 +34,8 @@ static bool zdon_column_type_is_integer(sqlite3* db, const char* table) {
     return type == "INTEGER";
 }
 
-static bool zdon_rebuild_with_text_id(sqlite3* db, const char* table, const std::regex& id_column,
-                                      const char* replacement) {
+static bool zdon_rebuild_table(sqlite3* db, const char* table, const std::regex& column, const char* replacement,
+                               const char* what) {
     std::string create_sql;
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?;", -1, &stmt,
@@ -47,14 +47,12 @@ static bool zdon_rebuild_with_text_id(sqlite3* db, const char* table, const std:
     }
     sqlite3_finalize(stmt);
     const std::regex table_name(std::string(R"(^\s*CREATE\s+TABLE\s+"?)") + table + R"("?\s*\()", std::regex::icase);
-    if (!std::regex_search(create_sql, id_column) || !std::regex_search(create_sql, table_name)) {
-        spdlog::warn("ScoresManager: {}.player_id is INTEGER but its definition wasn't recognised; left as it is",
-                     table);
+    if (!std::regex_search(create_sql, column) || !std::regex_search(create_sql, table_name)) {
+        spdlog::warn("ScoresManager: the definition of {} wasn't recognised ({}); left as it is", table, what);
         return false;
     }
     const std::string tmp = std::string(table) + "_zdon_text";
-    std::string new_sql =
-        std::regex_replace(create_sql, id_column, replacement, std::regex_constants::format_first_only);
+    std::string new_sql = std::regex_replace(create_sql, column, replacement, std::regex_constants::format_first_only);
     new_sql =
         std::regex_replace(new_sql, table_name, "CREATE TABLE " + tmp + "(", std::regex_constants::format_first_only);
     const std::string sql = "BEGIN; DROP TABLE IF EXISTS " + tmp + "; " + new_sql + "; INSERT INTO " + tmp +
@@ -63,13 +61,71 @@ static bool zdon_rebuild_with_text_id(sqlite3* db, const char* table, const std:
     char* err = nullptr;
     const bool ok = sqlite3_exec(db, sql.c_str(), nullptr, nullptr, &err) == SQLITE_OK;
     if (ok) {
-        spdlog::info("ScoresManager: {}.player_id is now TEXT", table);
+        spdlog::info("ScoresManager: {} rebuilt: {}", table, what);
     } else {
-        spdlog::error("ScoresManager: fixing {}.player_id failed: {}", table, err ? err : "?");
+        spdlog::error("ScoresManager: rebuilding {} ({}) failed: {}", table, what, err ? err : "?");
         sqlite3_exec(db, "ROLLBACK;", nullptr, nullptr, nullptr);
     }
     sqlite3_free(err);
     return ok;
+}
+
+static bool zdon_backup(sqlite3* db, const std::string& backup) {
+    std::error_code ec;
+    if (fs::exists(backup, ec)) {
+        return true;
+    }
+    const std::string vacuum = "VACUUM INTO '" + backup + "';";
+    if (sqlite3_exec(db, vacuum.c_str(), nullptr, nullptr, nullptr) != SQLITE_OK) {
+        spdlog::error("ScoresManager: could not copy the database to {}: {}", backup, sqlite3_errmsg(db));
+        return false;
+    }
+    spdlog::info("ScoresManager: copied the database to {}", backup);
+    return true;
+}
+
+// Rebuilding players must not touch the scores that refer to it
+class ZdonForeignKeysOff {
+    sqlite3* db;
+    bool were_on = false;
+
+public:
+    explicit ZdonForeignKeysOff(sqlite3* db) : db(db) {
+        sqlite3_stmt* stmt = nullptr;
+        if (sqlite3_prepare_v2(db, "PRAGMA foreign_keys;", -1, &stmt, nullptr) == SQLITE_OK &&
+            sqlite3_step(stmt) == SQLITE_ROW) {
+            were_on = sqlite3_column_int(stmt, 0) != 0;
+        }
+        sqlite3_finalize(stmt);
+        sqlite3_exec(db, "PRAGMA foreign_keys = OFF;", nullptr, nullptr, nullptr);
+    }
+    ZdonForeignKeysOff(const ZdonForeignKeysOff&) = delete;
+    ZdonForeignKeysOff& operator=(const ZdonForeignKeysOff&) = delete;
+    ~ZdonForeignKeysOff() {
+        if (were_on) {
+            sqlite3_exec(db, "PRAGMA foreign_keys = ON;", nullptr, nullptr, nullptr);
+        }
+    }
+};
+
+// Two accounts may have the same name (the server calls every new card "Player"): with the names UNIQUE nothing of
+// the second one was ever saved, its options, dan and medals included
+static void zdon_same_names_allowed(sqlite3* db, const fs::path& db_path) {
+    bool unique = false;
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db,
+                           "SELECT 1 FROM pragma_index_list('players') l JOIN pragma_index_info(l.name) i "
+                           "WHERE l.origin = 'u' AND i.name = 'username';",
+                           -1, &stmt, nullptr) == SQLITE_OK) {
+        unique = sqlite3_step(stmt) == SQLITE_ROW;
+    }
+    sqlite3_finalize(stmt);
+    if (!unique || !zdon_backup(db, db_path.string() + ".bak-before-same-names")) {
+        return;
+    }
+    const ZdonForeignKeysOff no_foreign_keys(db);
+    static const std::regex name(R"(username\s+TEXT\s+NOT\s+NULL\s+UNIQUE)", std::regex::icase);
+    zdon_rebuild_table(db, "players", name, "username TEXT NOT NULL", "names need not be unique");
 }
 
 static void zdon_players_id_as_text(sqlite3* db, const fs::path& db_path) {
@@ -78,35 +134,17 @@ static void zdon_players_id_as_text(sqlite3* db, const fs::path& db_path) {
     if (!players && !scores) {
         return;
     }
-    const std::string backup = db_path.string() + ".bak-before-text-ids";
-    std::error_code ec;
-    if (!fs::exists(backup, ec)) {
-        const std::string vacuum = "VACUUM INTO '" + backup + "';";
-        if (sqlite3_exec(db, vacuum.c_str(), nullptr, nullptr, nullptr) != SQLITE_OK) {
-            spdlog::error("ScoresManager: could not back up {} before fixing player_id: {}", db_path.string(),
-                          sqlite3_errmsg(db));
-            return;
-        }
-        spdlog::info("ScoresManager: copied the database to {} before fixing player_id", backup);
+    if (!zdon_backup(db, db_path.string() + ".bak-before-text-ids")) {
+        return;
     }
-    int foreign_keys = 0;
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(db, "PRAGMA foreign_keys;", -1, &stmt, nullptr) == SQLITE_OK &&
-        sqlite3_step(stmt) == SQLITE_ROW) {
-        foreign_keys = sqlite3_column_int(stmt, 0);
-    }
-    sqlite3_finalize(stmt);
-    sqlite3_exec(db, "PRAGMA foreign_keys = OFF;", nullptr, nullptr, nullptr);
+    const ZdonForeignKeysOff no_foreign_keys(db);
     if (players) {
         static const std::regex pk(R"(player_id\s+INTEGER\s+PRIMARY\s+KEY(\s+AUTOINCREMENT)?)", std::regex::icase);
-        zdon_rebuild_with_text_id(db, "players", pk, "player_id TEXT PRIMARY KEY");
+        zdon_rebuild_table(db, "players", pk, "player_id TEXT PRIMARY KEY", "player_id is TEXT");
     }
     if (scores) {
         static const std::regex col(R"(player_id\s+INTEGER\b)", std::regex::icase);
-        zdon_rebuild_with_text_id(db, "scores", col, "player_id TEXT");
-    }
-    if (foreign_keys) {
-        sqlite3_exec(db, "PRAGMA foreign_keys = ON;", nullptr, nullptr, nullptr);
+        zdon_rebuild_table(db, "scores", col, "player_id TEXT", "player_id is TEXT");
     }
 }
 
@@ -158,7 +196,7 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
     std::string create_players = "CREATE TABLE IF NOT EXISTS players"
                                  "(player_id TEXT PRIMARY KEY,"
                                  "created_at DATETIME DEFAULT CURRENT_TIMESTAMP,"
-                                 "username TEXT NOT NULL UNIQUE,"
+                                 "username TEXT NOT NULL,"
                                  "title TEXT NOT NULL,"
                                  "title_bg INTEGER NOT NULL DEFAULT 0,"
                                  "dan INTEGER NOT NULL DEFAULT -1,"
@@ -422,6 +460,7 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
     ensure_dan_table(db_fsd);
 
     zdon_players_id_as_text(db_fsd, db_path);
+    zdon_same_names_allowed(db_fsd, db_path);
 
     // Default player "1" (2P placeholder): Kat-chan, 2P chara colors, 2P title color. Only touches the untouched
     // default row.
@@ -1886,6 +1925,12 @@ void ScoresManager::clear_guests() {
 }
 
 void ScoresManager::save_player_data(const PlayerData& player) {
+    // the copies the settings write back when they close
+    for (PlayerData* cached : {&player_1_data, &player_2_data}) {
+        if (cached != &player && cached->player_id == player.player_id) {
+            *cached = player;
+        }
+    }
     if (is_guest_id(player.player_id)) {
         guest_data[player.player_id] = player;
         return;
@@ -2323,9 +2368,20 @@ bool ScoresManager::begin_transaction() {
 bool ScoresManager::commit() {
     if (sqlite3_exec(db_fsd, "COMMIT;", nullptr, nullptr, nullptr) != SQLITE_OK) {
         spdlog::error("commit failed: {}", sqlite3_errmsg(db_fsd));
+        rollback();
         return false;
     }
     return true;
+}
+
+// A transaction left open would take every later save with it when the game closes
+void ScoresManager::rollback() {
+    if (sqlite3_get_autocommit(db_fsd)) {
+        return;
+    }
+    if (sqlite3_exec(db_fsd, "ROLLBACK;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        spdlog::error("rollback failed: {}", sqlite3_errmsg(db_fsd));
+    }
 }
 
 ScoresManager* _scores_manager_ptr = nullptr;

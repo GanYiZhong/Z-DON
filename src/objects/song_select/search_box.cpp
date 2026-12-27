@@ -10,6 +10,11 @@ SearchBox::SearchBox() {
     diff_fade_in->start();
 }
 
+// Closed during its fade: the fade is not updated any more, so the drum would stay locked
+SearchBox::~SearchBox() {
+    diff_fade_in->unlock_input();
+}
+
 void SearchBox::update(double current_ms) {
     bg_resize->update(current_ms);
     diff_fade_in->update(current_ms);

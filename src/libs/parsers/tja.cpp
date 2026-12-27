@@ -1420,6 +1420,8 @@ void TJAParser::handle_BRANCHSTART(const std::string& value, ParserState& state)
     state.start_branch_x_scroll = state.scroll_x_modifier;
     state.start_branch_y_scroll = state.scroll_y_modifier;
     state.start_branch_barline = state.barline_display;
+    state.start_branch_judge_pos_x = state.judge_pos_x;
+    state.start_branch_judge_pos_y = state.judge_pos_y;
     state.branch_balloon_index = state.balloon_index;
     state.branch_balloon_cursor = state.balloon_cursor;
 
@@ -1584,6 +1586,8 @@ static void enter_branch(std::deque<NoteList>& branch, int route, ParserState& s
     state.scroll_x_modifier = state.start_branch_x_scroll;
     state.scroll_y_modifier = state.start_branch_y_scroll;
     state.barline_display = state.start_branch_barline;
+    state.judge_pos_x = state.start_branch_judge_pos_x;
+    state.judge_pos_y = state.start_branch_judge_pos_y;
     state.balloon_index = state.branch_balloon_index;
     if (!state.balloons_in_file_order) {
         state.balloon_cursor = state.branch_balloon_cursor;

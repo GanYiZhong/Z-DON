@@ -83,6 +83,7 @@ private:
     void unload_dan_music();
 
     void init_dan();
+    std::optional<Screens> global_keys();
     void change_song();
     void begin_song_presentation(const DanSongEntry& entry, int song_number);
     void close_doors_over_outro(const DanSongEntry& next);

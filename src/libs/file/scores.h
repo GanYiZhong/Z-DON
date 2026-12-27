@@ -303,6 +303,7 @@ public:
     // it as seen
     bool first_visit(const std::string& player_id, const char* seen_column);
     bool begin_transaction();
+    void rollback(); // no transaction open: nothing
     bool commit();
 };
 

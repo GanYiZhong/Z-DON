@@ -366,6 +366,7 @@ void LoadingScreen::load_song_hashes() {
 
         load_navigator();
     } catch (const std::exception& e) {
+        scores_manager.rollback();
         if (populate_library) {
             get_song_library().fail_loading();
         }

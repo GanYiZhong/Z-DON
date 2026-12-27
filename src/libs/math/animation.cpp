@@ -523,7 +523,8 @@ std::unique_ptr<BaseAnimation> AnimationParser::createAnimation(const Value& ani
     }
 
     auto get_int = [&](const char* key, int def) {
-        return anim_obj.HasMember(key) && anim_obj[key].IsInt() ? anim_obj[key].GetInt() : def;
+        return anim_obj.HasMember(key) && anim_obj[key].IsNumber() ? static_cast<int>(anim_obj[key].GetDouble())
+                                                                   : def; // 913.5 is 913, not the default
     };
 
     auto get_bool = [&](const char* key, bool def) {

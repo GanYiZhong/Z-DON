@@ -53,7 +53,7 @@ public:
     float bpm = 100.0f;
     PlayerNum player_num;
     PlayerNum input_player; // whose drums play this lane: ALL for a solo #PAPAMAMA course
-    double last_note_hit;
+    double last_note_hit = -1e18;
     InputLog input_log;
 
     std::vector<BranchDifficulty> branch_history;
@@ -132,6 +132,11 @@ public:
     bool fade_arc = false;
     // decides how autoplay lands each note; unset means every note is a Good
     std::function<Judgments(const Note&)> autoplay_judge;
+    std::function<void(DrumType)> on_roll_hit; // a drumroll, balloon or kusudama hit landed
+    // AI battle: the lane hits rolls and balloons only through mirror_roll_hit
+    bool mirrors_rolls = false;
+    void mirror_roll_hit(DrumType drum_type, double ms_from_start, double current_ms,
+                         std::optional<Background>& background);
     std::function<void(const Note&, Judgments)> on_note_judged;
     const IndexMap<Judgments>& get_note_judgments() const { return note_judgments; }
     const IndexMap<int>& get_roll_hits() const { return roll_hits; }
@@ -336,6 +341,7 @@ protected:
 private:
     bool is_2p;
     int judgeable_note_count = 0;
+    int gauge_difficulty = 3;
     bool skipped_run = false;
     bool sudden_failed = false; // Z-DON: zdon_sudden_failed
     float flash_reach = -1.0f;  // Z-DON flashlight: the lit part of the lane, in lane widths (-1 = not drawn yet)
@@ -577,6 +583,7 @@ private:
     void check_balloon(double current_ms, DrumType drum_type, const Note& balloon,
                        std::optional<Background>& background);
 
+    int kusudama_total(const Note& balloon) const;
     void check_kusudama(double ms_from_start, double current_ms, DrumType drum_type, const Note& balloon,
                         std::optional<Background>& background);
 

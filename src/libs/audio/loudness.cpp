@@ -239,7 +239,10 @@ namespace song_loudness {
         }
 
         ~Impl() {
-            stopping = true;
+            {
+                std::scoped_lock lock(mutex); // or the worker can miss it between its check and its wait
+                stopping = true;
+            }
             wake.notify_all();
             if (worker.joinable()) {
                 worker.join();

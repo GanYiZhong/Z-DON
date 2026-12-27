@@ -84,7 +84,7 @@ ResultPlayer::ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p, const 
             if (!script_manager.has_lua_script(script)) {
                 return;
             }
-            auto result = lua.script_file(script_manager.get_lua_script_path(script));
+            auto result = lua.safe_script_file(script_manager.get_lua_script_path(script), sol::script_pass_on_error);
             if (!result.valid()) {
                 sol::error err = result;
                 spdlog::error("Error loading {}.lua: {}", script, err.what());

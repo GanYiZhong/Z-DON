@@ -363,9 +363,13 @@ void JudgeCore::load_chart(const NoteList& notes, std::deque<NoteList> branch_m_
     }
 
     int stars = course_data.empty() ? 10 : static_cast<int>(course_data[difficulty].level);
+    int gauge_difficulty = difficulty;
     if (stars == 0) {
-        difficulty = 3;
+        gauge_difficulty = 3;
         stars = 10;
+        if (course_data[difficulty].is_nameless) {
+            difficulty = 3;
+        }
     }
     int gauge_total_notes = 0;
     for (const Note& note : total_notes.notes) {
@@ -375,7 +379,7 @@ void JudgeCore::load_chart(const NoteList& notes, std::deque<NoteList> branch_m_
     }
     judgeable_note_count = gauge_total_notes;
     gauge_stars = stars;
-    judge_gauge.emplace(gauge_total_notes, difficulty, stars);
+    judge_gauge.emplace(gauge_total_notes, gauge_difficulty, stars);
 
     base_score = 0;
     score_init = 0;
@@ -710,7 +714,11 @@ void JudgeCore::check_kusudama(double current_ms, DrumType drum_type, const Note
     score += points;
     on_score_popup(points, true);
     owner->kusudama_shared_hits++;
-    const bool popped = owner->kusudama_shared_hits == balloon.count.value();
+    int total = balloon.count.value();
+    if (modifiers.shared_kusudamas && modifiers.shared_kusudamas->contains(key)) {
+        total = modifiers.shared_kusudamas->at(key); // both players' counts together
+    }
+    const bool popped = owner->kusudama_shared_hits >= total;
     on_kusudama_hit(owner, balloon, current_ms, popped);
 
     if (popped) {

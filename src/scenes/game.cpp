@@ -251,6 +251,9 @@ void GameScreen::adopt_movie(bool wait) {
     }
     try {
         movie = pending_movie.get();
+        if (movie && !movie->is_playable()) {
+            movie.reset(); // the normal background instead of a black one
+        }
     } catch (const std::exception& e) {
         spdlog::error("Failed to open the background video: {}", e.what());
     }
@@ -619,6 +622,7 @@ void GameScreen::open_pause_menu() {
     audio.stop_playing_sounds(false); // as the arcade: no voice or effect rings on over the menu
     pause_used = true;
     pause_menu.open_menu(get_current_ms(), switchable_modes());
+    clear_input_buffers();
     spdlog::info("Pause menu opened at {:.1f} ms", clock.position());
 }
 
@@ -1035,9 +1039,8 @@ void GameScreen::do_skip() {
         skip_text.reset();
     }
     spdlog::info("skipped at {} ms", clock.position());
-    if (song_music) {
-        audio.stop_sound(*song_music);
-    }
+    stop_song_audio();
+    song_started = true; // skipped before the music began: it must not start now
     if (movie) {
         movie->stop();
     }

@@ -865,7 +865,7 @@ std::optional<Screens> DanGameScreen::update() {
                 close_doors_over_outro(sd.dan.songs[song_index + 1]);
             }
             if (since_end < MIN_TAIL_MS || (music_running && since_end < MAX_TAIL_MS)) {
-                return std::nullopt;
+                return global_keys();
             }
             song_max_combo = 0;
             song_combo_base = last_combo = players[0]->get_combo();
@@ -878,11 +878,20 @@ std::optional<Screens> DanGameScreen::update() {
 
             song_index++;
             song_started = false;
-            change_song();
+            try {
+                change_song();
+            } catch (const std::exception& e) {
+                spdlog::error("Dan: could not start song {}: {}", song_index + 1, e.what());
+                return on_screen_end(Screens::DAN_SELECT);
+            }
         }
     }
 
-    // Global keys (back / restart)
+    return global_keys();
+}
+
+// back / restart
+std::optional<Screens> DanGameScreen::global_keys() {
     if (check_key_pressed(global_data.config->keys.back_key)) {
         return on_screen_end(Screens::DAN_SELECT);
     }
@@ -893,7 +902,12 @@ std::optional<Screens> DanGameScreen::update() {
         song_stats.clear();
         result_transition = ResultTransition(PlayerNum::DAN);
         audio.stop_playing_sounds(true);
-        init_dan();
+        try {
+            init_dan();
+        } catch (const std::exception& e) {
+            spdlog::error("Dan: could not restart the course: {}", e.what());
+            return on_screen_end(Screens::DAN_SELECT);
+        }
         audio.play_sound("restart", VolumePreset::SOUND);
     }
 

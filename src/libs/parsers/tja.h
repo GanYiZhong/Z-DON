@@ -47,7 +47,7 @@ struct Modifiers {
     bool no_kusudama = false;
     bool zdon_subdiff_yono = false; // Z-DON recording: upstream's earlier simplification (zdon_subdiff_yono.cpp)
     // 2P: kusudamas only stay where both charts have one (llround(hit_ms)); the rest become balloons
-    std::optional<std::set<long long>> shared_kusudamas;
+    std::optional<std::map<long long, int>> shared_kusudamas;
 };
 
 enum class NoteType : int {
@@ -269,6 +269,7 @@ struct CourseData {
     double scorediff = 0;
     bool is_branching = false;
     bool papamama = false;
+    bool is_nameless = false; // osu, a single fumen file: stored as course 0, judged as Oni
 };
 
 // Z-DON: the TJA header COMPAT: (OpenTaiko's names) - whose timing rules the chart was written for. NONE (no header)
@@ -339,6 +340,8 @@ struct ParserState {
     double start_branch_x_scroll = 1.0f;
     double start_branch_y_scroll = 0.0f;
     bool start_branch_barline = false;
+    double start_branch_judge_pos_x = 0.0;
+    double start_branch_judge_pos_y = 0.0;
     double branch_balloon_index = 0;
     std::optional<Note> section_bar;
     bool dropped_note = false; // an unsupported note letter was left out since the last note

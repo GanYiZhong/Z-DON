@@ -182,6 +182,8 @@ void SongSelectPlayer::init_diff_cursor() {
         song->is_ura = is_ura;
     }
 
+    selected_difficulty = Difficulty::BACK;
+    prev_diff = Difficulty::BACK;
     int last = global_data.last_difficulty[static_cast<int>(player_num)];
     if (SongBox* song = dynamic_cast<SongBox*>(navigator.get_current_item())) { // Z-DON: this song's own last
         last = zdon_diff_memory::recall(static_cast<int>(player_num), song->path.string(), last);
@@ -346,15 +348,18 @@ SongSelectState SongSelectPlayer::select_song() {
 }
 
 SongSelectState SongSelectPlayer::handle_input_browsing(double current_ms) {
+    // the keyboard's fixed keys and the mouse belong to one player
+    const bool shared_keys = solo || player_num == PlayerNum::P1;
+    const auto shared_key = [&](int scancode) { return shared_keys && key_pressed(scancode); };
 
-    bool l_kat = is_l_kat_pressed(player_num) || key_pressed(SDL_SCANCODE_LEFT);
-    bool r_kat = is_r_kat_pressed(player_num) || key_pressed(SDL_SCANCODE_RIGHT);
-    bool l_don = is_l_don_pressed(player_num) || key_pressed(SDL_SCANCODE_RETURN);
-    bool r_don = is_r_don_pressed(player_num) || key_pressed(SDL_SCANCODE_RETURN);
-    float wheel = mouse_wheel();
+    bool l_kat = is_l_kat_pressed(player_num) || shared_key(SDL_SCANCODE_LEFT);
+    bool r_kat = is_r_kat_pressed(player_num) || shared_key(SDL_SCANCODE_RIGHT);
+    bool l_don = is_l_don_pressed(player_num) || shared_key(SDL_SCANCODE_RETURN);
+    bool r_don = is_r_don_pressed(player_num) || shared_key(SDL_SCANCODE_RETURN);
+    float wheel = shared_keys ? mouse_wheel() : 0.0f;
 
     // Z-DON: F2 opens the song search from anywhere on the wheel
-    if (key_pressed(SDL_SCANCODE_F2)) {
+    if (shared_key(SDL_SCANCODE_F2)) {
         search_guard = true;
         search_guard_until_ms = current_ms + 150.0;
         return SongSelectState::SEARCHING;
@@ -375,7 +380,7 @@ SongSelectState SongSelectPlayer::handle_input_browsing(double current_ms) {
     }
 
     bool navigated = false;
-    if (key_pressed(SDL_SCANCODE_LCTRL) || (l_kat && current_ms <= last_moved + 50)) {
+    if (shared_key(SDL_SCANCODE_LCTRL) || (l_kat && current_ms <= last_moved + 50)) {
         audio.play_player_sound("skip", player_num, VolumePreset::SOUND);
         navigator.skip_left();
         last_moved = current_ms;
@@ -387,7 +392,7 @@ SongSelectState SongSelectPlayer::handle_input_browsing(double current_ms) {
         navigated = true;
     }
 
-    if (key_pressed(SDL_SCANCODE_RCTRL) || (r_kat && current_ms <= last_moved + 50)) {
+    if (shared_key(SDL_SCANCODE_RCTRL) || (r_kat && current_ms <= last_moved + 50)) {
         audio.play_player_sound("skip", player_num, VolumePreset::SOUND);
         navigator.skip_right();
         last_moved = current_ms;
@@ -417,7 +422,7 @@ SongSelectState SongSelectPlayer::handle_input_browsing(double current_ms) {
         next_repeat = current_ms + 70;
     }
 
-    if (key_pressed(SDL_SCANCODE_SPACE)) {
+    if (shared_key(SDL_SCANCODE_SPACE)) {
         BaseBox* item = navigator.get_current_item();
         if (navigator.is_song(item)) {
             navigator.toggle_favorite(static_cast<SongBox*>(item));
@@ -723,6 +728,7 @@ void SongSelectPlayer::confirm_on_timeout() {
     // the cursor may rest on back or an option slot
     if (selected_difficulty < Difficulty::EASY || !std::ranges::contains(curr_diffs, selected_difficulty)) {
         selected_difficulty = curr_diffs.front();
+        apply_ura_mode();
     }
     audio.play_player_sound("don", player_num, VolumePreset::HITSOUND);
     decide_course();
@@ -941,6 +947,7 @@ void SongSelectPlayer::navigate_difficulty_right() {
                (selected_difficulty == Difficulty::MODIFIER && !neiro_slot_used())) {
         prev_diff = selected_difficulty;
         selected_difficulty = curr_diffs.front();
+        apply_ura_mode();
         diff_selector_move_2->start();
         diff_selector_move_1->start();
     } else if (selected_difficulty == Difficulty::MODIFIER || selected_difficulty == Difficulty::BACK) {
@@ -951,7 +958,14 @@ void SongSelectPlayer::navigate_difficulty_right() {
         prev_diff = selected_difficulty;
         auto it = std::ranges::find(curr_diffs, selected_difficulty);
         selected_difficulty = *std::next(it);
+        apply_ura_mode();
         diff_selector_move_1->start();
+    }
+}
+
+void SongSelectPlayer::apply_ura_mode() {
+    if (is_ura && selected_difficulty == Difficulty::ONI && std::ranges::contains(curr_diffs, Difficulty::URA)) {
+        selected_difficulty = Difficulty::URA;
     }
 }
 

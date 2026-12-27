@@ -18,8 +18,7 @@ void AISongSelectScreen::play_call_voice() {
 }
 
 void AISongSelectScreen::on_screen_start() {
-    const std::string& code = global_data.player_num == PlayerNum::P1 ? global_data.config->network.access_code_1
-                                                                      : global_data.config->network.access_code_2;
+    const std::string code = get_player_id(global_data.player_num);
     status = code.empty() ? AIBattleStatus{} : network.fetch_ai_battle_status(code);
     const bool wants_intro = script_manager.has_lua_script("ai_intro") &&
                              scores_manager.first_visit(get_player_id(global_data.player_num), "ai_intro_seen");
@@ -145,6 +144,9 @@ Modifiers AIGameScreen::get_player_modifiers(PlayerNum pn) {
 void AIGameScreen::start_match() {
     ai_hits_seen = 0;
     ai_match = {};
+    roll_echo.clear();
+    human()->on_roll_hit = [this](DrumType type) { roll_echo.push_back(type); };
+    opponent()->mirrors_rolls = true;
     brain = AIBrain{.condition = ai_condition};
     opponent()->use_costume(AI_COSTUME);
     opponent()->autoplay_judge = [this](const Note&) {
@@ -184,8 +186,7 @@ void AIGameScreen::record_match(const SessionData& session) {
     }
     scores_manager.save_ai_section_wins(session.song_hash, session.selected_difficulty,
                                         get_player_id(global_data.player_num), sections_won, section_count);
-    const std::string& code = global_data.player_num == PlayerNum::P1 ? global_data.config->network.access_code_1
-                                                                      : global_data.config->network.access_code_2;
+    const std::string code = get_player_id(global_data.player_num);
     if (code.empty()) {
         return;
     }
@@ -200,6 +201,10 @@ void AIGameScreen::record_match(const SessionData& session) {
 
 // a skin whose overlay has handle_skip offers the skip: read from the AI's unplayed lane, as in a solo play
 void AIGameScreen::update_opponent() {
+    for (const DrumType type : roll_echo) {
+        opponent()->mirror_roll_hit(type, clock.position(), get_current_ms(), background);
+    }
+    roll_echo.clear();
     if (!overlay_active() || !overlay->wants_skip()) {
         return;
     }

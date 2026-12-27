@@ -2514,6 +2514,13 @@ bool Navigator::has_def_file(const std::filesystem::path& path) {
     return remember(false);
 }
 
+// its preview would play on after the wheel has left it
+void Navigator::close_open_song() {
+    if (open_index >= 0 && open_index < std::ssize(items) && dynamic_cast<SongBox*>(items[open_index].get())) {
+        items[open_index]->close_box();
+    }
+}
+
 void Navigator::exit_inline() {
     if (!inline_state) {
         return;
@@ -2557,6 +2564,7 @@ void Navigator::begin_inline_load() {
 }
 
 void Navigator::load_current_directory(const fs::path path) {
+    close_open_song();
     BoxDef box_def = parse_box_def(path);
     bool has_children = has_child_folders(path);
 
@@ -3921,6 +3929,7 @@ void Navigator::update(double current_ms) {
 
         if (all_done) {
             pending_inline_folder = nullptr;
+            close_open_song();
             std::move(items.begin() + state.first_song_index, items.begin() + end, std::back_inserter(closed_boxes));
             items.erase(items.begin() + state.first_song_index, items.begin() + end);
             items.erase(items.begin() + state.folder_index);

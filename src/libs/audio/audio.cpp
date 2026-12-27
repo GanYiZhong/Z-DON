@@ -1268,10 +1268,10 @@ bool AudioEngine::init_audio_device(const fs::path& sounds_path, const AudioConf
     sdl_scratch_buffer.resize(std::max<size_t>(sdl_scratch_buffer.size(), 16384));
     start_decoder();
     try {
-        platform_audio =
-            platform_open_audio([](float* out, unsigned int frames,
-                                   void* context) { mix(out, frames, static_cast<AudioEngine*>(context)); },
-                                this, target_sample_rate, buffer_size);
+        const PlatformMixCallback mix_callback = [](float* out, unsigned int frames, void* context) {
+            mix(out, frames, static_cast<AudioEngine*>(context));
+        };
+        platform_audio = platform_open_audio(mix_callback, this, target_sample_rate, buffer_size);
         if (platform_audio) {
             is_ready = true;
             return true;
@@ -1288,11 +1288,11 @@ bool AudioEngine::init_audio_device(const fs::path& sounds_path, const AudioConf
         if (!chosen) {
             switch (audio_config.device_type) {
             case 9:
-                ok = win32_init_portaudio_wdmks(target_sample_rate, buffer_size, device_name);
+                ok = win32_init_portaudio_wdmks(target_sample_rate, buffer_size, device_name, mix_callback, this);
                 chosen = true;
                 break;
             case 10:
-                ok = win32_init_portaudio_mme(target_sample_rate, buffer_size, device_name);
+                ok = win32_init_portaudio_mme(target_sample_rate, buffer_size, device_name, mix_callback, this);
                 chosen = true;
                 break;
             default:

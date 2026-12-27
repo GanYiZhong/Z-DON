@@ -159,7 +159,8 @@ void PracticeGameScreen::initialize_practice_chart() {
     // This used to set the TJA parser's scroll_disabled here, after the parse. The screen's parser is never
     // parsed again (initialize_chart makes a new one), and the player had its own copy, so it changed nothing. The
     // player now shares this parser, and setting it would change the player's later re-parses.
-    const Modifiers& practice_modifiers = get_player_modifiers(global_data.player_num);
+    // the player's own: a random shuffle asked for again here would be another one
+    const Modifiers& practice_modifiers = practice_player->get_modifiers();
     apply_modifiers(notes, practice_modifiers);
 
     base_chart = std::move(notes);
@@ -202,6 +203,15 @@ void PracticeGameScreen::sync_branch_display() {
     bars.clear();
     markers.clear();
 
+    auto add_gogo_markers = [&](const NoteList& notes) {
+        for (const auto& tl : notes.timeline) {
+            if (tl.gogo_time.has_value() && tl.gogo_time.value()) {
+                markers.push_back(tl.start_time);
+            }
+        }
+    };
+    add_gogo_markers(base_chart);
+
     size_t checkpoints = std::max({branch_m_all.size(), branch_e_all.size(), branch_n_all.size()});
     for (size_t i = 0; i < checkpoints; ++i) {
         BranchDifficulty chosen = (practice_player && i < practice_player->branch_history.size())
@@ -230,11 +240,7 @@ void PracticeGameScreen::sync_branch_display() {
         }
 
         scrobble_note_list.insert(scrobble_note_list.end(), section->notes.begin(), section->notes.end());
-        for (const auto& tl : section->timeline) {
-            if (tl.gogo_time.has_value() && tl.gogo_time.value()) {
-                markers.push_back(tl.start_time);
-            }
-        }
+        add_gogo_markers(*section);
     }
 
     std::ranges::sort(scrobble_note_list, {}, &Note::hit_ms);
@@ -454,11 +460,20 @@ void PracticeGameScreen::restart_practice() {
     menu.close();
 }
 
+void PracticeGameScreen::restart_from_pause() {
+    if (phase != Phase::PRACTICE) { // the last play or the review: nothing to start over, go on
+        close_pause_menu();
+        return;
+    }
+    restart_practice();
+}
+
 void PracticeGameScreen::open_pause_menu() {
     pause_menu_resumes = !clock.is_paused();
     pause_practice();
     set_touch_drum_enabled(true);
     pause_menu.open_menu(get_frame_ms(), switchable_modes());
+    clear_input_buffers();
 }
 
 void PracticeGameScreen::close_pause_menu() {
@@ -752,7 +767,11 @@ std::optional<Screens> PracticeGameScreen::global_keys_practice() {
     int other_idx = static_cast<int>(other_player) - 1;
     int player_idx = static_cast<int>(global_data.player_num) - 1;
 
-    if (phase == Phase::LAST_PLAY || review_panel_open()) {
+    if (phase == Phase::LAST_PLAY) {
+        return std::nullopt;
+    }
+    if (review_panel_open()) {
+        clear_input_buffers();
         return std::nullopt;
     }
     if (phase == Phase::REVIEW && !menu.open) {
@@ -971,6 +990,9 @@ std::optional<Screens> PracticeGameScreen::update() {
     update_background(current_ms);
 
     if (pause_menu.open) {
+        if (auto* session = PracticeTimer::active()) {
+            session->update(current_ms, false);
+        }
         return update_pause_menu();
     }
 
@@ -1094,10 +1116,14 @@ void PracticeGameScreen::draw_bar_scrobble(const Note& bar, double current_ms) c
     float y_off =
         static_cast<float>((bar.hit_ms - current_ms) * (bar.bpm / 240000.0f * bar.scroll_y * scroll_distance()));
     float angle = (y_off != 0) ? std::atan2(bar.scroll_y, bar.scroll_x) * 180.0f / std::numbers::pi_v<float> : 0.0f;
-    tex.draw_texture(t_notes_0, {.frame = bar.is_branch_start,
-                                 .x = x + tex.get_skin_config(SC::GAME_MOJI_DRUMROLL)->x - t_notes_9->width / 2.0f,
-                                 .y = y_off + tex.get_skin_config(SC::GAME_MOJI_DRUMROLL)->y + (184 * tex.screen_scale),
-                                 .rotation = angle});
+    const float half_w = t_notes_0->x2[0] / 2.0f;
+    const float half_h = t_notes_0->y2[0] / 2.0f;
+    tex.draw_texture(t_notes_0,
+                     {.frame = bar.is_branch_start,
+                      .x = x + tex.get_skin_config(SC::GAME_MOJI_DRUMROLL)->x - t_notes_9->width / 2.0f + half_w,
+                      .y = y_off + tex.get_skin_config(SC::GAME_MOJI_DRUMROLL)->y + (184 * tex.screen_scale) + half_h,
+                      .origin = {half_w, half_h},
+                      .rotation = angle});
 }
 
 void PracticeGameScreen::draw_drumroll_scrobble(const Note& head, double current_ms) const {
@@ -1472,7 +1498,6 @@ void PracticeGameScreen::draw() {
         zdon_draw_bar_input();
     }
     draw_overlay(false);
-    pause_menu.draw(get_frame_ms());
 }
 
 // ---------------------------------------------------------------- Z-DON practice extras

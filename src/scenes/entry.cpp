@@ -15,6 +15,24 @@
 
 static bool g_appearance_reloaded = false;
 
+static bool is_placeholder_code(const std::string& code) {
+    return code == "0" || code == "1";
+}
+
+// Practice and song select can come straight back here without the title: a code that a play without a card or a
+// guest hid must be there again, or the next login would register a new account
+static void restore_hidden_codes() {
+    auto& cfg = global_data.config->network;
+    for (int slot = 0; slot < 2; slot++) {
+        std::string& code = slot == 0 ? cfg.access_code_1 : cfg.access_code_2;
+        if (global_data.card.overridden[slot] && (is_placeholder_code(code) || is_guest_id(code))) {
+            code = global_data.card.prev_code[slot];
+            global_data.card.overridden[slot] = false;
+            (slot == 0 ? scores_manager.player_1 : scores_manager.player_2) = code;
+        }
+    }
+}
+
 void EntryScreen::on_screen_start() {
     Screen::on_screen_start();
     zdon_ai_new_session(); // Z-DON AI battle: a new session rolls a new AI condition
@@ -43,7 +61,12 @@ void EntryScreen::on_screen_start() {
     const bool resuming = global_data.entry.join_pending || global_data.entry.campaign_resume;
     campaign_shown_ = resuming;
     if (!resuming) {
+        restore_hidden_codes();
         global_data.credit.songs_played = 0; // Z-DON: the back key left the last player's song number
+        global_data.credit.songs[0] = global_data.credit.songs[1] = 0;
+        network.reset_don_points();
+        global_data.battle_skills.clear();
+        global_data.first_login_player = PlayerNum::P1;
         clear_user_appearance();
         global_data.campaign.name.clear();
         global_data.campaign.kinotake_team[0] = global_data.campaign.kinotake_team[1] = -1;
@@ -172,10 +195,6 @@ void EntryScreen::resume_from_campaign() {
     side = 1;
     state = EntryState::SELECT_MODE;
     start_timer(MODE_SECONDS);
-}
-
-static bool is_placeholder_code(const std::string& code) {
-    return code == "0" || code == "1";
 }
 
 // Z-DON: the server's scores come down at login when the setting asks for it, or always for a TaikoForge login
@@ -860,8 +879,18 @@ std::optional<Screens> EntryScreen::handle_input() {
         }
     } else if (state == EntryState::SELECT_COSTUME) {
         for (auto& player : players) {
-            if (player) {
+            if (!player) {
+                continue;
+            }
+            if (player->costume_menu) {
                 player->handle_input();
+                continue;
+            }
+            // The boards are not drawn now: drop the kats, a don opens this player's own costume menu
+            menu_left_pressed(player->player_num);
+            menu_right_pressed(player->player_num);
+            if (menu_confirm_pressed(player->player_num) && box_manager->is_costume_box()) {
+                player->confirm();
             }
         }
     } else if (state == EntryState::SELECT_MODE) {

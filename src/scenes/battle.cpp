@@ -20,13 +20,12 @@ static struct {
     BattleTally song;
 } battle;
 
-static const std::string& battle_access_code() {
-    return global_data.player_num == PlayerNum::P1 ? global_data.config->network.access_code_1
-                                                   : global_data.config->network.access_code_2;
+static std::string battle_access_code() {
+    return get_player_id(global_data.player_num);
 }
 
 static BattleStatus load_battle_status() {
-    const std::string& code = battle_access_code();
+    const std::string code = battle_access_code();
     const BattleStatus status = code.empty() ? BattleStatus{} : network.fetch_battle_status(code);
     battle.tracked = status.answered;
     battle.bond = status.answered ? status.bond : BATTLE_DEFAULT_BOND;
@@ -354,7 +353,7 @@ void BattleGameScreen::update_battle() {
 }
 
 void BattleGameScreen::submit_song() {
-    const std::string& code = battle_access_code();
+    const std::string code = battle_access_code();
     const Player& player = *players[0];
     if (!battle.tracked || code.empty() || player.is_auto_play() || player.is_replay()) {
         return;

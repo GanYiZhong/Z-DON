@@ -199,6 +199,7 @@ private:
     void collapse_inline_now();
     void flush_pending_boxes();
     void exit_inline();
+    void close_open_song();
     void begin_inline_load();
     void dump_library_if_requested();
     void selftest_box_records_if_requested();

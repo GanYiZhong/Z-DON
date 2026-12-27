@@ -14,6 +14,9 @@ private:
 public:
     std::string current_search;
     SearchBox();
+    ~SearchBox();
+    SearchBox(const SearchBox&) = delete;
+    SearchBox& operator=(const SearchBox&) = delete;
     void update(double current_ms);
     void draw(SongSelectScript* script); // painted by the skin's SongSelect:draw_search_box
 };

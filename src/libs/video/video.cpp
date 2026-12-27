@@ -174,7 +174,11 @@ void VideoPlayer::decode_loop() {
 }
 
 void VideoPlayer::stop_decode_thread() {
-    decode_stop.store(true);
+    {
+        // Without the lock the flag can change between the thread's check and its wait, which then never ends
+        std::scoped_lock lock(queue_mutex);
+        decode_stop.store(true);
+    }
     queue_cv.notify_all();
     if (decode_thread.joinable()) {
         decode_thread.join();
@@ -249,6 +253,10 @@ void VideoPlayer::start(double current_ms) {
         start_ms.reset();
         is_finished_arr = {true, true};
     }
+}
+
+bool VideoPlayer::is_playable() const {
+    return is_static ? texture.has_value() : container != nullptr;
 }
 
 bool VideoPlayer::is_finished() const {

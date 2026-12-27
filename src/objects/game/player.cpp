@@ -425,6 +425,9 @@ void Player::reload_for_dan(const std::shared_ptr<SongParser>& new_parser, int n
     }
     draw_judge_list.clear();
     is_gogo_time = false; // a chart that ends inside a #GOGOSTART
+    current_lyric.reset();
+    judge_x = judge_y = 0;
+    last_jpos_key = {-1e300, -1};
     gogo_time.reset();
 
     gauge.reset();
@@ -471,7 +474,7 @@ void Player::dispatch_timeline_entry(double ms, const TimelineObject& entry, int
 
 void Player::handle_timeline(double ms_from_start) {
     update_camera(ms_from_start);
-    if (timeline.empty()) {
+    if (timeline.empty() && timeline_buffer.empty()) { // a move of the judge circle may still run
         return;
     }
     // Drain everything due: one per frame lets same-time commands trail by frames
@@ -501,12 +504,26 @@ void Player::handle_timeline(double ms_from_start) {
     }
 }
 
+void Player::mirror_roll_hit(DrumType drum_type, double ms_from_start, double current_ms,
+                             std::optional<Background>& background) {
+    if (!is_drumroll && !is_balloon) {
+        return;
+    }
+    autoplay_hit_side = autoplay_hit_side == Side::LEFT ? Side::RIGHT : Side::LEFT;
+    spawn_hit_effects(drum_type, autoplay_hit_side);
+    play_as(player_num, drum_type == DrumType::DON ? don_hitsound_id : kat_hitsound_id, VolumePreset::HITSOUND);
+    check_note(ms_from_start, drum_type, current_ms, background);
+}
+
 void Player::autoplay_manager(double ms_from_start, double current_ms, std::optional<Background>& background) {
     if (!modifiers.auto_play) {
         return;
     }
 
     DrumType hit_type;
+    if ((is_drumroll || is_balloon) && mirrors_rolls) {
+        return;
+    }
     if ((is_drumroll || is_balloon) && !other_notes.empty()) {
         // the arcade's: from the roll's start, every 19 / 15 / 11 / 7 / 7 frames (120 a second) by course, a balloon
         // every 4. (It went by the song's position over the current tempo: no hits for a while after a tempo drop.)
@@ -1462,9 +1479,13 @@ void Player::reset_chart() {
     } else {
         stars = parser->metadata.course_data[difficulty].level;
     }
+    gauge_difficulty = difficulty;
     if (stars == 0) {
-        difficulty = 3;
+        gauge_difficulty = 3;
         stars = 10;
+        if (parser->metadata.course_data[difficulty].is_nameless) {
+            difficulty = 3;
+        }
     }
     int gauge_total_notes = 0;
     for (const Note* note : total_notes) {
@@ -1473,7 +1494,7 @@ void Player::reset_chart() {
         }
     }
     judgeable_note_count = gauge_total_notes;
-    gauge = Gauge(gauge_total_notes, difficulty, stars, player_num);
+    gauge = Gauge(gauge_total_notes, gauge_difficulty, stars, player_num);
 
     // setup score
     base_score = 0;
@@ -1903,7 +1924,7 @@ void Player::play_note_manager(double current_ms, std::optional<Background>& bac
                     if (note.count.has_value() &&
                         (!owner->kusudama_counter.has_value() || owner->kusudama_counter->has_missed() ||
                          owner->kusudama_counter->has_popped())) {
-                        owner->kusudama_counter = KusudamaCounter(note.count.value());
+                        owner->kusudama_counter = KusudamaCounter(kusudama_total(note));
                         owner->kusudama_shared_hits = 0;
                     }
                 }
@@ -2200,6 +2221,17 @@ void Player::check_balloon(double current_ms, DrumType drum_type, const Note& ba
     }
 }
 
+// both players' counts together when they share it
+int Player::kusudama_total(const Note& balloon) const {
+    if (modifiers.shared_kusudamas) {
+        if (const auto it = modifiers.shared_kusudamas->find(std::llround(balloon.hit_ms));
+            it != modifiers.shared_kusudamas->end()) {
+            return it->second;
+        }
+    }
+    return balloon.count.value_or(0);
+}
+
 void Player::check_kusudama(double ms_from_start, double current_ms, DrumType drum_type, const Note& balloon,
                             std::optional<Background>& background) {
     if (drum_type != DrumType::DON) {
@@ -2214,7 +2246,7 @@ void Player::check_kusudama(double ms_from_start, double current_ms, DrumType dr
         owner->kusudama_counter.reset();
     }
     if (!owner->kusudama_counter.has_value()) {
-        owner->kusudama_counter = KusudamaCounter(balloon.count.value());
+        owner->kusudama_counter = KusudamaCounter(kusudama_total(balloon));
         owner->kusudama_shared_hits = 0;
     }
     if (background.has_value()) {
@@ -2235,7 +2267,7 @@ void Player::check_kusudama(double ms_from_start, double current_ms, DrumType dr
         pump_anim(AnimIndex::DON_KUSU1P_LOOP, AnimIndex::DON_KUSU1P_NOBEAT);
     }
 
-    if (owner->kusudama_shared_hits == balloon.count.value()) {
+    if (owner->kusudama_shared_hits >= kusudama_total(balloon)) {
         play_as(PlayerNum::ALL, kusudama_pop_id, VolumePreset::SOUND); // shared by both players
 
         is_balloon = false;
@@ -2359,6 +2391,9 @@ void Player::check_note(double ms_from_start, DrumType drum_type, double current
                                             (is_drumroll || drum_type == DrumType::DON)) { // the AI hits along
             ai.roll_hits = std::abs(ai.roll_ms - roll.hit_ms) < 1.0 ? ai.roll_hits + 1 : 1;
             ai.roll_ms = roll.hit_ms;
+        }
+        if (on_roll_hit && (is_drumroll || drum_type == DrumType::DON)) {
+            on_roll_hit(drum_type);
         }
         if (is_drumroll) {
             check_drumroll(current_ms, drum_type, background);
@@ -2712,9 +2747,12 @@ void Player::draw_bar(double current_ms, float y, const Note& bar) {
         angle = 0;
     }
     const SkinInfo& moji = *tex.get_skin_config(SC::GAME_MOJI_DRUMROLL);
+    const float half_w = t_notes_0->x2[0] / 2.0f;
+    const float half_h = t_notes_0->y2[0] / 2.0f;
     tex.draw_texture(t_notes_0, {.frame = bar.is_branch_start,
-                                 .x = x_position + moji.x - (t_notes_9->width / 2.0f),
-                                 .y = y_position + moji.y,
+                                 .x = x_position + moji.x - (t_notes_9->width / 2.0f) + half_w,
+                                 .y = y_position + moji.y + half_h,
+                                 .origin = {half_w, half_h},
                                  .rotation = angle});
 }
 
@@ -2761,13 +2799,11 @@ void Player::draw_drumroll(double current_ms, float y, const Note& head, int cur
     float y_pos = y + tex.get_skin_config(SC::GAME_NOTES)->y + get_position_y(head, current_ms) + judge_y;
     start_position += judge_x;
     end_position += judge_x;
-    float moji_y = y + tex.get_skin_config(SC::GAME_MOJI)->y;
+    float moji_y = y + tex.get_skin_config(SC::GAME_MOJI)->y + get_position_y(head, current_ms) + judge_y;
     if (moji_pass) {
-        tex.draw_texture(t_moji_drumroll_mid, {.x = start_position, .y = moji_y + judge_y, .x2 = length});
-        tex.draw_texture(t_moji,
-                         {.frame = head.moji, .x = start_position - (t_moji->width / 2.0f), .y = moji_y + judge_y});
-        tex.draw_texture(t_moji,
-                         {.frame = tail.moji, .x = end_position - (t_moji->width / 2.0f), .y = moji_y + judge_y});
+        tex.draw_texture(t_moji_drumroll_mid, {.x = start_position, .y = moji_y, .x2 = length});
+        tex.draw_texture(t_moji, {.frame = head.moji, .x = start_position - (t_moji->width / 2.0f), .y = moji_y});
+        tex.draw_texture(t_moji, {.frame = tail.moji, .x = end_position - (t_moji->width / 2.0f), .y = moji_y});
         return;
     }
 
@@ -2996,7 +3032,7 @@ void Player::draw_notes(double current_ms, float y) {
             double effective_ms = (current_ms < moving_start_ms) ? moving_start_ms : current_ms;
 
             x_position = get_position_x(note, effective_ms);
-            y_position = get_position_y(note, current_ms);
+            y_position = get_position_y(note, effective_ms);
         } else {
             x_position = get_position_x(note, current_ms);
             y_position = get_position_y(note, current_ms);
@@ -3507,6 +3543,7 @@ void Player::seek_to(double resume_time) {
     clear_note_queues();
     timeline_buffer.clear();
     last_jpos_key = {-1e300, -1};
+    judge_x = judge_y = 0;
     draw_judge_list.clear();
     draw_drum_hit_list.clear();
     draw_arc_list.clear();

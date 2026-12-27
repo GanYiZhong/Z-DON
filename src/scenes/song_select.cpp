@@ -922,6 +922,9 @@ Screens SongSelectScreen::on_screen_end(Screens next_screen) {
     song_num.reset();
     script.reset(); // Z-DON: the screen switch's full Lua GC (YataiDON.cpp) collects what these held
     diff_sort_selector.reset();
+    if (navigator.diff_sort_ready()) {
+        navigator.cancel_diff_sort();
+    }
     if (search_box) {
         set_keyboard_visible(false);
         search_box.reset(); // Z-DON: its animations go with this screen; it was updated on the next visit

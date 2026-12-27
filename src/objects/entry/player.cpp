@@ -30,8 +30,7 @@ EntryPlayer::EntryPlayer(PlayerNum player_num, int side, BoxManager* box_manager
 
     refresh_from_player_data();
     chara->set_anim(AnimIndex::DON_ENTRY_IN);
-    const std::string& code = player_num == PlayerNum::P2 ? global_data.config->network.access_code_2
-                                                          : global_data.config->network.access_code_1;
+    const std::string code = get_player_id(player_num);
     network.prefetch_owned_cosmetics(code);
     if (zdon_ai_upstream()) { // upstream's AI battle asks for it on entering; Z-DON's own does not
         network.prefetch_ai_battle_status(code);
@@ -251,9 +250,7 @@ void EntryPlayer::handle_input() {
                 parsed = true;
                 wear_outfit(*pd, *outfit);
                 scores_manager.save_player_data(*pd);
-                network.apply_outfit(player_num == PlayerNum::P2 ? global_data.config->network.access_code_2
-                                                                 : global_data.config->network.access_code_1,
-                                     outfit->slot);
+                network.apply_outfit(player_id, outfit->slot);
             } else if (pd) {
                 parsed = true;
                 try {
@@ -278,8 +275,7 @@ void EntryPlayer::handle_input() {
             chara_index = -1;
             chara_pick_stage = CostumePickStage::NONE;
             // Z-DON: asked again for the next time the menu opens
-            network.prefetch_owned_cosmetics(player_num == PlayerNum::P2 ? global_data.config->network.access_code_2
-                                                                         : global_data.config->network.access_code_1);
+            network.prefetch_owned_cosmetics(get_player_id(player_num));
             if (parsed) {
                 audio.play_player_sound("costume_select_" + std::to_string(static_cast<int>(player_num)) + "p",
                                         player_num, VolumePreset::VOICE);
