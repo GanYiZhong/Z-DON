@@ -1099,7 +1099,7 @@ void NetworkClient::submit_score(const std::string& hash, int difficulty, const 
 
 void NetworkClient::submit_dan(const std::string& access_code, const std::string& course_id, const DanResultData& rd,
                                int arrival) {
-    if (!network_enabled() || is_guest_id(access_code) || !online) {
+    if (!network_enabled() || is_guest_id(access_code)) {
         return;
     }
     rapidjson::Document doc;
@@ -1140,28 +1140,88 @@ void NetworkClient::submit_dan(const std::string& access_code, const std::string
         {"songs", buffer.GetString()},
         {"played_at", std::to_string(unix_now())},
     };
-    pending_dan.push_back(cpr::PostAsync(cpr::Url{network_url("/submit_dan")},
-                                         signed_headers("POST", "/submit_dan", params),
-                                         cpr::Parameters{
-                                             {"access_code", params["access_code"]},
-                                             {"course_id", params["course_id"]},
-                                             {"title", params["title"]},
-                                             {"dan_index", params["dan_index"]},
-                                             {"dan_index_max", params["dan_index_max"]},
-                                             {"dan_color", params["dan_color"]},
-                                             {"dan_rank", params["dan_rank"]},
-                                             {"is_gaiden", params["is_gaiden"]},
-                                             {"odai_result", params["odai_result"]},
-                                             {"score", params["score"]},
-                                             {"max_combo", params["max_combo"]},
-                                             {"gauge_length", params["gauge_length"]},
-                                             {"arrival", params["arrival"]},
-                                         },
-                                         cpr::Payload{
-                                             {"songs", params["songs"]},
-                                             {"played_at", params["played_at"]},
-                                         },
-                                         cpr::Timeout{5000} NETWORK_CA_OPT));
+    rapidjson::StringBuffer stored;
+    rapidjson::Writer<rapidjson::StringBuffer> stored_writer(stored);
+    stored_writer.StartObject();
+    for (const auto& [key, value] : params) {
+        stored_writer.Key(key.c_str());
+        stored_writer.String(value.c_str(), static_cast<rapidjson::SizeType>(value.size()));
+    }
+    stored_writer.EndObject();
+    if (scores_manager.add_dan_outbox(server_base(), stored.GetString()) == 0) {
+        if (online) {
+            post_dan(0, params);
+        }
+        return;
+    }
+    if (!online) {
+        spdlog::info("Dan result kept until the server is reachable");
+    }
+    dan_outbox_waiting = true;
+    dan_outbox_retry_ms = 0.0;
+    send_dan_outbox();
+}
+
+void NetworkClient::post_dan(int64_t id, const std::map<std::string, std::string>& params) {
+    cpr::Parameters query{};
+    cpr::Payload form{};
+    for (const auto& [key, value] : params) {
+        if (key == "songs" || key == "played_at") {
+            form.Add({key, value});
+        } else {
+            query.Add({key, value});
+        }
+    }
+    pending_dan.push_back(
+        {.id = id,
+         .response = cpr::PostAsync(cpr::Url{network_url("/submit_dan")}, signed_headers("POST", "/submit_dan", params),
+                                    query, form, cpr::Timeout{5000} NETWORK_CA_OPT)});
+}
+
+void NetworkClient::send_dan_outbox() {
+    if (!dan_outbox_waiting || !online || !pending_dan.empty() || get_current_ms() < dan_outbox_retry_ms) {
+        return;
+    }
+    const auto row = scores_manager.next_dan_outbox(server_base(), dan_outbox_after);
+    if (!row) {
+        dan_outbox_waiting = false;
+        return;
+    }
+    rapidjson::Document doc;
+    if (doc.Parse(row->params.c_str()).HasParseError() || !doc.IsObject()) {
+        spdlog::error("Stored dan result {} is unreadable: dropped", row->id);
+        scores_manager.remove_dan_outbox(row->id);
+        return;
+    }
+    std::map<std::string, std::string> params;
+    for (const auto& member : doc.GetObject()) {
+        if (member.value.IsString()) {
+            params.emplace(member.name.GetString(), member.value.GetString());
+        }
+    }
+    post_dan(row->id, params);
+}
+
+void NetworkClient::finish_dan(int64_t id, const cpr::Response& response) {
+    const long status = response.status_code;
+    if (status == 200) {
+        spdlog::info("Dan result sent");
+        if (id != 0) {
+            scores_manager.remove_dan_outbox(id);
+        }
+        return;
+    }
+    spdlog::warn("Dan submit failed: HTTP {} - {}", status, response.text);
+    if (id == 0) {
+        return;
+    }
+    if (status == 400 || status == 413 || status == 422) {
+        scores_manager.remove_dan_outbox(id); // the server will never take this one
+    } else if (status == 403 || status == 404) {
+        dan_outbox_after = id; // an account it does not know: kept, the next ones go on
+    } else {
+        dan_outbox_retry_ms = get_current_ms() + 30000.0; // unreachable, busy, or this PC's clock is off
+    }
 }
 
 void NetworkClient::poll_jump(const std::string& access_code) {
@@ -1994,16 +2054,14 @@ void NetworkClient::update(double current_ms) {
         it = pending_battle.erase(it);
     }
     for (auto it = pending_dan.begin(); it != pending_dan.end();) {
-        if (it->wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        if (it->response.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             ++it;
             continue;
         }
-        cpr::Response response = it->get();
-        if (response.status_code != 200) {
-            spdlog::warn("Dan submit failed: HTTP {} - {}", response.status_code, response.text);
-        }
+        finish_dan(it->id, it->response.get());
         it = pending_dan.erase(it);
     }
+    send_dan_outbox();
     for (auto it = pending_medals.begin(); it != pending_medals.end();) {
         if (it->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             ++it;
@@ -2325,7 +2383,11 @@ void NetworkClient::update(double current_ms) {
 void NetworkClient::shutdown() {
     // Z-DON: only requests that change something on the server are waited for; what is only read (the heartbeat,
     // rankings, lists) is dropped -- waiting for it held the quit up to its timeout when the server was slow or gone
-    for (auto* posts : {&pending_dan, &pending_ai_battle, &pending_battle, &pending_posts}) {
+    for (auto& post : pending_dan) {
+        finish_dan(post.id, post.response.get());
+    }
+    pending_dan.clear();
+    for (auto* posts : {&pending_ai_battle, &pending_battle, &pending_posts}) {
         for (auto& post : *posts) {
             post.wait();
         }

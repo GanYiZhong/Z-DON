@@ -276,6 +276,14 @@ public:
     // Z-DON table zdon_dan_note_counts: (UTF-8 path, difficulty) -> count, current SONG_CACHE_VERSION only
     std::map<std::pair<std::string, int>, DanNoteCount> load_dan_note_counts();
     void store_dan_note_counts(const std::vector<std::pair<std::pair<std::string, int>, DanNoteCount>>& rows);
+    // Z-DON table zdon_dan_outbox: dan results the server has not confirmed yet (NetworkClient::submit_dan)
+    struct DanOutboxRow {
+        int64_t id = 0;
+        std::string params; // JSON object of strings
+    };
+    int64_t add_dan_outbox(const std::string& server, const std::string& params); // the row's id, 0 = not stored
+    std::optional<DanOutboxRow> next_dan_outbox(const std::string& server, int64_t after_id);
+    void remove_dan_outbox(int64_t id);
     // Z-DON table zdon_song_box_records: (UTF-8 path) -> SongParser::box_record. A record is only returned
     // for the version of the chart this session's loading screen saw (its get_song_meta mtime, size and
     // listing write time), else "" (and for a path the loading screen did not see).

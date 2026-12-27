@@ -560,6 +560,11 @@ class Api:
         u = self._user(p)
         if u is None:
             return 404, {"detail": "unknown access code"}
+        # the game sends a result again when it did not get the answer: the same attempt is kept once
+        if as_int(p.get("played_at")) and self.s.one(
+                "SELECT 1 FROM dan_results WHERE access_code=? AND course_id=? AND played_at=? AND score=?",
+                (u["access_code"], p.get("course_id"), as_int(p.get("played_at")), as_int(p.get("score")))):
+            return 200, {"ok": True}
         self.s.run(
             """INSERT INTO dan_results(access_code, course_id, title, dan_index, dan_index_max, dan_color, dan_rank,
                                        is_gaiden, odai_result, score, max_combo, gauge_length, arrival, songs,

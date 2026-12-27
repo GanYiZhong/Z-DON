@@ -1533,6 +1533,65 @@ void ScoresManager::store_dan_note_counts(
     sqlite3_finalize(stmt);
 }
 
+// Z-DON only (upstream does not know the table): dan results waiting for the server
+static bool ensure_dan_outbox_table(sqlite3* db) {
+    return db && sqlite3_exec(db,
+                              "CREATE TABLE IF NOT EXISTS zdon_dan_outbox ("
+                              "id INTEGER PRIMARY KEY AUTOINCREMENT, server TEXT NOT NULL, params TEXT NOT NULL);",
+                              nullptr, nullptr, nullptr) == SQLITE_OK;
+}
+
+int64_t ScoresManager::add_dan_outbox(const std::string& server, const std::string& params) {
+    sqlite3_stmt* stmt = nullptr;
+    if (!ensure_dan_outbox_table(db_fsd) ||
+        sqlite3_prepare_v2(db_fsd, "INSERT INTO zdon_dan_outbox (server, params) VALUES (?, ?);", -1, &stmt, nullptr) !=
+            SQLITE_OK) {
+        spdlog::error("add_dan_outbox: {}", db_fsd ? sqlite3_errmsg(db_fsd) : "no database");
+        return 0;
+    }
+    sqlite3_bind_text(stmt, 1, server.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, params.c_str(), -1, SQLITE_TRANSIENT);
+    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    if (!ok) {
+        spdlog::error("add_dan_outbox: {}", sqlite3_errmsg(db_fsd));
+    }
+    sqlite3_finalize(stmt);
+    return ok ? sqlite3_last_insert_rowid(db_fsd) : 0;
+}
+
+std::optional<ScoresManager::DanOutboxRow> ScoresManager::next_dan_outbox(const std::string& server, int64_t after_id) {
+    sqlite3_stmt* stmt = nullptr;
+    if (!ensure_dan_outbox_table(db_fsd) ||
+        sqlite3_prepare_v2(db_fsd,
+                           "SELECT id, params FROM zdon_dan_outbox WHERE server = ? AND id > ? ORDER BY id LIMIT 1;",
+                           -1, &stmt, nullptr) != SQLITE_OK) {
+        return std::nullopt;
+    }
+    sqlite3_bind_text(stmt, 1, server.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt, 2, after_id);
+    std::optional<DanOutboxRow> row;
+    if (sqlite3_step(stmt) == SQLITE_ROW) {
+        const unsigned char* params = sqlite3_column_text(stmt, 1);
+        row = DanOutboxRow{.id = sqlite3_column_int64(stmt, 0),
+                           .params = params ? reinterpret_cast<const char*>(params) : ""};
+    }
+    sqlite3_finalize(stmt);
+    return row;
+}
+
+void ScoresManager::remove_dan_outbox(int64_t id) {
+    sqlite3_stmt* stmt = nullptr;
+    if (!db_fsd ||
+        sqlite3_prepare_v2(db_fsd, "DELETE FROM zdon_dan_outbox WHERE id = ?;", -1, &stmt, nullptr) != SQLITE_OK) {
+        return;
+    }
+    sqlite3_bind_int64(stmt, 1, id);
+    if (sqlite3_step(stmt) != SQLITE_DONE) {
+        spdlog::error("remove_dan_outbox: {}", sqlite3_errmsg(db_fsd));
+    }
+    sqlite3_finalize(stmt);
+}
+
 // Z-DON only (upstream does not know the table): what a song select box shows of a chart, see
 // get_song_box_records. `version` is SONG_CACHE_VERSION (the record carries its own format number).
 static void ensure_box_record_table(sqlite3* db) {

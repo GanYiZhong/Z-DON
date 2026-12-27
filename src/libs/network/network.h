@@ -499,7 +499,19 @@ private:
     void prefetch_get(const std::string& path, const std::string& access_code);
     cpr::Response take_get(const std::string& path, const std::string& access_code);
     std::string ai_battle_code_; // the last submit_ai_battle's account: its status is asked again when it is in
-    std::vector<cpr::AsyncResponse> pending_dan;
+    // Z-DON: a dan result is stored (scores.db zdon_dan_outbox) before it is sent and removed once the server has
+    // it, so one played offline goes out later. One request at a time, oldest first.
+    struct DanPost {
+        int64_t id; // its outbox row, 0 = none
+        cpr::AsyncResponse response;
+    };
+    std::vector<DanPost> pending_dan;
+    bool dan_outbox_waiting = true;   // rows may be left to send
+    int64_t dan_outbox_after = 0;     // rows up to this id were refused: not asked again this session
+    double dan_outbox_retry_ms = 0.0; // not before this time
+    void post_dan(int64_t id, const std::map<std::string, std::string>& params);
+    void finish_dan(int64_t id, const cpr::Response& response);
+    void send_dan_outbox();
     std::vector<std::pair<int, cpr::AsyncResponse>> pending_shop;
     std::vector<std::pair<int, cpr::AsyncResponse>> pending_shop_buy;
 
