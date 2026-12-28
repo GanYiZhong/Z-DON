@@ -230,6 +230,10 @@ namespace song_loudness {
         std::condition_variable wake;
         std::atomic<bool> stopping{false};
         std::list<std::string> jobs;
+        // enqueue()'s songs, looked up by the worker: each takes a file's stamp and a small cache file, 2 s for a
+        // folder of 700 songs whose files the system had not opened yet, and the song select's rows waited for it
+        std::list<std::pair<std::filesystem::path, bool>> asked; // (audio file, priority)
+        bool job_first = false;                                  // a priority song waits at the front of `jobs`
         std::unordered_map<std::string, Entry> entries;
         std::thread worker;
 
@@ -294,6 +298,17 @@ namespace song_loudness {
 #endif
         }
 
+        void ask(const std::filesystem::path& path, bool priority) {
+            if (path.empty()) {
+                return;
+            }
+            {
+                const std::scoped_lock lock(mutex);
+                asked.emplace(priority ? asked.begin() : asked.end(), path, priority);
+            }
+            wake.notify_one();
+        }
+
         float request(const std::filesystem::path& path, bool priority) {
             if (path.empty()) {
                 return fallback_gain();
@@ -303,6 +318,12 @@ namespace song_loudness {
                 const auto key = path_key(path);
                 const auto source = fingerprint(path);
                 std::unique_lock guard(mutex);
+                std::optional<Measurement> stored;
+                if (const auto known = entries.find(key); known == entries.end() || known->second.source != source) {
+                    guard.unlock(); // the cache file is opened without the lock: ask() must not wait for it
+                    stored = load(key, source);
+                    guard.lock();
+                }
                 auto [position, inserted] = entries.try_emplace(key, Entry{source, {}, false, false, {}});
                 auto& entry = position->second;
 
@@ -310,7 +331,7 @@ namespace song_loudness {
                     if (entry.queued) {
                         jobs.erase(*entry.queued);
                     }
-                    entry = Entry{source, load(key, source), false, false, {}};
+                    entry = Entry{source, stored, false, false, {}};
                     entry.complete = entry.measurement.has_value();
                 }
 
@@ -322,6 +343,7 @@ namespace song_loudness {
 
                     if (priority) {
                         jobs.splice(jobs.begin(), jobs, *entry.queued);
+                        job_first = true;
                     }
                     wake.notify_one();
                 }
@@ -346,10 +368,18 @@ namespace song_loudness {
                 Fingerprint source{};
                 {
                     std::unique_lock lock(mutex);
-                    wake.wait(lock, [this] { return stopping || !jobs.empty(); });
+                    wake.wait(lock, [this] { return stopping || !jobs.empty() || !asked.empty(); });
                     if (stopping) {
                         return;
                     }
+                    if (!asked.empty() && (jobs.empty() || !job_first)) {
+                        const auto [path, priority] = std::move(asked.front());
+                        asked.pop_front();
+                        lock.unlock();
+                        request(path, priority);
+                        continue;
+                    }
+                    job_first = false;
                     key = jobs.front();
                     jobs.pop_front();
                     auto& entry = entries.at(key);
@@ -404,7 +434,7 @@ namespace song_loudness {
     Scanner::~Scanner() = default;
 
     void Scanner::enqueue(const std::filesystem::path& path, bool priority) {
-        impl->request(path, priority);
+        impl->ask(path, priority);
     }
 
     float Scanner::gain_for(const std::filesystem::path& path) {
