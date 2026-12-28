@@ -38,6 +38,7 @@
 #include "libs/profiler.h"
 #include "libs/raylib_ns.h" // Z-DON: rlgl draw counters, hidden-window and vsync hint calls
 #include "libs/screen.h"
+#include "libs/spare_thread.h"
 #include "libs/test_mode.h"
 #include "libs/texture_bc7.h"
 #include "libs/texture_lazy.h"
@@ -1777,6 +1778,7 @@ static int game_main(int argc, char* argv[]) {
 #elif defined(YATAIDON_PLATFORM_IOS)
     return ios_run_main_loop(run_frame);
 #else
+    spare_thread::start();
 #ifdef YATAIDON_INPUT_THREAD
     input_thread = std::thread(input_polling_thread);
 #endif

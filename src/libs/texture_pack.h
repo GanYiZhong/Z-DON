@@ -6,11 +6,11 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <unordered_map>
 #include <vector>
 
 #include "gfx.h" // IWYU pragma: keep
+#include "spare_thread.h"
 
 // Z-DON: a derived cache of each screen's texture files, so a screen reads one file sequentially
 // instead of a few hundred small PNGs (on a hard drive those are random reads: about a second for
@@ -104,7 +104,7 @@ namespace texture_pack {
 
         std::mutex mutex;
         std::condition_variable cv;
-        std::thread reader;
+        spare_thread::Thread reader;
         bool stop = false;
     };
 

@@ -31,6 +31,7 @@ std::vector<std::string> win32_utf8_args();
 void win32_lower_thread_priority();
 // background processing mode for the calling thread: lowest CPU, I/O and memory priority
 void win32_background_mode_thread();
+void win32_normal_mode_thread(); // back from it (a thread that is used again)
 
 // Sleeps for about `us` microseconds on a high-resolution waitable timer (Windows 10 1803+).
 // Returns false when that timer is unavailable; the caller then falls back to a normal sleep.

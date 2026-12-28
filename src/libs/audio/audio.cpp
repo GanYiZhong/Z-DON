@@ -9,6 +9,7 @@
 #include "../jobs.h"
 #include "../notify.h"
 #include "../profiler.h"
+#include "../spare_thread.h"
 #include "../test_mode.h"
 #include "../zdon_os.h"
 #include "loudness.h"
@@ -1926,7 +1927,7 @@ std::string AudioEngine::install_progressive(const std::shared_ptr<ProgressiveHe
     }
     store_sound(name, snd);
 
-    std::thread([dec, job, finish, path = file_path.string()] {
+    spare_thread::run([dec, job, finish, path = file_path.string()] { // no new thread mid-song (spare_thread.h)
         // Z-DON: below the main thread (CPU only: playback may be waiting for these frames, so not background I/O)
         zdon_os::job_priority_background(true);
         const sf_count_t chunk = 1 << 15; // ~0.7 s at 44.1 kHz
@@ -1952,7 +1953,7 @@ std::string AudioEngine::install_progressive(const std::shared_ptr<ProgressiveHe
         }
         delete[] orphaned;
         delete[] orphaned16;
-    }).detach();
+    });
 
     spdlog::debug("Loading sound in the background: {} ({} frames ready of ~{})", name, dec->written, h->expected);
     return name;

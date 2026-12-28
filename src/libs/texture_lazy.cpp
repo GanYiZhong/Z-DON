@@ -1,16 +1,20 @@
 #include "texture_lazy.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <spdlog/spdlog.h>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 #include "global_data.h"
+#include "jobs.h"
 #include "raylib_ns.h"
 #include "texture_retain.h"
 #include "zdon_os.h"
@@ -289,7 +293,88 @@ namespace texture_lazy {
             return p.image.mipmaps == 1 && p.image.format < ray::PIXELFORMAT_COMPRESSED_DXT1_RGB && p.image.height > 0;
         }
 
+        // Z-DON read_ahead: the images of evicted textures a song may draw, read by background jobs
+        struct ReadAhead {
+            std::mutex mutex;
+            std::vector<std::filesystem::path> files;
+            std::unordered_map<std::string, Image> images; // by source, until the first draw takes them
+            std::atomic<size_t> next{0};
+            std::atomic<bool> stop{false};
+            size_t taken = 0;
+        };
+        std::shared_ptr<ReadAhead> ahead;
+
+        void drop_ahead() {
+            if (!ahead) {
+                return;
+            }
+            ahead->stop = true;
+            std::scoped_lock lock(ahead->mutex);
+            spdlog::info("Lazy texture upload: {} of {} images read ahead of their first draw were drawn", ahead->taken,
+                         ahead->files.size());
+            for (auto& [source, image] : ahead->images) {
+                texture_retain::free_image_async(image);
+            }
+            ahead->images.clear();
+            ahead.reset();
+        }
+
+        Image take_ahead(const std::filesystem::path& source) {
+            if (!ahead) {
+                return {};
+            }
+            std::scoped_lock lock(ahead->mutex);
+            auto it = ahead->images.find(source.generic_string());
+            if (it == ahead->images.end()) {
+                return {};
+            }
+            Image image = it->second;
+            ahead->images.erase(it);
+            ++ahead->taken;
+            return image;
+        }
+
     } // namespace
+
+    void read_ahead() {
+        drop_ahead();
+        constexpr size_t kMaxBytes = 96 * kMB;
+        constexpr int kJobs = 2;
+#ifdef __EMSCRIPTEN__
+        return; // no other thread to read them
+#endif
+        if (!decoder || !enabled() || !during_gameplay("")) {
+            return;
+        }
+        auto ra = std::make_shared<ReadAhead>();
+        std::unordered_set<std::string> seen;
+        size_t bytes = 0;
+        for (const auto& [t, p] : pending_map()) {
+            if (p.evicted && lazy_screen(p.screen) && bytes + p.bytes <= kMaxBytes &&
+                seen.insert(p.source.generic_string()).second) {
+                bytes += p.bytes;
+                ra->files.push_back(p.source);
+            }
+        }
+        if (ra->files.empty()) {
+            return;
+        }
+        std::ranges::sort(ra->files);
+        ahead = ra;
+        for (int i = 0; i < kJobs; ++i) {
+            jobs::submit(jobs::Priority::Background, [ra, decode = decoder] {
+                for (size_t n = ra->next++; n < ra->files.size() && !ra->stop; n = ra->next++) {
+                    Image image = decode(ra->files[n]);
+                    std::scoped_lock lock(ra->mutex);
+                    if (ra->stop || !image.data) {
+                        texture_retain::free_image_async(image);
+                    } else {
+                        ra->images.emplace(ra->files[n].generic_string(), image);
+                    }
+                }
+            });
+        }
+    }
 
     bool enabled() {
         static const bool on = [] {
@@ -404,10 +489,17 @@ namespace texture_lazy {
         Pending& p = it->second;
         if (p.evicted) {
             // drawn before a screen load gave it its image back: decode it now (a hitch, hence the log)
-            Image img = decoder ? decoder(p.source) : Image{};
+            Image img = take_ahead(p.source);
+            const bool at_hand = img.data != nullptr;
+            if (!at_hand && decoder) {
+                img = decoder(p.source);
+            }
             refill(t, img);
-            spdlog::info("Lazy texture upload: {} decoded again on first use ({:.1f} ms)", p.source.string(),
-                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+            if (!at_hand) {
+                spdlog::info(
+                    "Lazy texture upload: {} decoded again on first use ({:.1f} ms)", p.source.string(),
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+            }
             if (p.evicted) {
                 spdlog::error("Lazy texture upload: {} could not be decoded again", p.source.string());
                 forget(it);
@@ -487,6 +579,7 @@ namespace texture_lazy {
         warm_queue.clear();
         warm_pos = 0;
         warm_flush();
+        drop_ahead();
         if (!evict_enabled()) {
             return;
         }

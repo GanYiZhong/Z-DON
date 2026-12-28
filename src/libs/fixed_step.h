@@ -43,7 +43,8 @@ namespace fixed_step {
     }
 
     // fixed mode: run a just started worker to completion now
-    inline void join(std::thread& t) {
+    template<typename Thread>
+    inline void join(Thread& t) {
         if (on() && t.joinable()) {
             t.join();
         }

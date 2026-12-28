@@ -12,9 +12,11 @@
 #include "../libs/fixed_step.h"
 #include "../libs/gfx/text.h"
 #include "../libs/input/input.h"
+#include "../libs/jobs.h"
 #include "../libs/math/animation.h"
 #include "../libs/network/network.h"
 #include "../libs/score_submission.h"
+#include "../libs/spare_thread.h"
 #include "../libs/test_mode.h"
 #include "../libs/zdon_record.h"
 #include "../objects/game/zdon_ai.h"
@@ -178,7 +180,7 @@ void GameScreen::preload_ending_sounds() {
             names.emplace_back(std::string(kind) + "_voice");
         }
     }
-    pending_ending_sounds = std::async(std::launch::async, [names = std::move(names)] {
+    pending_ending_sounds = spare_thread::async([names = std::move(names)] {
         for (const std::string& name : names) {
             // has_sound loads one that waits for its first use; a skin without a donderful cue plays the full combo's
             if (!audio.has_sound(name) && name.starts_with("donderful_combo")) {
@@ -217,14 +219,7 @@ void GameScreen::load_hitsounds() {
             audio.unload_sound(s.name);
         }
     };
-    std::vector<std::future<void>> loads;
-    for (size_t i = 1; i < std::size(sounds); i++) {
-        loads.push_back(std::async(std::launch::async, load, std::cref(sounds[i]), &reused[i]));
-    }
-    load(sounds[0], &reused[0]);
-    for (auto& f : loads) {
-        f.get();
-    }
+    jobs::parallel_for(std::size(sounds), jobs::Priority::Critical, [&](size_t i) { load(sounds[i], &reused[i]); });
     spdlog::info("Loaded ogg hit sounds for 1P and 2P ({} of {} resident, not decoded again)",
                  std::count(std::begin(reused), std::end(reused), true), std::size(sounds));
 }
@@ -237,7 +232,7 @@ void GameScreen::open_movie(const fs::path& path) {
         movie = std::make_unique<VideoPlayer>(path); // a still image: a GL texture, main thread
         return;
     }
-    pending_movie = std::async(std::launch::async, [path] { return std::make_unique<VideoPlayer>(path); });
+    pending_movie = spare_thread::async([path] { return std::make_unique<VideoPlayer>(path); });
     fixed_step::wait(pending_movie);
 }
 
@@ -342,7 +337,7 @@ void GameScreen::load_song_audio(AudioLoadMode mode) {
 
     fs::path wave = parser->metadata.wave;
     if (mode == AudioLoadMode::Async) {
-        pending_song_load = std::async(std::launch::async, [wave] { return audio.load_sound(wave, "song"); });
+        pending_song_load = spare_thread::async([wave] { return audio.load_sound(wave, "song"); });
         fixed_step::wait(pending_song_load);
     } else {
         song_music = audio.load_sound(wave, "song");

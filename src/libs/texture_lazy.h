@@ -116,6 +116,10 @@ namespace texture_lazy {
     // load uploaded at once vs left pending; queues the warm-up of screen_name.
     void log_screen(const std::string& screen_name);
 
+    // Z-DON: once a play screen has started: background jobs read the images its evicted textures (backgrounds, effects
+    // no earlier song drew) would otherwise read on their first draw, mid-song. Dropped at the next screen change.
+    void read_ahead();
+
     // Once per frame, after its present: uploads queued warm-up textures for up to ZDON_WARM_UPLOAD_MS.
     void warm_tick();
 

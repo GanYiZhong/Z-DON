@@ -9,6 +9,8 @@
 #include <spdlog/spdlog.h>
 #include <thread>
 #include <windows.h>
+// after windows.h
+#include <tlhelp32.h>
 
 #include "zdon_crash.h"
 
@@ -84,6 +86,48 @@ namespace zdon_crash {
             }
         }
 
+        int stack_of(HANDLE thread, DWORD64* frames) {
+            int n = 0;
+            // nothing that takes a lock the stopped thread may hold between these two
+            if (SuspendThread(thread) != static_cast<DWORD>(-1)) {
+                CONTEXT ctx{};
+                ctx.ContextFlags = CONTEXT_FULL;
+                if (GetThreadContext(thread, &ctx)) {
+                    n = unwind(ctx, frames);
+                }
+                ResumeThread(thread);
+            }
+            return n;
+        }
+
+        void write_other_threads() {
+            const HANDLE list = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+            if (list == INVALID_HANDLE_VALUE) {
+                return;
+            }
+            THREADENTRY32 e{};
+            e.dwSize = sizeof(e);
+            for (BOOL more = Thread32First(list, &e); more; more = Thread32Next(list, &e)) {
+                if (e.th32OwnerProcessID != GetCurrentProcessId() || e.th32ThreadID == GetCurrentThreadId() ||
+                    e.th32ThreadID == GetThreadId(main_thread)) {
+                    continue;
+                }
+                const HANDLE t = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION,
+                                            FALSE, e.th32ThreadID);
+                if (!t) {
+                    continue;
+                }
+                DWORD64 frames[kMaxFrames];
+                const int n = stack_of(t, frames);
+                CloseHandle(t);
+                char line[64];
+                std::snprintf(line, sizeof(line), " thread %lu:\n", static_cast<unsigned long>(e.th32ThreadID));
+                write(line);
+                write_frames(frames, n);
+            }
+            CloseHandle(list);
+        }
+
         void watch() {
             uint64_t seen = beats.load();
             DWORD still = 0;
@@ -107,21 +151,16 @@ namespace zdon_crash {
                 reported = true;
                 DWORD64 frames[kMaxFrames];
                 int n = 0;
-                // nothing that takes a lock the stopped thread may hold between these two
-                if (SuspendThread(main_thread) != static_cast<DWORD>(-1)) {
-                    CONTEXT ctx{};
-                    ctx.ContextFlags = CONTEXT_FULL;
-                    if (GetThreadContext(main_thread, &ctx)) {
-                        n = unwind(ctx, frames);
-                    }
-                    ResumeThread(main_thread);
-                }
+                n = stack_of(main_thread, frames);
                 flush_log();
                 char line[160];
                 std::snprintf(line, sizeof(line), "Freeze: the main thread has not finished a frame for %lu ms (%s)\n",
                               static_cast<unsigned long>(still), doing.load());
                 write(line);
                 write_frames(frames, n);
+                if (limit < 8000) { // the dev hook: what the main thread waits for may be another thread's work
+                    write_other_threads();
+                }
             }
         }
     } // namespace

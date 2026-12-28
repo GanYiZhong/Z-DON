@@ -2,6 +2,7 @@
 
 #include <climits>
 #include <spdlog/spdlog.h>
+#include <thread>
 
 #include "../../platform/platform.h"
 #include "../audio/audio.h"
@@ -247,7 +248,7 @@ void VideoPlayer::start(double current_ms) {
     audio_started = false;
     start_ms = current_ms;
     try {
-        decode_thread = std::thread(&VideoPlayer::decode_loop, this);
+        decode_thread = spare_thread::Thread([this] { decode_loop(); });
     } catch (const std::system_error& e) {
         spdlog::error("VideoPlayer: failed to start decode thread: {}", e.what());
         start_ms.reset();

@@ -10,6 +10,7 @@
 
 #include "../../../libs/file/filesystem.h"
 #include "../../../libs/jobs.h"
+#include "../../../libs/spare_thread.h"
 #include "box_song.h"
 #include "genre_bg.h"
 
@@ -94,7 +95,7 @@ private:
     FadeAnimation* background_fade_change;
     MoveAnimation* background_move;
 
-    std::thread loader_thread;
+    spare_thread::Thread loader_thread;
 
     struct InlinePrefetch {
         fs::path path;
@@ -106,7 +107,7 @@ private:
         std::atomic<bool> abort{false}; // Z-DON: this one only (join_loader sets it too)
         std::atomic<bool> done{false};  // the thread is about to end
     };
-    std::thread prefetch_thread;
+    spare_thread::Thread prefetch_thread;
     std::unique_ptr<InlinePrefetch> prefetch;
     void start_inline_prefetch(const fs::path& path, jobs::Priority priority = jobs::Priority::Normal);
     // Z-DON: the folder the cursor rests on is read before it is opened
@@ -120,8 +121,8 @@ private:
     void scan_song_tree(const fs::path& path, std::vector<fs::path>& song_paths,
                         std::unordered_map<std::string, std::vector<std::pair<bool, fs::path>>>& plan,
                         const std::atomic<bool>& abort);
-    std::thread song_files_thread;
-    std::thread box_record_thread; // fill_box_records; started by song_files_thread
+    spare_thread::Thread song_files_thread;
+    spare_thread::Thread box_record_thread; // fill_box_records; started by song_files_thread
     std::atomic<bool> box_record_stop{false};
     std::atomic<double> wheel_updated_ms{-1e9}; // the last update(): the song select is on screen
     void fill_box_records(const std::vector<fs::path>& files);

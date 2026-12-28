@@ -524,7 +524,7 @@ void Navigator::load_all_roots() {
     };
 
 #ifndef __EMSCRIPTEN__
-    loader_thread = std::thread(walk_roots);
+    loader_thread = spare_thread::Thread(walk_roots);
     fixed_step::join(loader_thread);
 #else
     walk_roots();
@@ -848,7 +848,8 @@ void Navigator::preload(std::vector<fs::path> songs_paths, std::optional<std::ve
     stop_box_record_fill();
     song_files_ready = false;
     zdon_search_rows.clear();
-    song_files_thread = std::thread([this, songs_paths, listed = std::move(listed), stamps = std::move(stamps)] {
+    song_files_thread = spare_thread::Thread([this, songs_paths, listed = std::move(listed),
+                                              stamps = std::move(stamps)] {
         std::vector<fs::path> files = listed ? *listed : get_song_files(songs_paths);
         std::mutex map_mutex;
         // YATAIDON_FIXED_STEP_MS: charts sharing a title and subtitle (two audio versions of a song) go to the
@@ -927,7 +928,7 @@ void Navigator::preload(std::vector<fs::path> songs_paths, std::optional<std::ve
             pool_size);
         song_files_ready = true;
         if (!fixed_step::on()) {
-            box_record_thread = std::thread([this, files = std::move(files)] { fill_box_records(files); });
+            box_record_thread = spare_thread::Thread([this, files = std::move(files)] { fill_box_records(files); });
         }
     });
     fixed_step::join(song_files_thread);
@@ -1846,9 +1847,9 @@ static void push_song_list(const std::vector<SongListEntry>& entries, const char
             hashes.push_back(entry.hash);
         }
     }
-    std::thread([account, kind = std::string(kind), hashes = std::move(hashes)] {
+    spare_thread::run([account, kind = std::string(kind), hashes = std::move(hashes)] {
         network.update_song_list(account, kind, hashes);
-    }).detach();
+    });
 }
 
 void Navigator::toggle_favorite(SongBox* song) {
@@ -2221,7 +2222,7 @@ void Navigator::start_inline_prefetch(const fs::path& path, jobs::Priority prior
     prefetch = std::make_unique<InlinePrefetch>();
     prefetch->path = path;
     InlinePrefetch* pf = prefetch.get();
-    prefetch_thread = std::thread([this, pf, priority] {
+    prefetch_thread = spare_thread::Thread([this, pf, priority] {
         scan_song_tree(pf->path, pf->song_paths, pf->plan, pf->abort);
         if (!pf->abort) {
             pf->preparsed = parse_songs_parallel(pf->song_paths, pf->abort, priority);
@@ -2243,7 +2244,7 @@ void Navigator::start_new_songs_prefetch(const fs::path& path) {
     prefetch->path = path;
     prefetch->new_songs = true;
     InlinePrefetch* pf = prefetch.get();
-    prefetch_thread = std::thread([this, pf] {
+    prefetch_thread = spare_thread::Thread([this, pf] {
         pf->song_paths = find_new_songs(pf->path);
         if (!pf->abort) {
             pf->preparsed = parse_songs_parallel(pf->song_paths, pf->abort, jobs::Priority::Normal);
@@ -2661,7 +2662,7 @@ void Navigator::load_current_directory(const fs::path path) {
 
     join_loader();
 #ifndef __EMSCRIPTEN__
-    loader_thread = std::thread([this, path] {
+    loader_thread = spare_thread::Thread([this, path] {
         try {
             load_current_directory_async(path);
         } catch (const std::exception& e) { // Z-DON: it ended the game from this thread
@@ -3852,7 +3853,7 @@ void Navigator::update(double current_ms) {
             is_inline = true;
             loader_busy = true;
 #ifndef __EMSCRIPTEN__
-            loader_thread = std::thread([this, path = *pending_inline_path, box_def = pending_inline_box_def] {
+            loader_thread = spare_thread::Thread([this, path = *pending_inline_path, box_def = pending_inline_box_def] {
                 try {
                     load_songs_inline_async(path, box_def);
                 } catch (const std::exception& e) { // Z-DON: it ended the game from this thread

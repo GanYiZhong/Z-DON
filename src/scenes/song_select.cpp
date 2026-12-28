@@ -10,6 +10,7 @@
 #include "../libs/network/network.h"
 #include "../libs/network/online_songs.h"
 #include "../libs/notify.h"
+#include "../libs/spare_thread.h"
 #include "../libs/zdon_diff_memory.h"
 #include "../libs/zdon_online.h"
 #include "../libs/zdon_quit.h"
@@ -109,10 +110,9 @@ void SongSelectScreen::start_statistics() {
     stats_stop = std::stop_source{};
 
     if (!global_data.config->paths.tja_path.empty()) {
-        stats_future =
-            std::async(std::launch::async, [paths = global_data.config->paths.tja_path, stop = stats_stop.get_token()] {
-                return navigator.get_statistics(paths, stop);
-            });
+        stats_future = spare_thread::async([paths = global_data.config->paths.tja_path, stop = stats_stop.get_token()] {
+            return navigator.get_statistics(paths, stop);
+        });
         fixed_step::wait(stats_future);
     }
 #endif

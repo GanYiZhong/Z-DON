@@ -98,7 +98,7 @@ namespace texture_pack {
                 }
                 queue.push_back(std::move(job));
                 if (!thread.joinable()) {
-                    thread = std::thread([this] { run(); });
+                    thread = spare_thread::Thread([this] { run(); });
                 }
                 cv.notify_one();
             }
@@ -287,7 +287,7 @@ namespace texture_pack {
             std::mutex mutex;
             std::condition_variable cv;
             std::deque<Job> queue;
-            std::thread thread;
+            spare_thread::Thread thread;
             std::atomic<bool> quit{false};
         };
 
@@ -409,7 +409,7 @@ namespace texture_pack {
         }
         hits = hit_list.size();
         if (!spans.empty()) {
-            reader = std::thread([this, background] {
+            reader = spare_thread::Thread([this, background] {
                 if (background) {
                     zdon_os::background_thread();
                 }

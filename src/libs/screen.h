@@ -15,6 +15,7 @@
 #include "global_data.h"
 #include "input/input.h"
 #include "readahead.h"
+#include "texture_lazy.h"
 #include "time.h"
 #include "zdon_os.h"
 
@@ -248,6 +249,7 @@ protected:
                 g_frame_ms = get_current_ms();
                 spdlog::info("{} initialized", screen_name);
                 predecode_next(screen_name);
+                texture_lazy::read_ahead(); // Z-DON: what the song may draw for the first time (play screens only)
                 zdon_readahead::after_screen(screen_name);
             } catch (const std::exception& e) {
                 spdlog::critical("{} failed to initialize: {}", screen_name, e.what());

@@ -6,10 +6,10 @@
 #include <filesystem>
 #include <mutex>
 #include <optional>
-#include <thread>
 #include <vector>
 
 #include "../gfx.h" // IWYU pragma: keep
+#include "../spare_thread.h"
 #include "../video_yuv.h"
 #include "av.h"
 
@@ -50,7 +50,7 @@ private:
     // Decode worker: frames are decoded ahead on a separate thread so
     // ffmpeg decode + swscale never stall the game loop
     static constexpr size_t MAX_QUEUED_FRAMES = 4;
-    std::thread decode_thread;
+    spare_thread::Thread decode_thread;
     std::mutex queue_mutex;
     std::condition_variable queue_cv;
     std::deque<DecodedFrame> frame_queue;            // guarded by queue_mutex
