@@ -93,6 +93,8 @@ std::optional<Screens> SongSelect2PScreen::update() {
     resolve_diff_select_timeout(current_time);
 
     poll_song_jump(current_time);
+    network.take_replay_jump_result(); // 2P has no replays; drop them so 1P doesn't start a stale one later
+    network.take_challenge_jump_result();
     handle_input(current_time);
 
     player->update(current_time);

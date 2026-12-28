@@ -837,6 +837,9 @@ std::optional<Screens> SongSelectScreen::update() {
     }
 
     poll_song_jump(current_time);
+    if (auto replay_screen = take_replay_jump()) { // Z-DON: the website's jumps and the online challenge start here
+        return replay_screen;
+    }
     if (auto join = poll_second_player_join(current_time)) {
         return join;
     }
