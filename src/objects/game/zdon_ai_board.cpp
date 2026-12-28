@@ -129,10 +129,6 @@ void zdon_ai_board_jump_set(double ms) {
     jump_ms = ms;
 }
 
-bool zdon_ai_board_on() {
-    return board_on;
-}
-
 void zdon_ai_board_info_set(bool on, int /*column*/, const AiBoardCourse& c) {
     info_on = on;
     info_course = c;
@@ -175,24 +171,6 @@ namespace {
         double t0 = 0.0, out0 = 0.0;
     } level_panel;
 } // namespace
-
-AiBoardCourse zdon_ai_board_level(int course, int level) {
-    AiBoardCourse c;
-    c.course = course;
-    c.level = level;
-    auto it = cache.find({course, level});
-    if (it != cache.end()) {
-        return it->second;
-    }
-    for (const auto& p : zdon_ai_board_songs(c)) {
-        ++c.count;
-        const int cr = crown_of(p, c.course);
-        c.clear += cr >= static_cast<int>(Crown::CLEAR);
-        c.fc += cr >= static_cast<int>(Crown::FC);
-    }
-    cache[{course, level}] = c;
-    return c;
-}
 
 int zdon_ai_board_top(int course) {
     if (course >= 3) {

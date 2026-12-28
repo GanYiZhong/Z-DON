@@ -38,7 +38,6 @@
 #include "libs/profiler.h"
 #include "libs/raylib_ns.h" // Z-DON: rlgl draw counters, hidden-window and vsync hint calls
 #include "libs/screen.h"
-#include "libs/song_library_loader.h"
 #include "libs/test_mode.h"
 #include "libs/texture_bc7.h"
 #include "libs/texture_lazy.h"
@@ -83,7 +82,6 @@
 #include "scenes/kinotake_result.h"
 #include "scenes/loading.h"
 #include "scenes/onboarding.h"
-#include "scenes/online_battle.h"
 #include "scenes/replay_viewer.h"
 #include "scenes/result.h"
 #include "scenes/result_2p.h"
@@ -432,8 +430,6 @@ static bool screen_fade_applies(Screens from, Screens to) {
     case Screens::AI_RESULT:
     case Screens::BATTLE_GAME:
     case Screens::BATTLE_RESULT:
-    case Screens::ONLINE_GAME:
-    case Screens::ONLINE_RESULT:
     case Screens::RESULT:
     case Screens::RESULT_2P:
     case Screens::WAIWAI_GAME:
@@ -494,10 +490,6 @@ static void populate_screens(std::unordered_map<Screens, std::unique_ptr<Screen>
         {Screens::BATTLE_SELECT, make_screen<BattleSongSelectScreen>}, // upstream enso battle
         {Screens::BATTLE_GAME, make_screen<BattleGameScreen>},
         {Screens::BATTLE_RESULT, make_screen<BattleResultScreen>},
-        // upstream's online battle select (UpstreamOnlineSongSelectScreen) is not registered: Z-DON's own online
-        // battle owns ONLINE_SELECT
-        {Screens::ONLINE_GAME, make_screen<OnlineGameScreen>},
-        {Screens::ONLINE_RESULT, make_screen<OnlineResultScreen>},
         {Screens::LOADING, make_screen<LoadingScreen>},
         {Screens::GAME, make_game_screen},
         {Screens::GAME_2P, make_screen<Game2PScreen>},
@@ -860,8 +852,6 @@ static DiscordActivity discord_activity(Screens screen) {
         return playing("AI Battle");
     case Screens::BATTLE_GAME:
         return playing("Enso Battle");
-    case Screens::ONLINE_GAME:
-        return playing("Online Battle");
     case Screens::WAIWAI_GAME:
         return playing("Waiwai");
     case Screens::GAME_DAN:
@@ -893,8 +883,6 @@ static DiscordActivity discord_activity(Screens screen) {
         return {"Results", "AI Battle"};
     case Screens::BATTLE_RESULT:
         return {"Results", "Enso Battle"};
-    case Screens::ONLINE_RESULT:
-        return {"Results", "Online Battle"};
     case Screens::WAIWAI_RESULT:
         return {"Results", "Waiwai"};
     case Screens::DAN_RESULT:
@@ -1858,7 +1846,6 @@ static int game_main(int argc, char* argv[]) {
     g_loop = nullptr;
     const bool record_ok = zdon_record::end(); // encodes the rest and muxes the audio in
     zdon_record::export_cancel();              // the recording mode's recording, if the game quit during it
-    get_song_library_loader().stop();
     // Cleanup needs a live SDL/OpenGL context and config.
     webcam.close();
     unload_skin();

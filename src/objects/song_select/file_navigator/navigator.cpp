@@ -18,17 +18,15 @@
 #include "../../../libs/library_index.h"
 #include "../../../libs/network/network.h"
 #include "../../../libs/notify.h"
-#include "../../../libs/song_library.h"
-#include "../../../libs/song_library_loader.h"
 #include "../../../libs/zdon_lang.h"
 #include "../../../libs/zdon_quit.h"
 #include "../../dan_select/dan_navigator.h"
 #include "../../game/zdon_ai_board.h"
 #include "../song_select_script.h"
 #include "box_back.h"
+#include "box_def_parser.h"
 #include "box_song_osu.h"
 #include "color_utils.h"
-#include "navigation_load.h"
 #ifdef _WIN32
 #include "../../../platform/platform_windows.h"
 #endif
@@ -458,7 +456,6 @@ void Navigator::load_all_roots() {
                 spdlog::error("Loading {} failed: {}", root.string(), e.what());
             }
         }
-        add_online_boxes();
         reloading_roots = false;
         loading_complete = true;
         FolderBox::run_deferred_scans(abort_loading);
@@ -752,8 +749,6 @@ void Navigator::reset_library() {
     }
     song_files_ready = false;
     publish_library_index(nullptr); // Z-DON: the startup walk no longer describes the folders
-    get_song_library_loader().stop();
-    get_song_library().reset();
     is_preloaded = false;
 }
 
@@ -926,9 +921,8 @@ bool Navigator::is_favorite_song(const SongBox& song) const {
 void Navigator::init(std::vector<fs::path> songs_paths) {
     t_background = tex.get_texture("box/background");
     emit_wheel_event(WHEEL_EVENT_SCENE_ENTRY);
-    if (is_init &&
-        (hide_dan != built_hide_dan || hide_collections != built_hide_collections || waiwai != built_waiwai ||
-         is_2p != built_is_2p || ai_assigned != built_ai_assigned || online_shared != built_online_shared)) {
+    if (is_init && (hide_dan != built_hide_dan || hide_collections != built_hide_collections ||
+                    waiwai != built_waiwai || is_2p != built_is_2p || ai_assigned != built_ai_assigned)) {
         join_loader();
         is_inline = false;
         inline_state.reset();
@@ -947,7 +941,6 @@ void Navigator::init(std::vector<fs::path> songs_paths) {
     built_hide_collections = hide_collections;
     built_waiwai = waiwai;
     built_ai_assigned = ai_assigned;
-    built_online_shared = online_shared;
     built_is_2p = is_2p;
 
     if (!is_init) {
@@ -1089,33 +1082,6 @@ void Navigator::enqueue_inline_box(std::unique_ptr<BaseBox> box) {
         }
     }
     pending_inline_boxes.push(std::move(box));
-}
-
-// upstream's online battle (host): "Shared Songs" (the songs both players own) and "Opponent Picks" boxes next to the
-// song roots. They are virtual folders: their BoxDef (collection) is kept in box_def_cache under their made-up path,
-// which is where opening one looks it up.
-void Navigator::add_online_boxes() {
-    if (online_shared.empty() || abort_loading) {
-        return;
-    }
-    auto add = [this](const char* label, const char* path, const std::string& collection, const char* box_color,
-                      const char* fore_color) {
-        BoxDef def;
-        def.name = font_manager.get_text_label(label);
-        if (def.name.empty()) {
-            return;
-        }
-        def.genre_index = GenreIndex::DEFAULT;
-        def.collection = collection;
-        def.box_color = {parse_hex_color(box_color)};
-        def.fore_color = parse_hex_color(fore_color);
-        box_def_cache[fs::path(path).string()] = def;
-        auto folder = std::make_unique<FolderBox>(fs::path(path), def);
-        folder->tja_count = 0;
-        enqueue_box(std::move(folder));
-    };
-    add("online_shared_folder", "00 Shared Songs", ONLINE_SHARED_COLLECTION, "#ff6a3c", "#a8381a");
-    add("online_pass_folder", "00 Opponent Picks", ONLINE_PASS_COLLECTION, "#9a6cff", "#52309c");
 }
 
 void sort_items(std::vector<std::unique_ptr<BaseBox>>& items, int first_index, int last_index) {
@@ -1543,9 +1509,6 @@ void Navigator::load_current_directory_async(const fs::path path) {
         spdlog::error("Error loading directory {}: {}", path.string(), e.what());
     } catch (...) {
         spdlog::error("Unknown error loading directory {}", path.string());
-    }
-    if (!reloading_roots && std::ranges::contains(root_paths, path)) {
-        add_online_boxes();
     }
     if (!reloading_roots) {
         loading_complete = true;
@@ -1994,23 +1957,6 @@ void Navigator::load_collection_recommended(const fs::path& path, const BoxDef& 
     }
 }
 
-// upstream's online battle (host): the songs both players own, in the order they were listed
-void Navigator::load_collection_online_shared(const fs::path& path, const BoxDef& box_def) {
-    auto preparsed = parse_songs_parallel(online_shared, abort_loading);
-    int songs_added = 0;
-    for (const fs::path& song_path : online_shared) {
-        if (abort_loading) {
-            break;
-        }
-        enqueue_inline_back_every_ten(songs_added, path.parent_path());
-        auto song = make_song_box(song_path, box_def, take_parser(preparsed, song_path));
-        apply_genre_of(song_path, song.get());
-        song->fade_in(266);
-        enqueue_inline_box(std::move(song));
-        songs_added++;
-    }
-}
-
 void Navigator::load_collection_search(const fs::path& path, const BoxDef& box_def) {
     if (current_search.empty()) {
         return;
@@ -2325,11 +2271,6 @@ void Navigator::load_songs_inline_async(const fs::path path, BoxDef box_def) {
         return;
     }
 
-    if (box_def.collection == ONLINE_SHARED_COLLECTION) {
-        run_collection("online shared", [&] { load_collection_online_shared(path, box_def); });
-        return;
-    }
-
     if (box_def.collection == "FAVORITE") {
         run_collection("favorite", [&] { load_from_song_list(path, box_def, true); });
         return;
@@ -2445,8 +2386,8 @@ BoxDef Navigator::parse_box_def(const fs::path& path) {
 }
 
 BoxDef Navigator::parse_box_def_uncached(const fs::path& path) {
-    // merge 1cd3844: the one box.def parser (navigation_load.cpp), with upstream #362's colour stops / textures
-    return parse_navigation_box_def(path, global_data.config->general.language);
+    // merge 1cd3844: the one box.def parser (box_def_parser.cpp), with upstream #362's colour stops / textures
+    return parse_box_def_file(path, global_data.config->general.language);
 }
 
 bool Navigator::has_def_file(const std::filesystem::path& path) {
@@ -2680,51 +2621,6 @@ bool Navigator::close_folder() {
     return false;
 }
 
-void Navigator::show_remote(std::vector<std::unique_ptr<BaseBox>> boxes, int cursor, std::unique_ptr<FolderBox> folder,
-                            int first, int count) {
-    const bool already_open = folder && inline_state && !inline_state->fading_out && genre_bg;
-    const bool popping_out = !folder && genre_bg && genre_bg->phase() == GenreBG::Phase::POP_OUT;
-    clear_directory_state(popping_out);
-    remote = true;
-    items = std::move(boxes);
-    open_index = items.empty() ? 0 : std::clamp(cursor, 0, static_cast<int>(items.size()) - 1);
-    bg_genre_pending = true;
-    if (folder && first >= 0 && count >= 0 && first + count <= std::ssize(items)) {
-        genre_bg.emplace(folder->text_name, folder->back_color, folder->texture_index);
-        if (already_open) {
-            genre_bg->settle();
-        } else {
-            for (int i = first; i < first + count; i++) {
-                items[i]->fade_in(450); // after the frame pops in, as the host's songs stream in
-            }
-        }
-        InlineState state;
-        state.folder_index = std::max(0, first - 1);
-        state.first_song_index = first;
-        state.songs_count = count;
-        state.saved_folder_box = std::move(folder);
-        inline_state = std::move(state);
-        is_inline = true;
-        genre_bg_start = std::max(0, first - 1);
-        genre_bg_end = first + count - 1;
-    }
-    set_positions(true, 0);
-    if (!items.empty()) {
-        items[open_index]->expand_box();
-    }
-    is_processing = false;
-}
-
-void Navigator::end_remote() {
-    if (!remote) {
-        return;
-    }
-    clear_directory_state();
-    is_processing = false;
-    remote = false;
-    is_init = false;
-}
-
 bool Navigator::jump_to_song(const std::string& hash) {
     auto song_path_opt = scores_manager.get_path_by_diff_hash(hash);
     if (!song_path_opt) {
@@ -2787,7 +2683,6 @@ bool Navigator::jump_to_song_path(const fs::path& song_path) {
             loading_complete = false;
             load_current_directory_async(root);
         }
-        add_online_boxes();
         reloading_roots = false;
         loading_complete = true;
         flush_pending_boxes();
@@ -2886,7 +2781,7 @@ bool Navigator::is_genre_folder(BaseBox* item) {
 }
 
 bool Navigator::move_to_first_song() {
-    if (items.empty() || inline_streaming || remote) {
+    if (items.empty() || inline_streaming) {
         return false;
     }
     int first = 0;
@@ -2908,7 +2803,7 @@ bool Navigator::move_to_first_song() {
 }
 
 bool Navigator::move_to_random_song() {
-    if (items.empty() || inline_streaming || remote) {
+    if (items.empty() || inline_streaming) {
         return false;
     }
     static std::mt19937 rng(std::random_device{}());

@@ -810,8 +810,7 @@ void GameScreen::save_score(const std::string& player_id, PlayerNum player_num) 
                                                                       .max_combo = result.max_combo},
                                                                      skipped, target->gauge->get_is_clear()),
                                        .modifiers = target->get_modifiers(),
-                                       .input_log = log,
-                                       .judge_params = target->judge_params()};
+                                       .input_log = log};
         const Score& score = request.score;
         // Z-DON: whether it beats a stored best; the score and the crown are records of their own
         result.new_best =
@@ -854,7 +853,7 @@ void GameScreen::reward_score(const Player& player, const RemoteScoreSubmission&
     const auto& sd = global_data.session_data[static_cast<int>(player.player_num)];
     global_data.credit.songs[seat]++;
     network.submit_don_points(seat, submission.access_code, submission.gauge, sd.song_title);
-    network.submit_medals(seat, submission.access_code, is_online_battle());
+    network.submit_medals(seat, submission.access_code);
 
     if (global_data.campaign.kinotake_team[seat] >= 0) {
         const bool duet = std::ranges::count_if(

@@ -91,7 +91,6 @@ struct ZdonAiRank {
 };
 inline constexpr int kZdonAiRanks = 12;
 const ZdonAiRank& zdon_ai_rank_info(int rank);
-int zdon_ai_rank_of(int points);
 
 // the AI's nameplate / character ("AI" and a metal Don's colors); its nameplate is built with
 // PlayerNum::AI (skins draw their AI plate: global/nameplate/ai)

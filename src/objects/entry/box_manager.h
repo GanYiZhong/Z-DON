@@ -22,7 +22,6 @@ private:
     std::string dan_text;
     std::string waiwai_label;
     bool waiwai_board = false;
-    bool online_board = false;
     bool access_code_board = false; // the settings slot shows the Access Code board
 
     static constexpr int MAX_VISIBLE = 6;

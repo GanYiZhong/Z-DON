@@ -57,7 +57,7 @@ std::optional<PlayerData> ScoreSubmitter::submit(const ScoreSubmissionRequest& r
 
     network.submit_score(request.hash, request.difficulty, submission->access_code, request.score, request.input_log,
                          played_at, modifiers_json, player.chara_is_costume, player.chara_cos_index,
-                         submission->collection, submission->gauge, request.judge_params);
+                         submission->collection, submission->gauge);
 
     return player;
 }

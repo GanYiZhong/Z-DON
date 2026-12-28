@@ -23,7 +23,6 @@ AiBoardCourse zdon_ai_board_course(int column, int last_course, int last_level);
 std::vector<std::filesystem::path> zdon_ai_board_songs(const AiBoardCourse& c);
 
 void zdon_ai_board_set(bool on, const AiBoardCourse& c, const std::vector<std::filesystem::path>& songs, int cursor);
-bool zdon_ai_board_on();
 // zdon_ai_p23: the chosen card is held for the skin transition; ms since it landed, < 0 = off
 void zdon_ai_board_jump_set(double ms);
 void zdon_ai_board_info_set(bool on, int column, const AiBoardCourse& c);
@@ -45,7 +44,6 @@ void zdon_ai_instant_open_arm();
 // 1..top (top = the highest level the course has songs at, at least 4; oni / ura always 13 like the cabinet's 10-13
 // pillars). zdon_ai_level_panel_* keeps the panel's state for the skin, tex.ai_level_panel() -> nil | { course, level,
 // top, count, ms = since it opened, out = ms since it closed (nil while open) }
-AiBoardCourse zdon_ai_board_level(int course, int level); // songs / crowns of that course at that level
 int zdon_ai_board_top(int course);
 void zdon_ai_level_panel_open(int course, int level, int top);
 void zdon_ai_level_panel_set(int level);

@@ -153,9 +153,6 @@ public:
             kusudama_counter->draw();
         }
     }
-    // merge 09db50f: upstream's JudgeCore is not taken (Z-DON keeps its judging in Player): no replay parameters
-    std::optional<JudgeParams> judge_params() const { return std::nullopt; }
-
     void place_chara_on_stage(float x, float y);
     void move_stage_chara(float x, float y) { stage_chara = {x, y}; }
     void draw_stage_chara(float scale = 1.0f);

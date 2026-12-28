@@ -108,7 +108,7 @@ void SectionBattleGame::apply_overlay_layout() {
     if (zdon_upai_arena()) { // Z-DON: the AI's lane takes Z-DON's AI lane in a skin that asks for it
         opponent()->use_upai_lane();
     } else {
-        opponent()->use_ai_lane(shows_opponent_name());
+        opponent()->use_ai_lane();
     }
 }
 
@@ -184,11 +184,11 @@ int SectionBattleGame::current_territory() const {
 }
 
 void SectionBattleGame::close_finished_sections() {
-    while (current_section < section_count && (skipped || std::min(clock.position(), opponent_through_ms()) >=
-                                                              section_end_ms(current_section) + Timing::BAD_EASY)) {
+    while (current_section < section_count &&
+           (skipped || clock.position() >= section_end_ms(current_section) + Timing::BAD_EASY)) {
         const int margin = current_territory();
         // a skip leaves the rest to the opponent
-        const bool won = !skipped && (margin > 0 || (margin == 0 && tied_section_won()));
+        const bool won = !skipped && margin >= 0;
         sections_won += won;
         sections_lost += skipped || margin < 0;
         section_won.push_back(won);
@@ -268,7 +268,7 @@ void SectionBattleGame::draw() {
 
     for (const bool is_opponent : {false, true}) {
         const AITally& tally = tallies[is_opponent ? OPPONENT : SELF][shown_section];
-        overlay->draw_scoreboard(is_opponent, tally.good, tally.ok, tally.bad, tally.drumroll, shows_opponent_name());
+        overlay->draw_scoreboard(is_opponent, tally.good, tally.ok, tally.bad, tally.drumroll);
     }
     opponent()->draw_arcs();
     overlay->draw_finale(ms);

@@ -290,14 +290,12 @@ public:
     const std::string& news() const { return news_; }
 
     std::string register_user(const std::string& username, const std::string& idm = "");
-    std::string map_to_json(const InputLog& log);
     void submit_score(const std::string& hash, int difficulty, const std::string& access_code, const Score& score,
                       const InputLog& input_log, int64_t played_at, const std::string& modifiers_json,
-                      bool chara_is_costume, int chara_cos_index, const std::string& source_folder = "", int gauge = -1,
-                      const std::optional<JudgeParams>& judge_params = std::nullopt);
+                      bool chara_is_costume, int chara_cos_index, const std::string& source_folder = "",
+                      int gauge = -1);
     void submit_dan(const std::string& access_code, const std::string& course_id, const DanResultData& rd, int arrival);
 
-    bool check_import_requested(const std::string& access_code);
     bool import_scores(const std::string& access_code, const std::string& scores_json);
 
     void update_username(const std::string& access_code, const std::string& username);
@@ -308,19 +306,12 @@ public:
     void update_song_list(const std::string& access_code, const std::string& kind,
                           const std::vector<std::string>& hashes);
 
-    bool fetch_title(const std::string& access_code, std::string& title);
-    bool fetch_title_bg(const std::string& access_code, int& title_bg);
-
-    bool fetch_costume(const std::string& access_code, int& head_index, int& body_index, int& cos_index,
-                       bool& is_costume);
-
     // One GET /user for the whole profile. Blocking; safe to call from a worker thread
     std::optional<RemoteUser> fetch_user(const std::string& access_code);
 
     void check_for_client_update(); // Z-DON: the Android APK from the Z-DON server's update channel
 
-    bool probe_online();
-    // Non-blocking probe_online: sends a heartbeat now; is_online() updates when it lands
+    // Non-blocking: sends a heartbeat now; is_online() updates when it lands
     void start_probe();
     bool probing() const { return probing_; }
     void update_costume(const std::string& access_code, int head_index, int body_index, int cos_index, bool is_costume);
@@ -391,7 +382,7 @@ public:
     }
     const DonSeat& don_seat(int seat) const { return don_seats[seat]; }
     void reset_don_points() { don_seats[0] = {}, don_seats[1] = {}; }
-    void submit_medals(int seat, const std::string& access_code, bool online_battle);
+    void submit_medals(int seat, const std::string& access_code);
     void submit_revive_result(const std::string& access_code, bool success);
     const MedalSeat& medal_seat(int seat) const { return medal_seats[std::clamp(seat, 0, 1)]; }
     void reset_medals() { medal_seats[0] = {}, medal_seats[1] = {}; }
@@ -551,7 +542,3 @@ extern NetworkClient network;
 
 PlayerData player_data_from_json(const rapidjson::Value& doc);
 std::string input_log_to_json(const InputLog& log);
-std::string judge_params_to_json(const JudgeParams& params);
-std::string network_endpoint_url(const std::string& endpoint);
-std::vector<std::string> network_signed_header_lines(const std::string& method, const std::string& path,
-                                                     const std::map<std::string, std::string>& params);

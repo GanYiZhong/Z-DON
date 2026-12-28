@@ -51,7 +51,6 @@ protected:
     virtual PlayerNum restart_player_num() const { return global_data.player_num; }
     virtual Screens select_screen() const { return Screens::SONG_SELECT; }
     virtual Screens result_screen() const { return Screens::RESULT; }
-    virtual bool is_online_battle() const { return false; }
 
     // Z-DON: the pause menu (pause_menu.h); screens that handle Escape themselves turn it off
     PauseMenu pause_menu;

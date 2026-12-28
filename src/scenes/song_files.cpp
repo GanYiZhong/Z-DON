@@ -20,7 +20,6 @@
 #include "../libs/input/input.h"
 #include "../libs/network/online_songs.h"
 #include "../libs/parsers/song_parser.h"
-#include "../libs/song_library_loader.h"
 #include "../objects/song_select/file_navigator/navigator.h"
 #include "../objects/song_select/file_navigator/text_layout.h"
 
@@ -395,9 +394,9 @@ void SongFilesScreen::list(const std::optional<fs::path>& select) {
                 continue;
             }
             entry.box = entry.dir && fs::exists(entry.path / "box.def", entry_ec);
-            entry.chart = !entry.dir && is_library_song_file(entry.path);
-            if (view == View::ADD && !entry.dir && entry.path.extension() != ".tja" &&
-                entry.path.extension() != ".osu") {
+            const bool chart_ext = entry.path.extension() == ".tja" || entry.path.extension() == ".osu";
+            entry.chart = chart_ext && it->is_regular_file(entry_ec);
+            if (view == View::ADD && !entry.dir && !chart_ext) {
                 continue;
             }
             entries.push_back(std::move(entry));

@@ -15,8 +15,6 @@
 #include "../libs/network/online_songs.h"
 #include "../libs/network/updater.h"
 #include "../libs/parsers/song_parser.h"
-#include "../libs/song_library.h"
-#include "../libs/song_library_loader.h"
 #include "../libs/zdon_os.h"
 #include "../objects/song_select/file_navigator/navigator.h"
 #include "../objects/song_select/song_select_script.h"
@@ -99,9 +97,6 @@ void LoadingScreen::init_visuals() {
 }
 
 void LoadingScreen::load_song_hashes() {
-    // merge 0ed42ec: upstream fills the shared SongLibrary here (title index for its navigation_load / dan
-    // navigator); false when it is already loaded or loading (a later loading screen)
-    const bool populate_library = get_song_library().begin_loading();
     try {
         // merge 4917fdc8 (upstream fd2e4c08): the online song roots are brought up to date first
         // Z-DON: charts already in the library (from an earlier run, wherever the player keeps them) are not fetched
@@ -156,8 +151,7 @@ void LoadingScreen::load_song_hashes() {
         // Files whose size and modification time match the cache are not parsed again; the
         // workers only read `cache`, new or changed entries are written after they finish.
         std::vector<std::pair<std::string, SongCacheEntry>> fresh;
-        std::vector<std::pair<fs::path, SongMetadata>> library_entries; // added in the background, see below
-        std::vector<std::pair<std::string, int64_t>> ft_backfill;       // rows that only had mtime
+        std::vector<std::pair<std::string, int64_t>> ft_backfill; // rows that only had mtime
         // bound to their paths once the workers are done (see below)
         std::vector<std::optional<std::array<std::string, 5>>> bindings(songs.size());
         std::atomic<int> cache_hits = 0;
@@ -236,15 +230,23 @@ void LoadingScreen::load_song_hashes() {
                                 hashes[course] = parser.get_diff_hash(course);
                             }
                         }
-                        auto metadata = song_metadata_from(parser.metadata); // upstream's shared helper
-                        title = metadata.title;
-                        subtitle = metadata.subtitle;
+                        const auto& metadata = parser.metadata;
+                        const auto en = [](const std::map<std::string, std::string>& names) {
+                            const auto it = names.find("en");
+                            return it != names.end() ? it->second : std::string{};
+                        };
+                        title = metadata.audio_tagged_title.empty() ? en(metadata.title) : metadata.audio_tagged_title;
+                        subtitle = en(metadata.subtitle);
                         stamp.hashes = hashes;
                         stamp.title = title;
                         stamp.subtitle = subtitle;
-                        stamp.titles = std::move(metadata.titles);
-                        stamp.subtitles = std::move(metadata.subtitles);
-                        stamp.levels = metadata.levels;
+                        stamp.titles.assign(metadata.title.begin(), metadata.title.end());
+                        stamp.subtitles.assign(metadata.subtitle.begin(), metadata.subtitle.end());
+                        for (const auto& [course, data] : metadata.course_data) {
+                            if (course >= 0 && course <= 4) {
+                                stamp.levels[course] = static_cast<int>(data.level);
+                            }
+                        }
                         meta = stamp;
                         std::scoped_lock lock(scores_mutex);
                         fresh.emplace_back(path, std::move(stamp));
@@ -254,18 +256,7 @@ void LoadingScreen::load_song_hashes() {
                     }
                 }
 
-                // upstream's is_library_song_file stats the file; the listing already says it is a file (a stat per
-                // chart under scores_mutex cost ~450 ms on 3008 cached charts), so only a link / unlisted one stats
-                const fs::path ext = songs[i].extension();
-                const bool library_file = populate_library && (listing_usable ? (ext == ".tja" || ext == ".osu")
-                                                                              : is_library_song_file(songs[i]));
                 try {
-                    // Z-DON: built outside scores_mutex (set_song_meta has its own lock)
-                    std::optional<SongMetadata> library_meta;
-                    if (library_file) {
-                        library_meta.emplace(
-                            SongMetadata{meta.title, meta.subtitle, meta.titles, meta.subtitles, meta.levels});
-                    }
                     scores_manager.set_song_meta(path, std::move(meta));
                     std::scoped_lock lock(scores_mutex);
                     // a cached file's songs row was written when it was parsed
@@ -273,9 +264,6 @@ void LoadingScreen::load_song_hashes() {
                         scores_manager.add_song(hashes, title, subtitle);
                     }
                     bindings[i] = hashes;
-                    if (library_meta) {
-                        library_entries.emplace_back(songs[i], std::move(*library_meta));
-                    }
 
                     progress = listing_share + (1.0f - listing_share) * ++songs_loaded / songs.size();
                 } catch (const std::exception& e) {
@@ -352,25 +340,9 @@ void LoadingScreen::load_song_hashes() {
             fs::remove(fs::path("scores_pytaiko.db"));
         }
 
-        if (populate_library) {
-            // Z-DON: filled by a background job, not by the workers: SongLibrary::add folds every title under the
-            // library's lock, which (inside scores_mutex) serialized the workers and made the warm scan of 3008
-            // charts ~500 ms slower. Its readers (upstream's navigation loader / dan navigator) wait for it.
-            jobs::submit(jobs::Priority::Background, [entries = std::move(library_entries)] {
-                for (const auto& [path, metadata] : entries) {
-                    get_song_library().add(path, metadata);
-                }
-                get_song_library().finish_loading();
-            });
-        }
-
         load_navigator();
     } catch (const std::exception& e) {
         scores_manager.rollback();
-        if (populate_library) {
-            get_song_library().fail_loading();
-        }
-
         spdlog::error("Loading failed: {}", e.what());
     }
     loading_complete = true;

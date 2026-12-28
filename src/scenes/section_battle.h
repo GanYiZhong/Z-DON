@@ -38,11 +38,7 @@ protected:
     virtual void on_section_closed(int) {}
     virtual void on_match_over() {}
     virtual bool opponent_angry() const { return false; }
-    virtual bool shows_opponent_name() const { return false; }
-    // chart time the opponent's lane is final up to; a section closes only once both sides are past it
-    virtual double opponent_through_ms() const { return std::numeric_limits<double>::infinity(); }
-    virtual bool tied_section_won() const { return true; }
-    virtual bool match_won() const { return sections_won * 2 > section_count; }
+    bool match_won() const { return sections_won * 2 > section_count; }
 
     void update_tallies();
     void close_finished_sections();

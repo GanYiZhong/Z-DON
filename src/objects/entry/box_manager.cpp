@@ -6,7 +6,6 @@
 
 #include "../../libs/gfx/text.h"
 #include "../../libs/global_data.h"
-#include "../../libs/network/online_socket.h"
 #include "../../libs/network/zdon_update.h"
 #include "../game/zdon_ai.h"
 #include "../global/zdon_hud.h"
@@ -47,7 +46,6 @@ void BoxManager::build_board_list() {
     access_code_board = false;
 
     guest_board = guests_only(is_2p);
-    online_board = OnlineSocket::available();
     dan_box_index = (dan_available && !is_2p && !guest_board) ? 1 : -1;
 
     waiwai_board = waiwai_replaces_game();
@@ -86,9 +84,7 @@ void BoxManager::build_board_list() {
         // Z-DON keeps its own board order (practice first).
         // like the dan board: a skin that blanks the board's text leaves the board out
         // Z-DON online battle: needs a server; a skin without the label gets the built-in one
-        // (upstream's online battle board, OnlineSocket, shows the board too when the skin has ai_section_result)
-        if (screen == Screens::ONLINE_SELECT && zdon_update::server_base().empty() &&
-            !(online_board && script_manager.has_lua_script("ai_section_result"))) {
+        if (screen == Screens::ONLINE_SELECT && zdon_update::server_base().empty()) {
             continue;
         }
         if (screen == Screens::BATTLE_SELECT &&
@@ -175,7 +171,6 @@ void BoxManager::build_board_list() {
 bool BoxManager::check_board_list_change() const {
     return (dan_available && !is_2p && !guests_only(is_2p)) != (dan_box_index >= 0) ||
            waiwai_replaces_game() != waiwai_board || guests_only(is_2p) != guest_board ||
-           OnlineSocket::available() != online_board ||
            (global_data.config->network.guest_mode != access_code_board &&
             std::ranges::contains(box_locations, Screens::SETTINGS));
 }

@@ -202,16 +202,6 @@ const ZdonAiRank& zdon_ai_rank_info(int rank) {
     return kRanks[std::clamp(rank, 0, kZdonAiRanks - 1)];
 }
 
-int zdon_ai_rank_of(int points) {
-    int r = 0;
-    for (int k = 0; k < kZdonAiRanks; ++k) {
-        if (points >= kRanks[k].acquired) {
-            r = k;
-        }
-    }
-    return r;
-}
-
 void zdon_ai_set_revealed(bool revealed) {
     result_revealed = revealed;
 }

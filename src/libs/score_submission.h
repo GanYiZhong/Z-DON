@@ -12,7 +12,6 @@ struct ScoreSubmissionRequest {
     Score score{};
     const Modifiers& modifiers;
     const InputLog& input_log;
-    std::optional<JudgeParams> judge_params; // Z-DON: Player::judge_params() (none: Z-DON keeps its own judge)
 };
 
 struct RemoteScoreSubmission {

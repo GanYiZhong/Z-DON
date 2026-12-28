@@ -602,8 +602,7 @@ void DanGameScreen::save_song_score(DanResultSong& song_res) {
                                    .difficulty = entry.difficulty,
                                    .score = song_score,
                                    .modifiers = players[0]->get_modifiers(),
-                                   .input_log = song_log,
-                                   .judge_params = players[0]->judge_params()};
+                                   .input_log = song_log};
 
     const auto submission =
         sd.dan.gen3 ? std::nullopt : score_submission_for(player_id, scores_manager, *global_data.config);
