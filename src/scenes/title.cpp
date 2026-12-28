@@ -9,8 +9,10 @@
 #include "../libs/fixed_step.h"
 #include "../libs/global_data.h"
 #include "../libs/input/input.h"
+#include "../libs/jobs.h"
 #include "../libs/network/network.h"
 #include "../libs/network/updater.h"
+#include "../libs/spare_thread.h"
 #include "../libs/zdon_quit.h"
 
 #ifdef CARD_READER_ENABLED
@@ -34,8 +36,25 @@ static bool zdon_take_credit() {
     return true;
 }
 
+// Z-DON: the glyphs of the entry screen's boards, drawn into the font cache by a job (5 ms of that screen's start)
+static void entry_labels_ahead() {
+    std::string labels;
+    for (const char* key :
+         {"entry_game", "entry_waiwai", "entry_dan", "entry_practice", "entry_ai_battle", "entry_enso_battle",
+          "entry_record", "entry_online", "entry_costume", "entry_shop", "entry_settings"}) {
+        if (font_manager.get_text_info(key) != nullptr) {
+            labels += font_manager.get_text_label(key);
+        }
+    }
+    if (const SkinInfo* box = tex.get_skin_config(SC::ENTRY_BOX_TEXT); box != nullptr && !labels.empty()) {
+        jobs::submit(jobs::Priority::Normal,
+                     [labels, size = box->font_size] { font_manager.register_text(labels, static_cast<int>(size)); });
+    }
+}
+
 void TitleScreen::on_screen_start() {
     Screen::on_screen_start();
+    entry_labels_ahead();
     kinotake_indicator = KinotakeIndicator("attract");
     announce_mode.clear();
     announce_campaigns.clear();
@@ -43,6 +62,7 @@ void TitleScreen::on_screen_start() {
     load_videos();
     network.popular_songs(); // asked for now, so the first loop has them
     state = TitleState::OP_VIDEO;
+    prepare_video(state);
     // A skin without this key just draws nothing rather than dereferencing a null SkinInfo.
     if (const SkinInfo* hit_taiko_info = font_manager.get_text_info("hit_taiko_to_start")) {
         hit_taiko_text =
@@ -142,12 +162,6 @@ void TitleScreen::load_videos() {
     std::ranges::sort(attract_video_list);
 }
 
-static void start_video(const fs::path& path, std::optional<VideoPlayer>& video, double current_ms) {
-    video.emplace(path);
-    video->set_volume(global_data.config->volume.attract_mode);
-    video->start(current_ms);
-}
-
 static size_t random_index(size_t count) {
     std::mt19937 rng(fixed_step::seed());
     return std::uniform_int_distribution<size_t>(0, count - 1)(rng);
@@ -161,7 +175,46 @@ static const fs::path& next_attract_video(const std::vector<fs::path>& list) {
     return list[*index];
 }
 
+bool TitleScreen::has_video(TitleState in_state) const {
+    switch (in_state) {
+    case TitleState::OP_VIDEO:
+        return !op_video_list.empty();
+    case TitleState::ATTRACT_DEMO:
+        return attract_demo.has_value();
+    case TitleState::ATTRACT_VIDEO:
+        return !attract_video_list.empty();
+    default:
+        return false;
+    }
+}
+
+void TitleScreen::prepare_video(TitleState for_state) {
+    next_video = {};
+    next_video_state = for_state;
+    if (!has_video(for_state)) {
+        return;
+    }
+    const fs::path path = for_state == TitleState::OP_VIDEO       ? op_video_list[random_index(op_video_list.size())]
+                          : for_state == TitleState::ATTRACT_DEMO ? *attract_demo
+                                                                  : next_attract_video(attract_video_list);
+    next_video = spare_thread::async([path] { return std::make_unique<VideoPlayer>(path); });
+    fixed_step::wait(next_video);
+}
+
+// for the first state after this one that shows a movie
+void TitleScreen::prepare_next_video() {
+    TitleState s = state;
+    do {
+        s = next_state(s);
+        if (has_video(s)) {
+            prepare_video(s);
+            return;
+        }
+    } while (s != state);
+}
+
 void TitleScreen::reset_attract_objects() {
+    next_video = {};
     op_video.reset();
     attract_video.reset();
     warning_board.reset();
@@ -198,10 +251,10 @@ Screens TitleScreen::on_screen_end(Screens next_screen) {
 }
 
 // Skins with zdon_attract_caution_last (Nijiiro) run the current cabinet's loop: title, demo, songs, movie, caution
-TitleState TitleScreen::next_state() const {
+TitleState TitleScreen::next_state(TitleState from) const {
     const bool caution_last = tex.skin_config_by_name.contains("zdon_attract_caution_last");
     const TitleState loop_end = network.is_tournament() ? TitleState::TOURNAMENT : TitleState::OP_VIDEO;
-    switch (state) {
+    switch (from) {
     case TitleState::OP_VIDEO:
         return caution_last ? TitleState::ATTRACT_DEMO : TitleState::WARNING;
     case TitleState::WARNING:
@@ -218,7 +271,22 @@ TitleState TitleScreen::next_state() const {
     return TitleState::OP_VIDEO;
 }
 
-static bool run_video(std::optional<VideoPlayer>& video, double current_ms) {
+bool TitleScreen::run_video_state(std::unique_ptr<VideoPlayer>& video, double current_ms) {
+    if (!video) {
+        if (!has_video(state)) {
+            return false;
+        }
+        if (!next_video.valid() || next_video_state != state) {
+            prepare_video(state);
+        }
+        if (next_video.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            return true; // still opening
+        }
+        video = next_video.get();
+        video->set_volume(global_data.config->volume.attract_mode);
+        video->start(current_ms);
+        prepare_next_video();
+    }
     video->update(current_ms);
     if (!video->is_finished()) {
         return true;
@@ -231,13 +299,7 @@ static bool run_video(std::optional<VideoPlayer>& video, double current_ms) {
 bool TitleScreen::run_state(double current_ms) {
     switch (state) {
     case TitleState::OP_VIDEO:
-        if (!op_video) {
-            if (op_video_list.empty()) {
-                return false;
-            }
-            start_video(op_video_list[random_index(op_video_list.size())], op_video, current_ms);
-        }
-        return run_video(op_video, current_ms);
+        return run_video_state(op_video, current_ms);
     case TitleState::WARNING:
         if (!warning_board) {
             warning_board.emplace(current_ms);
@@ -250,14 +312,7 @@ bool TitleScreen::run_state(double current_ms) {
         return true;
     case TitleState::ATTRACT_DEMO:
     case TitleState::ATTRACT_VIDEO:
-        if (!attract_video) {
-            if (state == TitleState::ATTRACT_DEMO ? !attract_demo.has_value() : attract_video_list.empty()) {
-                return false;
-            }
-            start_video(state == TitleState::ATTRACT_DEMO ? *attract_demo : next_attract_video(attract_video_list),
-                        attract_video, current_ms);
-        }
-        return run_video(attract_video, current_ms);
+        return run_video_state(attract_video, current_ms);
     case TitleState::ATTRACT_CAMERA:
         if (!attract_scene) {
             // no songs (offline, or the list is still on its way): the scene would be an empty background
@@ -294,7 +349,7 @@ void TitleScreen::scene_manager(double current_ms) {
     // a state with nothing to show is passed in the same frame; at most one round
     constexpr int kStates = 6;
     for (int i = 0; i < kStates && !run_state(current_ms); i++) {
-        state = next_state();
+        state = next_state(state);
     }
 }
 

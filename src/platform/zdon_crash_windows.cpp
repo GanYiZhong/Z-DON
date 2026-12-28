@@ -1,6 +1,7 @@
 #ifdef _WIN32
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -8,6 +9,7 @@
 #include <mutex>
 #include <spdlog/spdlog.h>
 #include <thread>
+#include <vector>
 #include <windows.h>
 // after windows.h
 #include <tlhelp32.h>
@@ -128,7 +130,48 @@ namespace zdon_crash {
             CloseHandle(list);
         }
 
+        // Dev hook: ZDON_SAMPLE_MS=<ms> takes the main thread's stack about every millisecond and writes all of a
+        // frame's stacks when that frame took longer: where a screen switch spends its time, call by call
+        void sample(DWORD limit) {
+            constexpr int kMaxSamples = 1000;
+            struct Stack {
+                int n;
+                DWORD64 frames[kMaxFrames];
+            };
+            std::vector<Stack> stacks(kMaxSamples);
+            int count = 0;
+            uint64_t seen = beats.load();
+            auto since = std::chrono::steady_clock::now();
+            while (WaitForSingleObject(stop_event, 1) == WAIT_TIMEOUT) {
+                if (const uint64_t now = beats.load(); now != seen) {
+                    const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - since;
+                    if (took.count() >= limit) {
+                        char line[96];
+                        std::snprintf(line, sizeof(line), "Sampled frame: %.1f ms, %d stacks\n", took.count(), count);
+                        flush_log();
+                        write(line);
+                        for (int i = 0; i < count; ++i) {
+                            write(" stack\n");
+                            write_frames(stacks[i].frames, stacks[i].n);
+                        }
+                    }
+                    seen = beats.load();
+                    since = std::chrono::steady_clock::now();
+                    count = 0;
+                    continue;
+                }
+                if (count < kMaxSamples) {
+                    stacks[count].n = stack_of(main_thread, stacks[count].frames);
+                    ++count;
+                }
+            }
+        }
+
         void watch() {
+            if (const char* v = std::getenv("ZDON_SAMPLE_MS"); v && std::atoi(v) > 0) {
+                sample(static_cast<DWORD>(std::atoi(v)));
+                return;
+            }
             uint64_t seen = beats.load();
             DWORD still = 0;
             const DWORD limit = frozen_ms();

@@ -1,6 +1,8 @@
 #include "video.h"
 
+#include <atomic>
 #include <climits>
+#include <format>
 #include <spdlog/spdlog.h>
 #include <thread>
 
@@ -48,7 +50,9 @@ VideoPlayer::VideoPlayer(const fs::path& path) : is_finished_arr{false, false} {
         }
 
         if (audio_stream) {
-            audio_s = audio.load_music_stream_memory(*audio_stream, "video_player");
+            // a name of its own: the title screen opens the next movie while one still plays
+            static std::atomic<unsigned> opened{0};
+            audio_s = audio.load_music_stream_memory(*audio_stream, std::format("video_player_{}", ++opened));
         } else {
             is_finished_arr[1] = true; // no audio track: audio side is trivially done
         }

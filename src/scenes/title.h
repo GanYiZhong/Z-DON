@@ -1,5 +1,6 @@
 #pragma once
 
+#include <future>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -35,8 +36,16 @@ private:
 
     TitleState state = TitleState::OP_VIDEO;
 
-    std::optional<VideoPlayer> op_video;
-    std::optional<VideoPlayer> attract_video;
+    std::unique_ptr<VideoPlayer> op_video;
+    std::unique_ptr<VideoPlayer> attract_video;
+    // Z-DON: the loop's next movie, opened on a spare thread while the state before it shows (opening one took the
+    // main thread 20-30 ms)
+    std::future<std::unique_ptr<VideoPlayer>> next_video;
+    TitleState next_video_state = TitleState::OP_VIDEO; // the state it is for
+    void prepare_video(TitleState for_state);
+    void prepare_next_video();
+    bool has_video(TitleState in_state) const;
+    bool run_video_state(std::unique_ptr<VideoPlayer>& video, double current_ms);
     std::optional<WarningScreen> warning_board;
     std::optional<AttractScene> attract_scene;
     std::optional<TournamentAttract> tournament;
@@ -65,7 +74,7 @@ private:
 
     void scene_manager(double current_ms);
     bool run_state(double current_ms); // false when the state has nothing (more) to show
-    TitleState next_state() const;
+    TitleState next_state(TitleState from) const;
     void silence_attract(); // the start was pressed: the loop holds its picture and is quiet
     void reset_attract_objects();
 

@@ -28,6 +28,7 @@
 #include "../texture_pack.h"
 #include "../texture_retain.h"
 #include "../zdon_os.h"
+#include "../zdon_path_key.h"
 #if !defined(_WIN32) && defined(ZDON_POSIX_LIST_DIR)
 #include <sys/stat.h>
 #endif
@@ -988,6 +989,9 @@ public:
         uint64_t mtime = 0; // last write, in the file system's own units
     };
 
+    DirIndex() = default;
+    DirIndex(const DirIndex&) = delete; // `last` points into listings
+    DirIndex& operator=(const DirIndex&) = delete;
     size_t listed() const { return listings.size(); } // folders listed so far (the load log)
     double list_ms = 0;                               // time spent listing them
 
@@ -1019,28 +1023,31 @@ public:
         const Listing& l = get(dir);
         return l.ok ? &l.entries : nullptr;
     }
-    bool exists(const fs::path& dir, const fs::path& name) { return find(dir, name) != nullptr; }
-    bool is_dir(const fs::path& dir, const fs::path& name) {
+    // names are UTF-8, as in texture.json
+    bool exists(const fs::path& dir, std::string_view name) { return find(dir, name) != nullptr; }
+    bool exists(const fs::path& file) { return entry(file) != nullptr; }
+    bool is_dir(const fs::path& dir, std::string_view name) {
         const Entry* e = find(dir, name);
         return e && e->is_dir;
     }
-    bool is_file(const fs::path& dir, const fs::path& name) {
+    bool is_file(const fs::path& dir, std::string_view name) {
         const Entry* e = find(dir, name);
         return e && !e->is_dir;
     }
     // the listing's entry for a file path (its folder is listed if it wasn't yet)
     const Entry* file_entry(const fs::path& file) {
-        const Entry* e = find(file.parent_path(), file.filename());
+        const Entry* e = entry(file);
         return e && !e->is_dir ? e : nullptr;
     }
     // Like file_entry without listing anything: -1 when the folder hasn't been listed, 0 when the
     // file isn't there, 1 (and e set) when it is.
     int peek_file(const fs::path& file, const Entry*& e) const {
-        auto it = listings.find(key(file.parent_path()));
+        const auto [dir, name] = split(file);
+        auto it = listings.find(key(dir));
         if (it == listings.end() || !it->second.ok) {
             return -1;
         }
-        auto f = it->second.by_name.find(key(file.filename()));
+        auto f = it->second.by_name.find(key(name));
         if (f == it->second.by_name.end() || it->second.entries[f->second].is_dir) {
             return 0;
         }
@@ -1056,11 +1063,30 @@ private:
     };
     std::unordered_map<fs::path::string_type, Listing> listings;
 
-    static fs::path::string_type key(const fs::path& p) {
-        fs::path::string_type k = p.native();
+    using View = std::basic_string_view<fs::path::value_type>;
+
+    // a file path's folder and name, without building a path for each: a screen load asks for thousands
+    static std::pair<View, View> split(const fs::path& file) {
+        const View whole = file.native();
+#ifdef _WIN32
+        const size_t at = whole.find_last_of(L"/\\");
+#else
+        const size_t at = whole.rfind('/');
+#endif
+        return at == View::npos ? std::pair{View{}, whole} : std::pair{whole.substr(0, at), whole.substr(at + 1)};
+    }
+
+    static fs::path::string_type key(const fs::path& p) { return key(View(p.native())); }
+    static fs::path::string_type key(View p) {
+        fs::path::string_type k(p);
 #ifdef _WIN32
         for (auto& c : k) {
-            c = c == L'\\' ? L'/' : static_cast<wchar_t>(towlower(c)); // one key per folder, however spelled
+            // one key per folder, however spelled
+            if (c < 0x80) {
+                c = c == L'\\' ? L'/' : c >= L'A' && c <= L'Z' ? static_cast<wchar_t>(c + 32) : c;
+            } else {
+                c = static_cast<wchar_t>(towlower(c));
+            }
         }
 #endif
         return k;
@@ -1101,8 +1127,22 @@ private:
         }
     }
 
-    const Listing& get(const fs::path& dir) {
-        auto [it, inserted] = listings.try_emplace(key(dir));
+    // the folder asked for last: its files are looked up one after the other
+    fs::path::string_type last_dir;
+    const Listing* last = nullptr; // into listings, whose elements stay where they are
+
+    const Listing& get(View dir) {
+        if (!last || View(last_dir) != dir) {
+            last = &get_listed(dir);
+            last_dir = dir;
+        }
+        return *last;
+    }
+    const Listing& get(const fs::path& dir) { return get(View(dir.native())); }
+
+    const Listing& get_listed(View folder) {
+        const fs::path dir(folder);
+        auto [it, inserted] = listings.try_emplace(key(folder));
         Listing& l = it->second;
         if (!inserted) {
             return l;
@@ -1113,10 +1153,26 @@ private:
         return l;
     }
 
-    const Entry* find(const fs::path& dir, const fs::path& name) {
-        const Listing& l = get(dir);
-        auto it = l.by_name.find(key(name));
+    static const Entry* find_in(const Listing& l, const fs::path::string_type& name_key) {
+        auto it = l.by_name.find(name_key);
         return it == l.by_name.end() ? nullptr : &l.entries[it->second];
+    }
+
+    const Entry* find(const fs::path& dir, std::string_view name) {
+#ifdef _WIN32
+        if (std::ranges::any_of(name, [](char c) { return static_cast<unsigned char>(c) >= 0x80; })) {
+            return find_in(get(dir), key(fs::path(std::string(name))));
+        }
+        const std::wstring wide(name.begin(), name.end());
+        return find_in(get(dir), key(View(wide)));
+#else
+        return find_in(get(dir), key(View(name)));
+#endif
+    }
+
+    const Entry* entry(const fs::path& file) {
+        const auto [dir, name] = split(file);
+        return find_in(get(dir), key(name));
     }
 };
 
@@ -1150,8 +1206,8 @@ std::vector<fs::path> sorted_frames(DirIndex& dirs, const fs::path& dir) {
 std::unordered_set<std::string> overridden_names(DirIndex& dirs, const fs::path& child_folder) {
     std::unordered_set<std::string> names;
     try {
-        auto cfg = read_json_file(child_folder / "texture.json");
-        for (auto& m : cfg.GetObject()) {
+        const auto cfg = read_json_shared(child_folder / "texture.json");
+        for (const auto& m : cfg->GetObject()) {
             std::string n = m.name.GetString();
             if (dirs.is_dir(child_folder, n) || dirs.exists(child_folder, n + ".png")) {
                 names.insert(n);
@@ -1366,7 +1422,7 @@ public:
         cv.notify_all();
     }
 
-    static std::string image_key(const fs::path& p) { return p.lexically_normal().generic_string(); }
+    static std::string image_key(const fs::path& p) { return zdon_path::key(p); }
 
 private:
     enum class State {
@@ -1567,7 +1623,7 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
                         push_file(frame);
                     }
                     pending.push_back({tex_id, tex_name, &m.value, cache_key, first, frames.size(), true});
-                } else if (dirs.exists(tex_file.parent_path(), tex_file.filename())) {
+                } else if (dirs.exists(tex_file)) {
                     size_t first = push_file(tex_file);
                     pending.push_back({tex_id, tex_name, &m.value, cache_key, first, size_t{1}, false});
                 } else if (!stash_to) {
@@ -2797,7 +2853,7 @@ void TextureWrapper::load_screen_textures(const std::string& screen_name, std::s
                     }
                     continue;
                 }
-                if (!dirs.exists(tex_file.parent_path(), tex_file.filename())) {
+                if (!dirs.exists(tex_file)) {
                     continue;
                 }
                 out.push_back(tex_file);

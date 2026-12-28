@@ -34,6 +34,7 @@
 #include "jobs.h"
 #include "raylib_ns.h"
 #include "zdon_bytes.h"
+#include "zdon_path_key.h"
 
 // raylib.h (inside namespace ray) already defined RL_MATRIX_TYPE, so rlgl.h declares its functions with this
 using ray::Matrix;
@@ -126,7 +127,7 @@ namespace texture_bc7 {
         // Z-DON: a file record's key: the same file named with \ (a folder listing) or / (a texture pack key,
         // the predecode) is one record, so a load finds what the other way of naming it cached
         std::string file_key(const std::string& path) {
-            return fs::path(path).lexically_normal().generic_string();
+            return zdon_path::key(path);
         }
 
         // ZDON_BC7_FILES=0: decode every file again (the cache found by the decoded pixels only)
@@ -871,9 +872,10 @@ namespace texture_bc7 {
             e = it->second;
         }
         if (!e.used) {
-            std::unique_lock lock(s.mutex);
+            // shared: an exclusive lock held by a low-priority job kept the main thread's has_file waiting
+            std::shared_lock lock(s.mutex);
             if (auto it = s.entries.find(r.key); it != s.entries.end()) {
-                it->second.used = true;
+                std::atomic_ref<bool>(it->second.used).store(true, std::memory_order_relaxed);
             }
         }
         uint8_t* blocks = read_blocks(e, r.key, r.width, r.height);
