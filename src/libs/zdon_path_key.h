@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 namespace zdon_path {
     // whether s has no empty, "." or ".." part, so that lexically_normal would only change the separators; on Windows

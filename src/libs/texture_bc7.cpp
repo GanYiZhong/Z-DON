@@ -875,7 +875,7 @@ namespace texture_bc7 {
             // shared: an exclusive lock held by a low-priority job kept the main thread's has_file waiting
             std::shared_lock lock(s.mutex);
             if (auto it = s.entries.find(r.key); it != s.entries.end()) {
-                std::atomic_ref<bool>(it->second.used).store(true, std::memory_order_relaxed);
+                __atomic_store_n(&it->second.used, true, __ATOMIC_RELAXED); // libc++ has no std::atomic_ref yet
             }
         }
         uint8_t* blocks = read_blocks(e, r.key, r.width, r.height);
