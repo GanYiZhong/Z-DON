@@ -1332,20 +1332,19 @@ namespace {
         std::optional<libremidi::input_port> selected;
         std::unique_ptr<libremidi::midi_in> port;
         std::unique_ptr<libremidi::observer> observer;
-#ifdef _WIN32
-        bool winrt_initialized = false;
-
-        ~MidiInput() {
-            observer.reset();
-            port.reset();
-            if (winrt_initialized) {
-                RoUninitialize();
-            }
-        }
-#endif
     };
 
     std::unique_ptr<MidiInput> midi_input;
+
+    // Z-DON: the listener is made on its own thread: the first use of Windows' MIDI service can take 10 s, which froze
+    // the settings screen (or the start, with a device set). process_midi_events() takes it when it is ready.
+    struct MidiStart {
+        std::atomic<bool> done{false};
+        std::unique_ptr<MidiInput> made; // null: MIDI is not available
+        std::string device;              // the device wanted by then (main thread only)
+    };
+    std::shared_ptr<MidiStart> midi_start;
+    int midi_ports_changes = 0;
 
 #ifdef _WIN32
     constexpr auto midi_api = libremidi::API::WINDOWS_UWP;
@@ -1396,19 +1395,21 @@ namespace {
     }
 
     // The port watcher; with an empty device it only lists the ports (the settings screen's device list)
-    bool start_midi_listener(const std::string& device) {
+    std::unique_ptr<MidiInput> make_midi_listener() {
         auto state = std::make_unique<MidiInput>();
-        state->device = device;
 #ifdef _WIN32
-        HRESULT result = RoInitialize(RO_INIT_MULTITHREADED);
-        if (result == RPC_E_CHANGED_MODE) {
-            result = RoInitialize(RO_INIT_SINGLETHREADED);
-        }
+        // the multithreaded apartment is kept for the process: the objects outlive the thread that makes them
+        using IncrementMta = HRESULT(WINAPI*)(void**); // combaseapi.h hides it at this Windows version
+        static const HRESULT result = [] {
+            void* cookie = nullptr;
+            const auto fn = reinterpret_cast<IncrementMta>(
+                reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ole32.dll"), "CoIncrementMTAUsage")));
+            return fn ? fn(&cookie) : E_NOTIMPL;
+        }();
         if (FAILED(result)) {
             spdlog::warn("Could not initialize Windows MIDI services: {}", static_cast<long>(result));
-            return false;
+            return nullptr;
         }
-        state->winrt_initialized = true;
 #endif
         auto* listener = state.get();
         libremidi::observer_configuration observer_config;
@@ -1427,11 +1428,32 @@ namespace {
             std::make_unique<libremidi::observer>(observer_config, libremidi::observer_configuration_for(midi_api));
         if (state->observer->get_current_api() != midi_api) {
             spdlog::warn("MIDI backend is unavailable");
-            return false;
+            return nullptr;
         }
-        midi_input = std::move(state);
-        process_midi_events();
-        return true;
+        return state;
+    }
+
+    void start_midi_listener(const std::string& device) {
+        if (midi_start) {
+            midi_start->device = device;
+            return;
+        }
+        midi_start = std::make_shared<MidiStart>();
+        midi_start->device = device;
+        std::thread([start = midi_start] {
+            const auto t0 = std::chrono::steady_clock::now();
+            try {
+                start->made = make_midi_listener();
+            } catch (const std::exception& e) {
+                spdlog::warn("MIDI input: {}", e.what());
+            } catch (...) {
+                spdlog::warn("MIDI input: the listener could not be started");
+            }
+            spdlog::info(
+                "MIDI listener started in {} ms",
+                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
+            start->done.store(true, std::memory_order_release);
+        }).detach();
     }
 
 } // namespace
@@ -1453,9 +1475,7 @@ void start_midi_input(const MidiConfig& config) {
             spdlog::warn("MIDI input is active with no valid note/button mappings");
         }
     }
-    if (start_midi_listener(config.device) && !midi_input->port) {
-        spdlog::warn("No MIDI input port matches device substring '{}'; waiting for device", config.device);
-    }
+    start_midi_listener(config.device);
 #else
     spdlog::warn("MIDI input is not supported on this platform");
 #endif
@@ -1463,7 +1483,7 @@ void start_midi_input(const MidiConfig& config) {
 
 void ensure_midi_listening() {
 #if defined(YATAIDON_HAS_MIDI)
-    if (!midi_input) {
+    if (!midi_input && !midi_start) {
         start_midi_listener(global_data.config ? global_data.config->midi.device : std::string());
     }
     process_midi_events();
@@ -1484,10 +1504,18 @@ std::vector<std::string> midi_port_names() {
     return names;
 }
 
+int midi_ports_version() {
+#if defined(YATAIDON_HAS_MIDI)
+    return midi_ports_changes;
+#else
+    return 0;
+#endif
+}
+
 void midi_select_device(const std::string& device) {
 #if defined(YATAIDON_HAS_MIDI)
     if (!midi_input) {
-        if (device.empty()) {
+        if (device.empty() && !midi_start) {
             return;
         }
         start_midi_listener(device);
@@ -1519,9 +1547,21 @@ bool midi_device_connected() {
 
 void process_midi_events() {
 #if defined(YATAIDON_HAS_MIDI)
+    const bool started = midi_start && midi_start->done.load(std::memory_order_acquire);
+    if (started) {
+        midi_input = std::move(midi_start->made);
+        if (midi_input) {
+            midi_input->device = midi_start->device;
+        }
+        midi_start.reset();
+    }
     if (!midi_input || !midi_input->events_pending.exchange(false, std::memory_order_acquire)) {
+        if (started && midi_input && !midi_input->device.empty()) {
+            spdlog::warn("No MIDI input port matches device substring '{}'; waiting for device", midi_input->device);
+        }
         return;
     }
+    midi_ports_changes++;
     auto& state = *midi_input;
     std::vector<MidiPortEvent> events;
 
@@ -1554,11 +1594,15 @@ void process_midi_events() {
         }
         open_midi_port(state, event.port);
     }
+    if (started && !state.device.empty() && !state.port) {
+        spdlog::warn("No MIDI input port matches device substring '{}'; waiting for device", state.device);
+    }
 #endif
 }
 
 void shutdown_midi_input() {
 #if defined(YATAIDON_HAS_MIDI)
+    midi_start.reset(); // one still starting is left to its thread
     midi_input.reset();
 #endif
 }

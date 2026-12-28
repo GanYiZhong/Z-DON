@@ -902,7 +902,7 @@ void DanNavigator::load_paint_surface() {
     }
     sol::state& lua = *script_manager.lua;
     if (!lua["DanSelect"].valid()) {
-        auto r = lua.safe_script_file(script_manager.get_lua_script_path("dan_select"), sol::script_pass_on_error);
+        auto r = script_manager.run_script("dan_select");
         if (!r.valid()) {
             sol::error err = r;
             spdlog::error("dan_select.lua load error: {}", err.what());

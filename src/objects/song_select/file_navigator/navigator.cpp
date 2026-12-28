@@ -19,6 +19,7 @@
 #include "../../../libs/network/network.h"
 #include "../../../libs/notify.h"
 #include "../../../libs/zdon_lang.h"
+#include "../../../libs/zdon_os.h"
 #include "../../../libs/zdon_quit.h"
 #include "../../dan_select/dan_navigator.h"
 #include "../../game/zdon_ai_board.h"
@@ -364,6 +365,7 @@ Navigator::~Navigator() {
     if (song_files_thread.joinable()) {
         song_files_thread.join();
     }
+    stop_box_record_fill();
 }
 
 void Navigator::emit_wheel_event(int id) {
@@ -397,6 +399,61 @@ void Navigator::wait_for_song_files() {
     if (song_files_thread.joinable()) {
         song_files_thread.join();
     }
+}
+
+// The charts no box record is kept for yet (new songs, a new record format) are read while the song select is idle, one
+// at a time: the first opening of a folder read all of its own, 1-2 s for several hundred songs.
+void Navigator::fill_box_records(const std::vector<fs::path>& files) {
+    zdon_os::job_priority_background(true);
+    auto stopping = [this] { return box_record_stop.load() || zdon_quitting.load(); };
+    auto wait_for_idle = [&] {
+        while (!stopping() && (get_current_ms() - wheel_updated_ms.load() > 500.0 || loader_busy)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+    };
+    constexpr size_t kBatch = 16;
+    size_t made = 0;
+    for (size_t at = 0; at < files.size() && !stopping(); at += kBatch) {
+        std::vector<std::string> keys;
+        std::vector<size_t> index;
+        for (size_t i = at; i < std::min(files.size(), at + kBatch); i++) {
+            const fs::path ext = files[i].extension();
+            if (ext == ".tja" || ext == ".osu") {
+                keys.push_back(u8_key(files[i]));
+                index.push_back(i);
+            }
+        }
+        wait_for_idle();
+        const std::vector<std::string> records = scores_manager.get_song_box_records(keys);
+        std::vector<std::pair<std::string, std::string>> fresh;
+        for (size_t k = 0; k < keys.size(); k++) {
+            if (!records[k].empty() || !scores_manager.get_song_meta(keys[k])) { // no meta: no record is kept
+                continue;
+            }
+            wait_for_idle();
+            if (stopping()) {
+                break;
+            }
+            try {
+                fresh.emplace_back(keys[k], SongParser(files[index[k]]).box_record());
+            } catch (const std::exception& e) {
+                spdlog::debug("No box record for {}: {}", keys[k], e.what());
+            }
+        }
+        scores_manager.store_song_box_records(fresh);
+        made += fresh.size();
+    }
+    if (made > 0) {
+        spdlog::info("Song boxes: {} charts read ahead for their folders", made);
+    }
+}
+
+void Navigator::stop_box_record_fill() {
+    box_record_stop = true;
+    if (box_record_thread.joinable()) {
+        box_record_thread.join();
+    }
+    box_record_stop = false;
 }
 
 // A back box after every tenth song of an inline list, so the way out stays within reach.
@@ -788,6 +845,7 @@ void Navigator::preload(std::vector<fs::path> songs_paths, std::optional<std::ve
 
 #ifndef __EMSCRIPTEN__
     wait_for_song_files(); // Z-DON: a preload that failed half-way left its thread behind
+    stop_box_record_fill();
     song_files_ready = false;
     zdon_search_rows.clear();
     song_files_thread = std::thread([this, songs_paths, listed = std::move(listed), stamps = std::move(stamps)] {
@@ -868,6 +926,9 @@ void Navigator::preload(std::vector<fs::path> songs_paths, std::optional<std::ve
             },
             pool_size);
         song_files_ready = true;
+        if (!fixed_step::on()) {
+            box_record_thread = std::thread([this, files = std::move(files)] { fill_box_records(files); });
+        }
     });
     fixed_step::join(song_files_thread);
 #endif // !__EMSCRIPTEN__
@@ -2312,6 +2373,7 @@ void Navigator::load_songs_inline_async(const fs::path path, BoxDef box_def) {
 
     std::vector<fs::path> song_paths;
     std::unordered_map<std::string, std::vector<std::pair<bool, fs::path>>> plan;
+    const double read_start = get_current_ms();
     join_prefetch();
     if (prefetch && !prefetch->new_songs && prefetch->complete && prefetch->path == path && !abort_loading) {
         song_paths = std::move(prefetch->song_paths);
@@ -2323,6 +2385,7 @@ void Navigator::load_songs_inline_async(const fs::path path, BoxDef box_def) {
         scan_song_tree(path, song_paths, plan, abort_loading);
         preparsed = parse_songs_parallel(song_paths, abort_loading);
     }
+    const double boxes_start = get_current_ms();
 
     try {
         for (const fs::directory_entry& entry : fs::directory_iterator(path)) {
@@ -2370,6 +2433,10 @@ void Navigator::load_songs_inline_async(const fs::path path, BoxDef box_def) {
         }
     } catch (const fs::filesystem_error& e) {
         spdlog::error("Error loading directory: {}", e.what());
+    }
+    if (const double ended = get_current_ms(); ended - read_start > 300.0) {
+        spdlog::info("Folder read slowly: charts {:.0f} ms, boxes {:.0f} ms", boxes_start - read_start,
+                     ended - boxes_start);
     }
     loading_complete = true;
 }
@@ -3714,6 +3781,7 @@ void Navigator::exit_diff_select() {
 }
 
 void Navigator::update(double current_ms) {
+    wheel_updated_ms.store(get_current_ms(), std::memory_order_relaxed);
     if (!closed_boxes.empty()) {
         const double until = get_current_ms() + 1.0;
         do {

@@ -216,6 +216,8 @@ protected:
         } else if (screen == "result") {
             audio.predecode_screen_sounds("song_select");
             audio.predecode_first_uses("song_select", {"bgm", "ura_switch", "add_favorite"});
+        } else if (screen == "settings") {
+            audio.predecode_first_uses("entry", {"bgm"});
         } else if (screen == "dan_result") {
             audio.predecode_screen_sounds("dan_select");
         }

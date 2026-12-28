@@ -736,7 +736,12 @@ void IntOptionBox::draw() {
 StrOptionBox::StrOptionBox(const std::string& name, const std::string& description, const std::string& path,
                            const std::map<std::string, std::string>& values)
     : BaseOptionBox(name, description, path), value(config_ref.get_str()), input_string(value),
-      flicker_fade(make_flicker()), value_list(values.begin(), values.end()) {
+      flicker_fade(make_flicker()) {
+    set_choices(values);
+}
+
+void StrOptionBox::set_choices(const std::map<std::string, std::string>& values) {
+    value_list.assign(values.begin(), values.end());
     if (!value_list.empty()) {
         const auto choice = std::ranges::find(value_list, value, [](const auto& entry) { return entry.first; });
         value_index = choice == value_list.end() ? 0 : static_cast<int>(choice - value_list.begin());
@@ -1374,6 +1379,25 @@ void ResetBindingsOptionBox::draw() {
 }
 
 // Z-DON: MIDI set-up rows (the MIDI box SettingsScreen adds)
+std::map<std::string, std::string> MidiDeviceOptionBox::choices() {
+    std::map<std::string, std::string> values{{"", settings_builtin_text("midi_off")}};
+    for (const std::string& port : midi_port_names()) {
+        values[port] = port;
+    }
+    if (const std::string& cur = global_data.config->midi.device; !cur.empty() && !values.contains(cur)) {
+        values[cur] = cur; // configured, not plugged in now
+    }
+    return values;
+}
+
+void MidiDeviceOptionBox::update(double current_time) {
+    if (!is_highlighted && ports_version != midi_ports_version()) {
+        ports_version = midi_ports_version();
+        set_choices(choices());
+    }
+    StrOptionBox::update(current_time);
+}
+
 void MidiDeviceOptionBox::confirm() {
     StrOptionBox::confirm();
     if (!is_highlighted) {

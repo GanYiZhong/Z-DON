@@ -316,6 +316,11 @@ public:
     std::string load_music_stream_prepared(PreparedPCM&& pcm, const std::string& name);
 
     std::string load_music_stream(const fs::path& file_path, const std::string& name);
+    // Z-DON: the same in two steps, for a file that is not a bank: opening it (several ms for an ogg; any thread), and
+    // making it the stream of that name (main thread)
+    std::shared_ptr<music> open_music_stream(const fs::path& file_path, const std::string& name) const;
+    std::string install_opened_stream(const std::shared_ptr<music>& mus, const fs::path& file_path,
+                                      const std::string& name);
 #ifndef __EMSCRIPTEN__
     std::string load_music_stream_memory(const av::AVAudioStream& audio_stream, const std::string& name);
 #endif

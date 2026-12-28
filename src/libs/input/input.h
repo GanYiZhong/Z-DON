@@ -68,6 +68,7 @@ void shutdown_midi_input();
 // Z-DON MIDI set-up (settings screen)
 void ensure_midi_listening();               // watches the ports even with no device configured
 std::vector<std::string> midi_port_names(); // the input ports seen so far
+int midi_ports_version();                   // grows when that list changes
 void midi_select_device(const std::string& device);
 bool midi_device_connected();
 void midi_reload_mapping(const MidiConfig& config); // [midi] notes / buttons / channel, applied at once

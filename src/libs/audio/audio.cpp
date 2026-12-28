@@ -3638,17 +3638,32 @@ std::string AudioEngine::load_music_stream_prepared(PreparedPCM&& pcm, const std
 }
 
 std::string AudioEngine::load_music_stream(const fs::path& file_path, const std::string& name) {
-    try {
 #ifdef SUPPORT_FUMEN
-        if (is_bank_file(file_path)) {
-            PreparedPCM pcm;
-            if (!prepare_nus3bank_pcm(file_path, pcm)) {
-                return "";
-            }
-            return load_music_stream_prepared(std::move(pcm), name);
+    if (is_bank_file(file_path)) {
+        PreparedPCM pcm;
+        if (!prepare_nus3bank_pcm(file_path, pcm)) {
+            return "";
         }
+        return load_music_stream_prepared(std::move(pcm), name);
+    }
 #endif
+    return install_opened_stream(open_music_stream(file_path, name), file_path, name);
+}
 
+std::string AudioEngine::install_opened_stream(const std::shared_ptr<music>& mus, const fs::path& file_path,
+                                               const std::string& name) {
+    if (!mus) {
+        return "";
+    }
+    if (name == "preview") {
+        mus->normalization_gain = loaded_song_gain(file_path, static_cast<unsigned int>(mus->file_info.channels));
+    }
+    install_music(name, mus);
+    return name;
+}
+
+std::shared_ptr<music> AudioEngine::open_music_stream(const fs::path& file_path, const std::string& name) const {
+    try {
         SF_INFO file_info;
         SNDFILE* file = open_sound_file(file_path, file_info);
 
@@ -3662,7 +3677,7 @@ std::string AudioEngine::load_music_stream(const fs::path& file_path, const std:
                                      static_cast<unsigned int>(target_sample_rate))) {
                 spdlog::error("Failed to open music file: {} - {} (ffmpeg fallback also failed)", file_path.string(),
                               sf_strerror(nullptr));
-                return "";
+                return nullptr;
             }
 
             if (ff_rate != target_sample_rate) {
@@ -3680,7 +3695,7 @@ std::string AudioEngine::load_music_stream(const fs::path& file_path, const std:
                 if (err) {
                     delete[] ff_data;
                     delete[] rs;
-                    return "";
+                    return nullptr;
                 }
                 delete[] ff_data;
                 ff_data = rs;
@@ -3692,18 +3707,14 @@ std::string AudioEngine::load_music_stream(const fs::path& file_path, const std:
             mus->file_info.channels = static_cast<int>(ff_ch);
             mus->file_info.samplerate = static_cast<int>(ff_rate);
             mus->file_path = file_path.string();
-            mus->normalization_gain =
-                name == "preview" ? loaded_song_gain(file_path, static_cast<unsigned int>(mus->file_info.channels))
-                                  : 1.0f;
             mus->pcm_data = ff_data;
             mus->pcm_total_frames = ff_frames;
-            install_music(name, mus);
             spdlog::debug("Loaded music stream (ffmpeg): {} ({} frames, {} Hz, {} ch)", name, ff_frames, ff_rate,
                           ff_ch);
-            return name;
+            return mus;
 #else
             spdlog::error("Failed to open music file: {} - {}", file_path.string(), sf_strerror(nullptr));
-            return "";
+            return nullptr;
 #endif
         }
 
@@ -3711,8 +3722,6 @@ std::string AudioEngine::load_music_stream(const fs::path& file_path, const std:
         mus->file_handle = file;
         mus->file_info = file_info;
         mus->file_path = file_path.string();
-        mus->normalization_gain =
-            name == "preview" ? loaded_song_gain(file_path, static_cast<unsigned int>(mus->file_info.channels)) : 1.0f;
 
         mus->buffer_size = 4096; // source frames per decoder read
         mus->stream_buffer = new float[mus->buffer_size * file_info.channels];
@@ -3722,7 +3731,7 @@ std::string AudioEngine::load_music_stream(const fs::path& file_path, const std:
             mus->resampler = src_new(SRC_SINC_FASTEST, file_info.channels, &error);
             if (!mus->resampler) {
                 spdlog::error("Failed to create resampler for music stream {}: {}", name, src_strerror(error));
-                return ""; // ~music closes the file
+                return nullptr; // ~music closes the file
             }
 
             double ratio = target_sample_rate / file_info.samplerate;
@@ -3734,16 +3743,14 @@ std::string AudioEngine::load_music_stream(const fs::path& file_path, const std:
         }
         alloc_stream_ring(*mus, target_sample_rate);
 
-        install_music(name, mus);
-
         spdlog::debug("Loaded music stream: {} ({} frames, {} Hz, {} channels)", name, file_info.frames,
                       file_info.samplerate, file_info.channels);
 
-        return name;
+        return mus;
 
     } catch (const std::exception& e) {
         spdlog::error("Error loading music stream {}: {}", file_path.string(), e.what());
-        return "";
+        return nullptr;
     }
 }
 

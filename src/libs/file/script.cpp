@@ -30,6 +30,7 @@
 #include "../video/webcam.h"
 #include "../zdon_lua.h"
 #include "filesystem.h"
+#include "lua_ahead.h"
 #include "scores.h"
 
 namespace {
@@ -466,8 +467,17 @@ void ScriptManager::init(const fs::path& script_path) {
     for (const fs::path& dir : ancestor_scripts) {
         script_dirs.push_back(dir.string());
     }
+    lua_ahead::start(script_dirs);
+    auto compiled_ahead = [](const std::string& file, sol::this_state s) -> sol::object {
+        return lua_ahead::push_chunk(s, file) ? sol::stack::pop<sol::object>(s) : sol::object(sol::lua_nil);
+    };
     sol::function make_require = lua->load(R"(
-        local orig, caller_source, dirs = ...
+        local orig, caller_source, dirs, compiled_ahead = ...
+        table.insert(package.searchers, 2, function(name)
+            local file = package.searchpath(name, package.path)
+            local chunk = file and compiled_ahead(file)
+            if chunk then return chunk, file end
+        end)
         local searchpath, loaded = package.searchpath, package.loaded
         local function path_from(k)
             local p = {}
@@ -481,7 +491,7 @@ void ScriptManager::init(const fs::path& script_path) {
                     local file = searchpath(name, path_from(k))
                     if not file or file == searchpath(name, package.path) then break end
                     if loaded[file] == nil then
-                        local m = assert(loadfile(file))(name, file)
+                        local m = (compiled_ahead(file) or assert(loadfile(file)))(name, file)
                         loaded[file] = m == nil and true or m
                     end
                     return loaded[file], file
@@ -500,8 +510,9 @@ void ScriptManager::init(const fs::path& script_path) {
         }
         return "";
     };
-    (*lua)["require"] = make_require.call<sol::function>((*lua)["require"], sol::make_object(*lua, caller_source),
-                                                         sol::as_table(script_dirs));
+    (*lua)["require"] =
+        make_require.call<sol::function>((*lua)["require"], sol::make_object(*lua, caller_source),
+                                         sol::as_table(script_dirs), sol::make_object(*lua, compiled_ahead));
     // Z-DON dev hook: ZDON_LUA_REQUIRE_LOG=1 logs every require that took 1 ms or more (inclusive of the
     // modules it requires itself), the first time only: later ones come from package.loaded; it also gives
     // skins zdon_clock_ms() (a steady clock in ms) to time their own code
@@ -559,6 +570,14 @@ std::string ScriptManager::get_lua_script_path(const std::string& script_name) {
     return it->second;
 }
 
+sol::protected_function_result ScriptManager::run_script(const std::string& script_name) {
+    const std::string path = get_lua_script_path(script_name);
+    if (lua_ahead::push_chunk(lua->lua_state(), path)) {
+        return sol::stack::pop<sol::protected_function>(lua->lua_state())();
+    }
+    return lua->safe_script_file(path, sol::script_pass_on_error);
+}
+
 void ScriptManager::collect_garbage() {
     if (lua) {
         lua_gc(lua->lua_state(), LUA_GCCOLLECT, 0);
@@ -575,6 +594,7 @@ void ScriptManager::shutdown() {
         zdon_lua_profile::shutdown(lua->lua_state());
     }
     lua.reset();
+    lua_ahead::stop();
 }
 
 // tex.get_texture: "screen/subset/name" -> the texture, loading the subset folder on a miss

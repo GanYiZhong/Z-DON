@@ -164,6 +164,9 @@ class StrOptionBox : public BaseOptionBox {
 
     void rebuild_text();
 
+protected:
+    void set_choices(const std::map<std::string, std::string>& values);
+
 public:
     StrOptionBox(const std::string& name, const std::string& description, const std::string& path,
                  const std::map<std::string, std::string>& values);
@@ -346,8 +349,13 @@ class MidiDeviceOptionBox : public StrOptionBox {
 public:
     MidiDeviceOptionBox(const std::string& name, const std::string& description, const std::string& path,
                         const std::map<std::string, std::string>& values)
-        : StrOptionBox(name, description, path, values) {}
+        : StrOptionBox(name, description, path, values), ports_version(midi_ports_version()) {}
+    static std::map<std::string, std::string> choices(); // off, and the ports seen so far
     void confirm() override;
+    void update(double current_time) override; // the ports come in after the box is made
+
+private:
+    int ports_version;
 };
 
 // Z-DON: don starts learning the MIDI drum: hit 1P left kat, left don, right don, right kat in turn; each note is

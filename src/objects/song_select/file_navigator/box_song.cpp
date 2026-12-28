@@ -3,11 +3,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
-#include <thread>
+#include <memory>
 
 #include "../../../libs/audio/audio.h"
 #include "../../../libs/fixed_step.h"
 #include "../../../libs/gfx/text.h"
+#include "../../../libs/jobs.h"
 #include "../../../libs/latest_worker.h"
 #include "../../../libs/network/network.h"
 #include "../../../platform/platform.h"
@@ -230,30 +231,22 @@ void SongBox::update(double current_time) {
     // (only an open box reads the clock: this runs for every box of the folder)
     bool box_opened = yellow_box_active && get_current_ms() - bar_open_started_at > 350;
 
-    if (is_bank && yellow_box_active && !music_playing && !preview_load && !preview_attempted &&
+    // opened on a worker while the box opens: on the main thread an ogg cost a frame or two each time the wheel stopped
+    if ((is_bank || is_stream) && yellow_box_active && !music_playing && !preview_load && !preview_attempted &&
         get_current_ms() - bar_open_started_at > 250) {
         preview_attempted = true;
         preview_load = std::make_shared<PreviewLoad>();
-        if (preview_thread.joinable()) {
-            preview_thread.join();
-        }
-        preview_thread = std::thread([state = preview_load, wave = parser.metadata.wave] {
-            state->ok = audio.prepare_nus3bank_pcm(wave, state->pcm, true);
+        auto job = jobs::submit(jobs::Priority::Normal, [state = preview_load, wave = parser.metadata.wave, is_bank] {
+            if (is_bank) {
+                state->ok = audio.prepare_nus3bank_pcm(wave, state->pcm, true);
+            } else {
+                state->stream = audio.open_music_stream(wave, "preview");
+                state->ok = state->stream != nullptr;
+            }
             state->done.store(true, std::memory_order_release);
         });
-        fixed_step::join(preview_thread);
-    }
-
-    if (is_stream && yellow_box_active && box_opened && !music_playing && !preview_attempted) {
-        const double t0 = get_current_ms();
-        const auto open_start = std::chrono::steady_clock::now();
-        audio.load_music_stream(parser.metadata.wave, "preview");
-        const double open_ms =
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - open_start).count();
-        play_preview(parser.metadata.demostart);
-        preview_attempted = !music_playing; // unreadable: not opened again every frame
-        if (preview_log() && music_playing) {
-            preview_timing = {t0, open_ms, audio.get_music_time_played("preview")};
+        if (fixed_step::on()) {
+            job.wait();
         }
     }
     if (preview_timing.started_ms > 0 && yellow_box_active && music_playing &&
@@ -269,9 +262,21 @@ void SongBox::update(double current_time) {
         !music_playing) {
         auto state = std::move(preview_load);
         if (state->ok) {
-            float demo_start = state->pcm.preview_ms > 0 ? state->pcm.preview_ms / 1000.0f : parser.metadata.demostart;
-            audio.load_music_stream_prepared(std::move(state->pcm), "preview");
+            const double t0 = get_current_ms();
+            const auto open_start = std::chrono::steady_clock::now();
+            float demo_start = parser.metadata.demostart;
+            if (state->stream) {
+                audio.install_opened_stream(state->stream, parser.metadata.wave, "preview");
+            } else {
+                demo_start = state->pcm.preview_ms > 0 ? state->pcm.preview_ms / 1000.0f : demo_start;
+                audio.load_music_stream_prepared(std::move(state->pcm), "preview");
+            }
+            const double open_ms =
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - open_start).count();
             play_preview(demo_start);
+            if (preview_log() && music_playing) {
+                preview_timing = {t0, open_ms, audio.get_music_time_played("preview")};
+            }
         }
     }
 
@@ -320,9 +325,6 @@ void SongBox::play_preview(float seek_position) {
 }
 
 void SongBox::stop_preview_load() {
-    if (preview_thread.joinable()) {
-        preview_thread.join();
-    }
     preview_load.reset();
     preview_attempted = false;
     release_preview_slot();

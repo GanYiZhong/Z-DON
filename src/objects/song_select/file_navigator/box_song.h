@@ -2,7 +2,6 @@
 
 #include <atomic>
 #include <cmath>
-#include <thread>
 
 #include "../../../libs/audio/audio.h"
 #include "../../../libs/parsers/song_parser.h"
@@ -25,10 +24,10 @@ public:
     struct PreviewLoad {
         std::atomic<bool> done{false};
         bool ok = false;
-        AudioEngine::PreparedPCM pcm;
+        AudioEngine::PreparedPCM pcm;  // of a bank
+        std::shared_ptr<music> stream; // of any other file
     };
-    std::shared_ptr<PreviewLoad> preview_load;
-    std::thread preview_thread;
+    std::shared_ptr<PreviewLoad> preview_load; // its job may outlast the box
     bool preview_attempted = false;
     // the preview audio file, checked once on the first update()
     enum class WaveKind {

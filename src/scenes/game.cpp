@@ -152,8 +152,7 @@ void GameScreen::warm_play_scripts() {
         if (script_manager.script_executed(name) || !script_manager.has_lua_script(name)) {
             continue;
         }
-        auto result =
-            script_manager.lua->safe_script_file(script_manager.get_lua_script_path(name), sol::script_pass_on_error);
+        auto result = script_manager.run_script(name);
         if (!result.valid()) {
             continue; // reported by LuaScript::load when the effect is first wanted
         }
@@ -1187,6 +1186,7 @@ void GameScreen::end_song(double end_time, double transition_delay, BackgroundNo
         // ending plays (never while notes are still to be hit)
         tex.start_predecode("result");
         audio.predecode_screen_sounds("result");
+        audio.predecode_first_uses("result", {"bgm"});
     }
 
     if (ai_ending_pending && get_current_ms() >= global_data.zdon_ai.finished_at_ms + kZdonAiCutinMs) {

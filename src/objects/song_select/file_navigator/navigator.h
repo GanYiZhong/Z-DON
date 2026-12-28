@@ -121,6 +121,11 @@ private:
                         std::unordered_map<std::string, std::vector<std::pair<bool, fs::path>>>& plan,
                         const std::atomic<bool>& abort);
     std::thread song_files_thread;
+    std::thread box_record_thread; // fill_box_records; started by song_files_thread
+    std::atomic<bool> box_record_stop{false};
+    std::atomic<double> wheel_updated_ms{-1e9}; // the last update(): the song select is on screen
+    void fill_box_records(const std::vector<fs::path>& files);
+    void stop_box_record_fill();
     std::mutex song_files_join_mutex;
     std::mutex pending_mutex;
     std::queue<std::unique_ptr<BaseBox>> pending_boxes;

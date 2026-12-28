@@ -17,8 +17,7 @@ Background::Background(PlayerNum player_num, float bpm, const std::string& scene
             spdlog::error("No background script in this skin or its parent");
             return;
         }
-        std::string script_path = script_manager.get_lua_script_path("background");
-        auto result = lua.safe_script_file(script_path, sol::script_pass_on_error);
+        auto result = script_manager.run_script("background");
         if (!result.valid()) {
             sol::error err = result;
             spdlog::error("Error loading background.lua: {}", err.what());

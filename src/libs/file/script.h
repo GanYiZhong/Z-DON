@@ -81,6 +81,8 @@ public:
     bool has_lua_script(const std::string& script_name) const;
     void shutdown();
     std::string get_lua_script_path(const std::string& script_name);
+    // Runs an indexed script's file (from lua_ahead when it was compiled ahead); errors are in the result
+    sol::protected_function_result run_script(const std::string& script_name);
     void index_scripts(const fs::path& script_path);
     void register_lua_bindings();
     void refresh_method_cache();
@@ -134,7 +136,7 @@ bool LuaScript::load(const std::string& class_name, const std::string& script_na
         if (!script_manager.has_lua_script(script_name)) {
             return false;
         }
-        auto result = lua.safe_script_file(script_manager.get_lua_script_path(script_name), sol::script_pass_on_error);
+        auto result = script_manager.run_script(script_name);
         if (!result.valid()) {
             sol::error err = result;
             spdlog::error("Error loading {}.lua: {}", script_name, err.what());
