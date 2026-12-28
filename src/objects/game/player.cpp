@@ -60,13 +60,7 @@ Player::Player(const std::shared_ptr<SongParser>& parser_ref, PlayerNum player_n
                           pd ? pd->gold : false, pd ? pd->rainbow : false, pd ? pd->title_bg : 0);
     chara = make_chara_from_player_data(pd ? &*pd : nullptr, false, true);
     chara->puchi_scale = tex.chara_3d_config.game_puchi_scale;
-    if (pd) {
-        chara->set_don_colors(pd->chara_color_1, pd->chara_color_2, pd->chara_color_3);
-        chara->apply_face(pd->chara_face_index);
-    } else {
-        chara->set_don_colors(chara_default_color_1(player_num), chara_default_color_2(player_num),
-                              {249, 240, 225, 255});
-    }
+    chara->dress(pd ? &*pd : nullptr, player_num);
     apply_anim(AnimIndex::DON_NORMAL);
     if (global_data.config->general.judge_counter && !is_2p) {
         judge_counter = JudgeCounter();

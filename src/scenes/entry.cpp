@@ -566,12 +566,7 @@ std::unique_ptr<Chara3D> EntryScreen::make_preview_chara(PlayerNum player_num) {
     std::string player_id = get_player_id(player_num);
     auto pd = scores_manager.get_player_data(player_id);
     auto c = make_chara_from_player_data(pd ? &*pd : nullptr);
-    if (pd) {
-        c->set_don_colors(pd->chara_color_1, pd->chara_color_2, pd->chara_color_3);
-        c->apply_face(pd->chara_face_index);
-    } else {
-        c->set_don_colors(chara_default_color_1(player_num), chara_default_color_2(player_num), {249, 240, 225, 255});
-    }
+    c->dress(pd ? &*pd : nullptr, player_num);
     return c;
 }
 

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "spdlog/spdlog.h"
+#include "zdon_bytes.h"
 
 namespace audio_dev {
     namespace {
@@ -55,25 +56,6 @@ namespace audio_dev {
 
         std::atomic<bool> g_running{false};
         std::thread g_stats_thread, g_cap_thread;
-
-        void write_wav_header(FILE* f, unsigned int rate, uint64_t data_bytes) {
-            auto u32 = [f](uint32_t v) { std::fwrite(&v, 4, 1, f); };
-            auto u16 = [f](uint16_t v) { std::fwrite(&v, 2, 1, f); };
-            const uint32_t data = static_cast<uint32_t>(std::min<uint64_t>(data_bytes, 0xFFFFFFF0u));
-            std::fseek(f, 0, SEEK_SET);
-            std::fwrite("RIFF", 1, 4, f);
-            u32(36 + data);
-            std::fwrite("WAVEfmt ", 1, 8, f);
-            u32(16);
-            u16(3); // IEEE float
-            u16(2);
-            u32(rate);
-            u32(rate * 8);
-            u16(8);
-            u16(32);
-            std::fwrite("data", 1, 4, f);
-            u32(data);
-        }
 
         void drain_capture() {
             const size_t h = g_cap.head.load(std::memory_order_acquire);

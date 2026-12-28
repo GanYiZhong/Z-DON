@@ -1104,6 +1104,15 @@ static void apply_don_colors(Model& model, int mat_idx, Color body, Color face, 
     map.texture = new_tex;
 }
 
+void Chara3D::dress(const PlayerData* pd, PlayerNum seat) {
+    if (pd) {
+        set_don_colors(pd->chara_color_1, pd->chara_color_2, pd->chara_color_3);
+        apply_face(pd->chara_face_index);
+    } else {
+        set_don_colors(chara_default_color_1(seat), chara_default_color_2(seat), {249, 240, 225, 255});
+    }
+}
+
 void Chara3D::set_don_colors(Color body, Color face, Color rim) {
     for (size_t p = 0; p < parts.size(); p++) {
         for (int idx : part_recolor_indices[p]) {

@@ -10,6 +10,7 @@
 #include <spdlog/spdlog.h>
 
 #include "texture_bc7.h"
+#include "zdon_bytes.h"
 #include "zdon_os.h"
 
 namespace fs = std::filesystem;
@@ -25,22 +26,6 @@ namespace texture_pack {
         constexpr uint64_t kSpanGap = uint64_t{1} << 20;        // read through gaps up to this
         constexpr size_t kReadChunk = size_t{1} << 20;          // entries become usable per chunk
         constexpr uint64_t kMB = uint64_t{1} << 20;
-
-        uint64_t hash64(const uint8_t* p, size_t n) {
-            uint64_t h = 0x9E3779B97F4A7C15ull ^ n;
-            size_t i = 0;
-            for (; i + 8 <= n; i += 8) {
-                uint64_t w;
-                std::memcpy(&w, p + i, 8);
-                h = (h ^ w) * 0xFF51AFD7ED558CCDull;
-                h ^= h >> 29;
-            }
-            uint64_t t = 0;
-            std::memcpy(&t, p + i, n - i);
-            h = (h ^ t) * 0xC4CEB9FE1A85EC53ull;
-            h ^= h >> 32;
-            return h;
-        }
 
         void put_u32(std::string& s, uint32_t v) {
             s.append(reinterpret_cast<const char*>(&v), 4);

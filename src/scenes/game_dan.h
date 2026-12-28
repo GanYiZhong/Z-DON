@@ -89,7 +89,6 @@ private:
     void close_doors_over_outro(const DanSongEntry& next);
 
     void update_skip_dan();
-    void poll_skip_dan();
     void do_skip_dan();
 
     DanInfoCache calculate_dan_info();

@@ -41,13 +41,7 @@ void DanSelectScreen::on_screen_start() {
     {
         auto pd = scores_manager.get_player_data(get_player_id(global_data.player_num));
         chara = make_chara_from_player_data(pd ? &*pd : nullptr);
-        if (pd) {
-            chara->set_don_colors(pd->chara_color_1, pd->chara_color_2, pd->chara_color_3);
-            chara->apply_face(pd->chara_face_index);
-        } else {
-            chara->set_don_colors(chara_default_color_1(global_data.player_num),
-                                  chara_default_color_2(global_data.player_num), {249, 240, 225, 255});
-        }
+        chara->dress(pd ? &*pd : nullptr, global_data.player_num);
         chara->set_anim(AnimIndex::DON_NORMAL);
         nameplate = Nameplate(pd ? pd->username : "", pd ? pd->title : "", global_data.player_num, pd ? pd->dan : -1,
                               pd ? pd->gold : false, pd ? pd->rainbow : false, pd ? pd->title_bg : 0);

@@ -33,6 +33,7 @@
 
 #include "jobs.h"
 #include "raylib_ns.h"
+#include "zdon_bytes.h"
 
 // raylib.h (inside namespace ray) already defined RL_MATRIX_TYPE, so rlgl.h declares its functions with this
 using ray::Matrix;
@@ -143,22 +144,6 @@ namespace texture_bc7 {
 #else
             return std::fopen(p.string().c_str(), mode);
 #endif
-        }
-
-        uint64_t hash64(const uint8_t* p, size_t n) {
-            uint64_t h = 0x9E3779B97F4A7C15ull ^ n;
-            size_t i = 0;
-            for (; i + 8 <= n; i += 8) {
-                uint64_t w;
-                std::memcpy(&w, p + i, 8);
-                h = (h ^ w) * 0xFF51AFD7ED558CCDull;
-                h ^= h >> 29;
-            }
-            uint64_t t = 0;
-            std::memcpy(&t, p + i, n - i);
-            h = (h ^ t) * 0xC4CEB9FE1A85EC53ull;
-            h ^= h >> 32;
-            return h;
         }
 
         size_t block_bytes(uint32_t w, uint32_t h) {

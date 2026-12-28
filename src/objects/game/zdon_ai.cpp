@@ -521,13 +521,7 @@ void zdon_ai_vs_chara_load() {
     if (!vs_charas[0]) {
         const auto pd = scores_manager.get_player_data(get_player_id(PlayerNum::P1));
         auto don = make_chara_from_player_data(pd ? &*pd : nullptr, false, true);
-        if (pd) {
-            don->set_don_colors(pd->chara_color_1, pd->chara_color_2, pd->chara_color_3);
-            don->apply_face(pd->chara_face_index);
-        } else {
-            don->set_don_colors(chara_default_color_1(PlayerNum::P1), chara_default_color_2(PlayerNum::P1),
-                                {249, 240, 225, 255});
-        }
+        don->dress(pd ? &*pd : nullptr, PlayerNum::P1);
         don->set_anim(AnimIndex::DON_NORMAL);
         vs_charas[0] = std::move(don);
     }

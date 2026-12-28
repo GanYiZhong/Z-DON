@@ -26,6 +26,7 @@
 #include "global_data.h"
 #include "parsers/song_parser.h"
 #include "raylib_ns.h"
+#include "zdon_bytes.h"
 
 // raylib.h (inside namespace ray) already defined RL_MATRIX_TYPE, so rlgl.h declares its functions with this
 using ray::Matrix;
@@ -284,25 +285,6 @@ void main() {
                                        : std::string("-c:a aac -aac_coder fast -b:a 320k");
             }();
             return codec;
-        }
-
-        void write_wav_header(FILE* f, double rate, uint64_t data_bytes) {
-            auto u32 = [f](uint32_t v) { std::fwrite(&v, 4, 1, f); };
-            auto u16 = [f](uint16_t v) { std::fwrite(&v, 2, 1, f); };
-            const uint32_t data = static_cast<uint32_t>(std::min<uint64_t>(data_bytes, 0xFFFFFFF0u));
-            std::fseek(f, 0, SEEK_SET);
-            std::fwrite("RIFF", 1, 4, f);
-            u32(36 + data);
-            std::fwrite("WAVEfmt ", 1, 8, f);
-            u32(16);
-            u16(3); // IEEE float
-            u16(2);
-            u32(static_cast<uint32_t>(rate));
-            u32(static_cast<uint32_t>(rate) * 2 * 4);
-            u16(2 * 4);
-            u16(32);
-            std::fwrite("data", 1, 4, f);
-            u32(data);
         }
 
         FILE* open_file(const fs::path& p) {
@@ -646,7 +628,7 @@ void main() {
             spdlog::error("[record] cannot write {}", utf8(s.audio_tmp));
             return false;
         }
-        write_wav_header(s.wav, s.rate, 0);
+        write_wav_header(s.wav, static_cast<uint32_t>(s.rate), 0);
         s.started = std::chrono::steady_clock::now();
         spdlog::info("[record] {} at {} fps, until {:.0f} s into the result screen", utf8(s.out), s.fps, s.result_s);
         if (s.part >= 0) {
@@ -799,7 +781,7 @@ void main() {
             return true;
         }
         if (s.wav) {
-            write_wav_header(s.wav, s.rate, s.wav_bytes);
+            write_wav_header(s.wav, static_cast<uint32_t>(s.rate), s.wav_bytes);
             std::fclose(s.wav);
             s.wav = nullptr;
         }
@@ -1231,7 +1213,7 @@ void main() {
         }
         // the parts mixed at the device rate of the config (this process opened no device)
         const double rate = global_data.config->audio.sample_rate > 0 ? global_data.config->audio.sample_rate : 44100.0;
-        write_wav_header(wf, rate, 0);
+        write_wav_header(wf, static_cast<uint32_t>(rate), 0);
         uint64_t wav_bytes = 0;
         int parts = 0;
         for (size_t k = 0; k < videos.size(); k++) {
@@ -1248,7 +1230,7 @@ void main() {
             parts++;
         }
         std::fclose(lf);
-        write_wav_header(wf, rate, wav_bytes);
+        write_wav_header(wf, static_cast<uint32_t>(rate), wav_bytes);
         std::fclose(wf);
         const std::string mux = "\"" + ffmpeg() + "\" -hide_banner -loglevel error -y -f concat -safe 0 -i " +
                                 quoted(list) + " -i " + quoted(wav) + " -c:v copy " + audio_codec() +

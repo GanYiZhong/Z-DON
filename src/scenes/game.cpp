@@ -948,7 +948,9 @@ void GameScreen::update_skip() {
         return;
     }
     if (!skipped && !clock.is_paused() && !notes_over()) { // the arcade's: no skipping once every note has gone
-        poll_skip();
+        if (count_skip(false)) {
+            do_skip();
+        }
     }
     push_skip_state();
 }
@@ -976,8 +978,7 @@ void GameScreen::push_skip_state() {
     background->handle_skip(global_data.player_num, st);
 }
 
-void GameScreen::poll_skip() {
-
+bool GameScreen::count_skip(bool drain) {
     size_t play_hits = 0;
     for (const auto& player : players) {
         if (player && (!global_data.zdon_ai.active || player == players.front())) { // not the AI's own hits
@@ -999,8 +1000,10 @@ void GameScreen::poll_skip() {
     } else if (is_r_kat_pressed(skip_lane)) {
         value = 0;
     }
+    while (drain && (is_l_kat_pressed(skip_lane) || is_r_kat_pressed(skip_lane))) {
+    }
     if (value < 0) {
-        return;
+        return false;
     }
 
     if (skip_count == 0) {
@@ -1010,7 +1013,7 @@ void GameScreen::poll_skip() {
         skip_count++;
         skip_last = value;
     } else {
-        return;
+        return false;
     }
 
     const bool skin_draws = background.has_value() && background->wants_skip();
@@ -1021,12 +1024,10 @@ void GameScreen::poll_skip() {
                                                    Color::BLACK, false, 4);
     }
 
-    if (skip_count >= SKIP_HITS) {
-        do_skip();
-    }
+    return skip_count >= SKIP_HITS;
 }
 
-void GameScreen::do_skip() {
+void GameScreen::mark_skipped() {
     skipped = true;
     const bool skin_draws = background.has_value() && background->wants_skip();
     const SkinInfo* used = skin_draws ? nullptr : tex.get_skin_config(SC::SKIP_USED_TEXT);
@@ -1037,6 +1038,10 @@ void GameScreen::do_skip() {
     } else {
         skip_text.reset();
     }
+}
+
+void GameScreen::do_skip() {
+    mark_skipped();
     spdlog::info("skipped at {} ms", clock.position());
     stop_song_audio();
     song_started = true; // skipped before the music began: it must not start now

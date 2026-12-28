@@ -17,13 +17,7 @@ namespace {
         if (!charas[0]) {
             const auto pd = scores_manager.get_player_data(get_player_id(seat));
             charas[0] = make_chara_from_player_data(pd ? &*pd : nullptr, false, true);
-            if (pd) {
-                charas[0]->set_don_colors(pd->chara_color_1, pd->chara_color_2, pd->chara_color_3);
-                charas[0]->apply_face(pd->chara_face_index);
-            } else {
-                charas[0]->set_don_colors(chara_default_color_1(seat), chara_default_color_2(seat),
-                                          {249, 240, 225, 255});
-            }
+            charas[0]->dress(pd ? &*pd : nullptr, seat);
             charas[0]->set_puchi(0); // the window shows the Don alone
             charas[0]->set_anim(AnimIndex::DON_NORMAL);
         }

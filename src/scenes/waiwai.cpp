@@ -270,12 +270,7 @@ void WaiwaiResultScreen::on_screen_start() {
         const bool is_2p = pn == PlayerNum::P2;
         auto pd = scores_manager.get_player_data(get_player_id(pn));
         auto chara = make_chara_from_player_data(pd ? &*pd : nullptr, is_2p);
-        if (pd) {
-            chara->set_don_colors(pd->chara_color_1, pd->chara_color_2, pd->chara_color_3);
-            chara->apply_face(pd->chara_face_index);
-        } else {
-            chara->set_don_colors(chara_default_color_1(pn), chara_default_color_2(pn), {249, 240, 225, 255});
-        }
+        chara->dress(pd ? &*pd : nullptr, pn);
         chara->set_anim(AnimIndex::DON_NORMAL);
         charas[is_2p] = std::move(chara);
     }

@@ -2,6 +2,15 @@
 
 狀態：2026-12-22。上游同步到 `ab9218a8`。所有項目都用確定性證據驗證（見「驗證工具」），數字是當時這台機器量的。
 
+## 精簡程式碼（2026-12-28）
+
+行為不變，少約 6,200 行。做法：每個檔案編成一個函式一個區段的物件檔，從 `main` 沿重定位走一遍，走不到的才刪；刪之前再查其他平台與 `#ifdef` 裡的引用。
+
+- 刪掉、**合併上游時不要撿回來**（git 會說「modify/delete」，保持刪除）：`navigation_load.*`、`navigation_loader.cpp`、`navigation_scan.*`、`folder_scan.cpp`（請求式選曲載入器；box.def 解析搬到 `box_def_parser.*`，上游改 box.def 格式時改那裡）、`song_library*`（每次開機填好但沒有人讀）、`filesystem.cpp` 的 `SongFileSnapshot`（同上）、`online_battle.*`／`online_socket.*`（上游的線上對戰畫面）、`judge.*` 的 `JudgeCore`／`GaugeCore`。
+- 合併重複的：跳過手勢（單曲與段位共用 `GameScreen::count_skip`）、咚的配色與表情（`Chara3D::dress`）、雜湊與 WAV 標頭（`zdon_bytes.h`）。
+- 過程中發現：合併 ab9218a8 時弄丟 `take_replay_jump()` 的呼叫，2026-12-22 起網站的「挑戰」「重播」與線上對戰的挑戰紀錄都不會開始，已接回。
+- 留著：上游自己的零星未用函式（刪了省不了幾行，合併時多衝突）、只有其他平台用的。
+
 ## 子代理兩批找到的差異與 bug（2026-12-23）
 
 讀程式與機台反編譯對照，沒有和實機比對。
@@ -226,7 +235,7 @@ Z-DON 另外改的：
   - 上游的線上對戰（`online_battle.*`、`online_socket.*`）要上游的伺服器，Z-DON 的伺服器沒有這些端點，所以不啟用：它的選曲畫面改名 `UpstreamOnlineSongSelectScreen`、不註冊，`ONLINE_SELECT` 仍是 Z-DON 自己的線上對戰。上游新的 `AIGameScreen` 建在 `SectionBattleGame` 上，`zdon_upai_arena` 的對手跑道改接在 `section_battle.cpp`；`get_note_judgments()`／`get_roll_hits()` 是 `IndexMap`，改用 `for_each`。
   - 暫停選單：Z-DON 的倒數、失焦、內建繪圖照舊，上游的「切換模式」子選單加進去（有可切換的模式才多一列，Back 變 index 3，上游的 `pause_menu.lua` 對得上）。
   - `online_songs.cpp`：Z-DON 的多來源下載、採用已有的檔案、hash 略過保留，加上上游的 `title`、`fetch_all()`、`install_archive()`、`stop_token`；`sync()` 簽名不變。
-  - 玩家：Z-DON 的判定保留，加上上游的 live replay API；`result/player.cpp` 吃上游的 `profile` 參數。選曲 Navigator 保留 Z-DON 的執行緒載入器，上游的「請求式」載入器不用（`navigation_load.*` 編進去但沒有人呼叫），加上線上對戰主辦端的共用歌曲資料夾。
+  - 玩家：Z-DON 的判定保留，加上上游的 live replay API；`result/player.cpp` 吃上游的 `profile` 參數。選曲 Navigator 保留 Z-DON 的執行緒載入器，上游的「請求式」載入器不用（`navigation_load.*` 2026-12-28 已刪），加上線上對戰主辦端的共用歌曲資料夾。
 - 沒有採用：上游把 Windows 輸入改成 JudgeCore／`released_keys` 的部分沒進來（Z-DON 的判定與輸入不變）。
 - 驗證：建置通過；沙盒啟動到登入畫面、固定步長錄影的 game／pause／ai／practice／result 都跑完沒有 error，遊戲與暫停畫面截圖正常。沒有實際連線測線上對戰。
 - skin 同步（同一天）：YataiDONNijiiro 到 49c28ff6、PyTaikoGreen 到 48a26277（上游新增線上對戰支援、減少 Lua 配置／GC、慢速修飾符修正、服裝預設、歌曲檔案按鈕、影片開關）。照舊三方合併：Nijiiro 88 檔、Green 146 檔，其中 9 個檔有衝突（Nijiiro 的 `global/ai_battle.lua`；Green 的 `game/ai_battle.lua`、`score_counter.lua`、`global/indicator.lua`、`result/result_player.lua`、`song_select/ai_support_menu.lua`、`file_navigator/box_folder.lua`、`box_song.lua`、`song_select.lua`）由 agent 逐檔解，保留 Z-DON 的 AI 對戰舞台與位置偏移、採用上游不配置的表格寫法，`luaparse` 全部通過語法檢查。`zdon_skin_check.py` 四個 skin 0 error；固定步長錄影的 game／ai／選曲／結算三個 skin 都沒有 Lua 錯誤，Green 的 AI 對戰畫面看起來正常。改動前的檔案備份在 `D:\ClaudeWorks\TaikoSimulator\skin_backup_20261217`。已發布到 zdon.taiko.ac 和 git.taiko.ac。

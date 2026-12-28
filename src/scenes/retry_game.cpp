@@ -11,13 +11,7 @@ void RetryGameScreen::on_screen_start() {
     scene.emplace(static_cast<int>(global_data.player_num), needed_hits);
 
     chara = make_chara_from_player_data(pd ? &*pd : nullptr);
-    if (pd) {
-        chara->set_don_colors(pd->chara_color_1, pd->chara_color_2, pd->chara_color_3);
-        chara->apply_face(pd->chara_face_index);
-    } else {
-        chara->set_don_colors(chara_default_color_1(global_data.player_num),
-                              chara_default_color_2(global_data.player_num), {249, 240, 225, 255});
-    }
+    chara->dress(pd ? &*pd : nullptr, global_data.player_num);
     chara->set_rotation(tex.chara_3d_config.rot_x, 0.0f, tex.chara_3d_config.rot_z);
     chara->set_anim(AnimIndex::DON_FUKKATU_FACE01);
     chara_phase = "wait";

@@ -1035,7 +1035,9 @@ void DanGameScreen::update_skip_dan() {
     // as the arcade: from the doors' opening to the song's last note, each song counting afresh
     if (!skipped && !clock.is_paused()) {
         if (between.song_may_start() && !notes_over()) {
-            poll_skip_dan();
+            if (count_skip(true)) {
+                do_skip_dan();
+            }
         } else {
             skip_count = 0;
             skip_last = -1;
@@ -1047,68 +1049,8 @@ void DanGameScreen::update_skip_dan() {
     push_skip_state();
 }
 
-void DanGameScreen::poll_skip_dan() {
-    size_t play_hits = 0;
-    for (const auto& player : players) {
-        if (player) {
-            play_hits += player->input_log.size();
-        }
-    }
-    if (play_hits != skip_play_hits) {
-        skip_play_hits = play_hits;
-        if (skip_count > 0 && skip_count < SKIP_HITS) {
-            skip_count = 0;
-            skip_last = -1;
-            skip_text.reset();
-        }
-    }
-
-    int value = -1;
-    if (is_l_kat_pressed(skip_lane)) {
-        value = 1;
-    } else if (is_r_kat_pressed(skip_lane)) {
-        value = 0;
-    }
-    while (is_l_kat_pressed(skip_lane) || is_r_kat_pressed(skip_lane)) {
-    }
-    if (value < 0) {
-        return;
-    }
-
-    if (skip_count == 0) {
-        skip_count = 1;
-        skip_last = value;
-    } else if (value != skip_last) {
-        skip_count++;
-        skip_last = value;
-    } else {
-        return;
-    }
-
-    const bool skin_draws = background.has_value() && background->wants_skip();
-    const SkinInfo* pos = skin_draws ? nullptr : tex.get_skin_config(SC::SKIP_COUNTER);
-    if (pos) {
-        skip_text = std::make_unique<OutlinedText>(std::to_string(skip_count) + "/" + std::to_string(SKIP_HITS),
-                                                   (pos->font_size > 0 ? pos->font_size : 40), Color::WHITE,
-                                                   Color::BLACK, false, 4);
-    }
-
-    if (skip_count >= SKIP_HITS) {
-        do_skip_dan();
-    }
-}
-
 void DanGameScreen::do_skip_dan() {
-    skipped = true;
-    const bool skin_draws = background.has_value() && background->wants_skip();
-    const SkinInfo* used = skin_draws ? nullptr : tex.get_skin_config(SC::SKIP_USED_TEXT);
-    if (used) {
-        skip_text = std::make_unique<OutlinedText>(tex.skin_text("skip_used", global_data.config->general.language, ""),
-                                                   (used->font_size > 0 ? used->font_size : 40), Color::WHITE,
-                                                   Color::BLACK, false, 4);
-    } else {
-        skip_text.reset();
-    }
+    mark_skipped();
     spdlog::info("Dan enso skipped on song {} of {} at {} ms -- ending the whole course", song_index + 1,
                  global_data.session_data[static_cast<int>(global_data.player_num)].dan.songs.size(), clock.position());
     if (players.size() == 1 && players[0]) {

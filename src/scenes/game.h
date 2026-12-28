@@ -167,8 +167,9 @@ public:
     sol::table skip_state, dan_state; // Lua background payloads, refilled every frame
     void init_skip();
     void update_skip();
-    void poll_skip();
+    bool count_skip(bool drain); // one frame of the skip gesture; drain: this frame's other kats are not kept
     void push_skip_state();
+    void mark_skipped(); // the state and the skin's "skipped" text
     void do_skip();
     void draw_skip();
     // Z-DON sudden death: a player out under the option has their chart cut there (the rest count as 不可); once

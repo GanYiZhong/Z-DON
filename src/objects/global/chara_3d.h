@@ -182,6 +182,9 @@ enum class AnimIndex : int {
     DON_SWING02_MIRROR = 167,
 };
 
+enum class PlayerNum;
+struct PlayerData;
+
 class Chara3D {
 private:
     std::vector<Model> parts;
@@ -329,6 +332,8 @@ public:
     float puchi_scale = 1.0f;
 
     void set_don_colors(Color body, Color face, Color rim);
+    // the profile's colours and face, or the seat's default colours without one
+    void dress(const PlayerData* pd, PlayerNum seat);
 
     void set_tint(Color color, float amount);
     void set_bpm(float bpm);
@@ -361,6 +366,5 @@ void chara3d_clear_part_pool();
 // Z-DON: parses the skin's Models/animations.glb on a Background job (the first Don of a run waited for it)
 void chara3d_prewarm();
 
-struct PlayerData;
 std::unique_ptr<Chara3D> make_chara_from_player_data(const PlayerData* pd, bool mirror = false,
                                                      bool use_skin_config = false);

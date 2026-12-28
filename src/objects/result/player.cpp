@@ -32,13 +32,7 @@ ResultPlayer::ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p, const 
     }
 
     chara = make_chara_from_player_data(pd ? &*pd : nullptr); // 2P stands below 1P, facing the same way
-    if (pd) {
-        chara->set_don_colors(pd->chara_color_1, pd->chara_color_2, pd->chara_color_3);
-        chara->apply_face(pd->chara_face_index);
-    } else {
-        chara->set_don_colors(chara_default_color_1(player_num), chara_default_color_2(player_num),
-                              {249, 240, 225, 255});
-    }
+    chara->dress(pd ? &*pd : nullptr, player_num);
     chara->set_anim(AnimIndex::DON_RESULT_LOOP);
     chara->set_anim(AnimIndex::DON_RESULT_IN);
 
