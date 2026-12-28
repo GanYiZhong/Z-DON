@@ -2464,6 +2464,27 @@ void TextureWrapper::start_predecode(const std::string& target, std::vector<std:
     }
     pf->start = std::chrono::steady_clock::now();
     slot = pf;
+    if (pf->upload) { // which background a song gets is only known once it starts: every folder's texture.json
+        std::vector<fs::path> roots = skin_ancestor_roots();
+        roots.insert(roots.begin(), skin_root());
+        jobs::submit(jobs::Priority::Background, [roots = std::move(roots)] {
+            for (const fs::path& root : roots) {
+                for (const char* owner : {"game", "background"}) {
+                    std::error_code ec;
+                    for (fs::directory_iterator it(root / "Graphics" / owner, ec), end; !ec && it != end;
+                         it.increment(ec)) {
+                        std::error_code file_ec;
+                        if (const fs::path file = it->path() / "texture.json"; fs::is_regular_file(file, file_ec)) {
+                            try {
+                                read_json_shared(file);       // parsed here, cached for the folder's load
+                            } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): the load reports it
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
     // the first job reads the pack's index (file I/O), opens the pack, then starts the others
     jobs::submit(jobs::Priority::Background, [pf] {
         if (pf->taken.load(std::memory_order_acquire)) {

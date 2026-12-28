@@ -497,6 +497,32 @@ void Navigator::clear_directory_state(bool keep_genre_bg) {
     loading_complete = false;
 }
 
+void Navigator::start_follow_up(std::vector<fs::path> parents) {
+    stop_follow_up();
+    auto work = [this, parents = std::move(parents)] {
+        FolderBox::run_deferred_scans(follow_up_stop);
+        for (const fs::path& parent : parents) {
+            prefetch_child_folders(parent);
+        }
+        dump_library_if_requested();
+        selftest_box_records_if_requested();
+    };
+#ifndef __EMSCRIPTEN__
+    follow_up_thread = spare_thread::Thread(std::move(work));
+    fixed_step::join(follow_up_thread);
+#else
+    work();
+#endif
+}
+
+void Navigator::stop_follow_up() {
+    follow_up_stop = true;
+    if (follow_up_thread.joinable()) {
+        follow_up_thread.join();
+    }
+    follow_up_stop = false;
+}
+
 void Navigator::load_all_roots() {
     clear_directory_state();
     reloading_roots = true;
@@ -515,12 +541,7 @@ void Navigator::load_all_roots() {
         }
         reloading_roots = false;
         loading_complete = true;
-        FolderBox::run_deferred_scans(abort_loading);
-        for (const fs::path& root : root_paths) {
-            prefetch_child_folders(root);
-        }
-        dump_library_if_requested();
-        selftest_box_records_if_requested();
+        start_follow_up(root_paths);
     };
 
 #ifndef __EMSCRIPTEN__
@@ -536,7 +557,7 @@ void Navigator::load_all_roots() {
 void Navigator::selftest_box_records_if_requested() {
     static std::atomic<bool> done{false};
     const char* on = std::getenv("YATAIDON_BOX_RECORD_SELFTEST");
-    if (!on || !*on || *on == '0' || abort_loading || done.exchange(true)) {
+    if (!on || !*on || *on == '0' || follow_up_stop || done.exchange(true)) {
         return;
     }
     wait_for_song_files();
@@ -571,7 +592,7 @@ void Navigator::selftest_box_records_if_requested() {
 void Navigator::dump_library_if_requested() {
     static std::atomic<bool> done{false};
     const char* out_path = std::getenv("YATAIDON_LIBRARY_DUMP");
-    if (!out_path || !*out_path || abort_loading || done.exchange(true)) {
+    if (!out_path || !*out_path || follow_up_stop || done.exchange(true)) {
         return;
     }
     wait_for_song_files();
@@ -1069,7 +1090,7 @@ void Navigator::collapse_inline_now() {
     if (!inline_state.has_value()) {
         return;
     }
-    join_loader();
+    join_list_loader();
 
     InlineState& state = *inline_state;
     int end = state.first_song_index + state.songs_count;
@@ -1100,6 +1121,11 @@ void Navigator::collapse_inline_now() {
 }
 
 void Navigator::join_loader() {
+    join_list_loader(); // first: it may be starting the follow-up
+    stop_follow_up();
+}
+
+void Navigator::join_list_loader() {
     abort_loading = true;
     if (loader_thread.joinable()) {
         loader_thread.join();
@@ -1572,13 +1598,10 @@ void Navigator::load_current_directory_async(const fs::path path) {
     } catch (...) {
         spdlog::error("Unknown error loading directory {}", path.string());
     }
-    if (!reloading_roots) {
-        loading_complete = true;
-    }
     current_path = path;
     if (!reloading_roots) {
-        FolderBox::run_deferred_scans(abort_loading);
-        prefetch_child_folders(path);
+        loading_complete = true;
+        start_follow_up({path});
     }
 }
 
@@ -2754,6 +2777,7 @@ bool Navigator::jump_to_song_path(const fs::path& song_path) {
         reloading_roots = false;
         loading_complete = true;
         flush_pending_boxes();
+        start_follow_up(root_paths);
     } else {
         load_full(chain.front().parent_path());
     }
@@ -2988,7 +3012,7 @@ void Navigator::prefetch_child_folders(const fs::path& parent) {
     if (auto index = library_index()) {
         if (const LibraryIndex::Dir* listing = index->find(parent)) {
             for (const LibraryIndex::Entry& e : listing->entries) {
-                if (abort_loading) {
+                if (follow_up_stop) {
                     return;
                 }
                 const fs::path child = parent / e.name;
@@ -3003,7 +3027,7 @@ void Navigator::prefetch_child_folders(const fs::path& parent) {
     }
     std::error_code ec;
     for (fs::directory_iterator it(parent, ec), end; !ec && it != end; it.increment(ec)) {
-        if (abort_loading) {
+        if (follow_up_stop) {
             return;
         }
         std::error_code dir_ec;
@@ -3845,7 +3869,7 @@ void Navigator::update(double current_ms) {
             // Z-DON: not join_loader: that stopped the folder's own prefetch, and this thread waited for the file it
             // was reading (a first opening from a cold disk); the loader thread waits for it instead
             if (loader_busy) {
-                join_loader();
+                join_list_loader();
             } else if (loader_thread.joinable()) {
                 loader_thread.join();
             }

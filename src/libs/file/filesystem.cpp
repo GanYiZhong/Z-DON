@@ -6,6 +6,7 @@
 #include "../library_index.h"
 #include "../test_mode.h"
 #include "../zdon_os.h"
+#include "../zdon_path_key.h"
 #include "miniz.h" // IWYU pragma: keep
 #ifdef SUPPORT_FUMEN
 #include "../optional/gen3.h"
@@ -746,7 +747,7 @@ static AssetCache<rapidjson::Document>& skin_json_cache() {
 
 std::shared_ptr<const rapidjson::Document> read_json_shared(const fs::path& file_path) {
     if (skin_json_cache().enabled()) {
-        const std::string cache_key = file_path.lexically_normal().generic_string();
+        const std::string cache_key = zdon_path::key(file_path);
         if (cache_key.starts_with("Skins/") || cache_key.contains("/Skins/")) {
             if (auto cached = skin_json_cache().get(cache_key)) {
                 return cached;
@@ -761,7 +762,7 @@ rapidjson::Document read_json_file(const fs::path& file_path) {
         throw std::runtime_error("File is not a json file: " + file_path.string());
     }
 
-    const std::string cache_key = file_path.lexically_normal().generic_string();
+    const std::string cache_key = zdon_path::key(file_path);
     const bool cacheable =
         skin_json_cache().enabled() && (cache_key.starts_with("Skins/") || cache_key.contains("/Skins/"));
     if (cacheable) {

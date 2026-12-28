@@ -11,6 +11,9 @@ namespace lua_ahead {
     // Script folders, nearest skin first (paths as ScriptManager writes them). Replaces what an earlier call left.
     void start(const std::vector<std::string>& script_dirs);
     void stop();
+    // What package.searchpath finds in the script folders from the `first`-th on (0 = the skin's own), without opening
+    // the files it tries; "" when only searchpath can tell (not listed yet, not there, or other capitals).
+    std::string find_module(const std::string& name, size_t first);
     // The compiled chunk of `path` pushed as a function (true), or nothing pushed (false: not compiled yet, changed
     // since, or it does not compile): the caller then loads the file itself. A chunk is handed out once.
     bool push_chunk(lua_State* lua, const std::string& path);

@@ -43,8 +43,9 @@ namespace spare_thread {
     } // namespace
 
     void start() {
-        // the most seen at once: a folder opening, its prefetch, the song file list, box records, four sounds
-        constexpr int kThreads = 12;
+        // the most seen at once: a folder opening, its prefetch, the wheel's crowns, the song file list, box records,
+        // four sounds
+        constexpr int kThreads = 13;
         for (int i = 0; i < kThreads; ++i) {
             std::thread(work, std::function<void()>()).detach();
         }

@@ -471,11 +471,15 @@ void ScriptManager::init(const fs::path& script_path) {
     auto compiled_ahead = [](const std::string& file, sol::this_state s) -> sol::object {
         return lua_ahead::push_chunk(s, file) ? sol::stack::pop<sol::object>(s) : sol::object(sol::lua_nil);
     };
+    auto find_module = [](const std::string& name, int first) -> std::optional<std::string> {
+        std::string file = lua_ahead::find_module(name, static_cast<size_t>(first - 1));
+        return file.empty() ? std::nullopt : std::optional(std::move(file));
+    };
     sol::function make_require = lua->load(R"(
-        local orig, caller_source, dirs, compiled_ahead = ...
+        local orig, caller_source, dirs, compiled_ahead, find_module = ...
         table.insert(package.searchers, 2, function(name)
-            local file = package.searchpath(name, package.path)
-            local chunk = file and compiled_ahead(file)
+            local file = find_module(name, 1) or package.searchpath(name, package.path)
+            local chunk = file and (compiled_ahead(file) or loadfile(file)) -- nil: Lua's own searcher reports it
             if chunk then return chunk, file end
         end)
         local searchpath, loaded = package.searchpath, package.loaded
@@ -488,8 +492,8 @@ void ScriptManager::init(const fs::path& script_path) {
             local src = caller_source()
             for k = 2, #dirs do
                 if src:sub(1, #dirs[k] + 2) == "@" .. dirs[k] .. "/" then
-                    local file = searchpath(name, path_from(k))
-                    if not file or file == searchpath(name, package.path) then break end
+                    local file = find_module(name, k) or searchpath(name, path_from(k))
+                    if not file or file == (find_module(name, 1) or searchpath(name, package.path)) then break end
                     if loaded[file] == nil then
                         local m = (compiled_ahead(file) or assert(loadfile(file)))(name, file)
                         loaded[file] = m == nil and true or m
@@ -510,9 +514,9 @@ void ScriptManager::init(const fs::path& script_path) {
         }
         return "";
     };
-    (*lua)["require"] =
-        make_require.call<sol::function>((*lua)["require"], sol::make_object(*lua, caller_source),
-                                         sol::as_table(script_dirs), sol::make_object(*lua, compiled_ahead));
+    (*lua)["require"] = make_require.call<sol::function>(
+        (*lua)["require"], sol::make_object(*lua, caller_source), sol::as_table(script_dirs),
+        sol::make_object(*lua, compiled_ahead), sol::make_object(*lua, find_module));
     // Z-DON dev hook: ZDON_LUA_REQUIRE_LOG=1 logs every require that took 1 ms or more (inclusive of the
     // modules it requires itself), the first time only: later ones come from package.loaded; it also gives
     // skins zdon_clock_ms() (a steady clock in ms) to time their own code

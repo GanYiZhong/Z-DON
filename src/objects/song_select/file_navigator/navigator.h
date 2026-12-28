@@ -96,6 +96,12 @@ private:
     MoveAnimation* background_move;
 
     spare_thread::Thread loader_thread;
+    // Z-DON: what is left once a list is complete (the folders' crowns and counts, has_child_folders answers). It was
+    // the end of loader_thread, and opening a folder waited for all of it: 2.6 s from a cold disk
+    spare_thread::Thread follow_up_thread;
+    std::atomic<bool> follow_up_stop{false};
+    void start_follow_up(std::vector<fs::path> parents);
+    void stop_follow_up();
 
     struct InlinePrefetch {
         fs::path path;
@@ -231,6 +237,7 @@ public:
     SongSelectScript* script = nullptr;
 
     void join_loader();
+    void join_list_loader();                 // not the follow-up of the list that stays
     void cancel_loading() { join_loader(); } // upstream's name for join_loader
     void clear_folder_caches();
     void apply_genre_of(const fs::path& song_path, SongBox* song);
