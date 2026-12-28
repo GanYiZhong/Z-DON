@@ -2142,6 +2142,7 @@ namespace {
         std::atomic<size_t> held{0};
         std::vector<std::string> via;
         std::string mode;                         // whole: the play mode it is for (next_game_mode)
+        std::vector<fs::path> extra;              // whole: folders of another screen the target draws from its start
         std::unordered_set<std::string> deferred; // whole: owner's folders that mode leaves out
         // whole, for a screen whose textures wait for their first draw: the files an earlier load drew. A BC7 one
         // not among them is let go of right after the load (texture_lazy::log_screen), so it is not read ahead
@@ -2582,6 +2583,11 @@ void TextureWrapper::start_predecode(const std::string& target, std::vector<std:
     if (!read_cold && texture_bc7::enabled() && pf->wait_max > 0) {
         pf->warm = pf->upload ? pf->drawn : texture_lazy::warm_sources(target);
     }
+    if (pf->upload && pf->mode == "GAME_DAN" && !global_tex.has_folder("dan_loading", "loading_dan")) {
+        for (const fs::path& root : all_graphics_roots()) { // nearest first (Transition::set_dan)
+            pf->extra.push_back(root / "dan_loading" / "loading_dan");
+        }
+    }
     pf->start = std::chrono::steady_clock::now();
     slot = pf;
     if (pf->upload) { // which background a song gets is only known once it starts: every folder's texture.json
@@ -2641,6 +2647,18 @@ void TextureWrapper::start_predecode(const std::string& target, std::vector<std:
                 continue;
             }
             files.push_back({std::move(file), p.stat.size, p.stat.mtime, 0});
+        }
+        std::unordered_set<std::string> found; // a farther skin's file of the same name is not drawn
+        for (const fs::path& dir : pf->extra) {
+            std::error_code ec;
+            for (fs::recursive_directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+                uint64_t size = 0, mtime = 0;
+                if (it->path().extension() == ".png" &&
+                    found.insert(it->path().lexically_relative(dir).generic_string()).second &&
+                    file_stat_now(it->path(), size, mtime)) {
+                    files.push_back({it->path(), size, mtime, 0});
+                }
+            }
         }
         if (skipped > 0) {
             spdlog::info("Texture predecode for {}: {} files of folders {} leaves out not decoded", pf->owner, skipped,

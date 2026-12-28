@@ -365,6 +365,8 @@ public:
 void chara3d_clear_part_pool();
 // Z-DON: parses the skin's Models/animations.glb on a Background job (the first Don of a run waited for it)
 void chara3d_prewarm();
+// Z-DON: that parse is over (building a Don no longer waits for it)
+bool chara3d_prewarmed();
 
 std::unique_ptr<Chara3D> make_chara_from_player_data(const PlayerData* pd, bool mirror = false,
                                                      bool use_skin_config = false);

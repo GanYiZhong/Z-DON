@@ -16,6 +16,7 @@
 #include "../libs/network/updater.h"
 #include "../libs/parsers/song_parser.h"
 #include "../libs/zdon_os.h"
+#include "../objects/global/chara_3d.h"
 #include "../objects/song_select/file_navigator/navigator.h"
 #include "../objects/song_select/song_select_script.h"
 #include "../platform/platform.h"
@@ -355,6 +356,12 @@ void LoadingScreen::load_navigator() {
 Screens LoadingScreen::on_screen_end(Screens next_screen) {
     if (loading_thread.joinable()) {
         loading_thread.join();
+    }
+    // Z-DON: the entry screen's Don built once under the finished fade: its model and animations then wait in the part
+    // pool (5 ms of the entry screen's first frame). Not while the animations are still being read
+    if (next_screen != Screens::ONBOARDING && chara3d_prewarmed()) {
+        const auto player = scores_manager.get_player_data(global_data.config->network.access_code_1);
+        make_chara_from_player_data(player ? &*player : nullptr);
     }
     return Screen::on_screen_end(next_screen);
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <future>
 #include <optional>
 #include <string>
 #include <vector>
@@ -79,7 +80,10 @@ private:
     int last_combo = 0;
     std::string current_song_title;
 
-    std::vector<std::string> dan_music; // preloaded audio for songs 2..n, index = song index
+    std::vector<std::shared_future<std::string>> dan_music; // audio of songs 2..n, index = song index (Z-DON: opened
+                                                            // on spare threads)
+    std::string dan_song_sound(size_t index) const;         // its sound, "" for none; waits for the load
+    void adopt_first_song();                                // the first song's audio once it is open
     void unload_dan_music();
 
     void init_dan();

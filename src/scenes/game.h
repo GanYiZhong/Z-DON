@@ -94,6 +94,7 @@ public:
     void adopt_movie(bool wait);
     bool has_movie() const { return movie || pending_movie.valid(); }
     std::optional<std::string> song_music;
+    std::future<std::string> pending_song_load;
     std::shared_ptr<SongParser> parser; // shared with the players, not copied
     std::string scene_preset;
     std::vector<std::unique_ptr<Player>> players;
@@ -205,7 +206,6 @@ private:
     void play_song_audio(double position_seconds);
 
     float paused_audio_time = 0.0f;
-    std::future<std::string> pending_song_load;
     std::future<void> pending_ending_sounds;
     bool ending_sounds_asked = false;
 };

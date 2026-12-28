@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cgltf.h>
 #include <cmath>
 #include <cstdlib>
@@ -226,7 +227,10 @@ static const AnimSource& anim_source(const fs::path& path) {
     return src;
 }
 
+static std::atomic<bool> g_prewarmed{false};
+
 void chara3d_prewarm() {
+    g_prewarmed = false;
     const fs::path path = resolve_skin_path("Models/animations.glb");
     std::error_code ec;
     if (!fs::is_regular_file(path, ec)) {
@@ -234,7 +238,14 @@ void chara3d_prewarm() {
     }
     // Normal, not Background: the main thread waits on this lock when it needs the animations first, and other
     // programs can starve a background-priority thread that holds it (13-18 s freezes on a full CPU)
-    jobs::submit(jobs::Priority::Normal, [path] { anim_source(path); });
+    jobs::submit(jobs::Priority::Normal, [path] {
+        anim_source(path);
+        g_prewarmed = true;
+    });
+}
+
+bool chara3d_prewarmed() {
+    return g_prewarmed;
 }
 
 // The file's animations with poses in the model's bone order. `glb_bones` maps each model bone to its

@@ -2,11 +2,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <future>
 #include <iterator>
 
 #include "../libs/file/script.h"
+#include "../libs/fixed_step.h"
 #include "../libs/gfx/text.h"
 #include "../libs/input/input.h"
+#include "../libs/spare_thread.h"
 #include "../objects/game/zdon_lane3d.h"
 #include "dan_select.h"
 
@@ -70,11 +73,14 @@ void DanGameScreen::init_dan() {
     song_rolls.clear();
     song_stats.clear();
     prev_score = 0;
+    std::vector<fs::path> waves; // of the songs, "" where the chart could not be read
     for (const auto& entry : sd.dan.songs) {
         int count = 0, limit = 0;
         Player::RollsLeft rolls;
+        waves.emplace_back();
         try {
             SongParser sp(entry.song_path);
+            waves.back() = sp.metadata.wave;
             auto [notes, bm, be, bn] = sp.notes_to_position(entry.difficulty);
             for (const Note& n : notes.notes) {
                 if (n.type >= NoteType::DON && n.type <= NoteType::KAT_L) {
@@ -127,18 +133,17 @@ void DanGameScreen::init_dan() {
     const auto& first = sd.dan.songs[0];
     sd.selected_difficulty = first.difficulty;
     parser = std::make_shared<SongParser>(first.song_path, static_cast<int>(start_delay));
-    load_song_audio(AudioLoadMode::Sync);
+    // Z-DON: the audio files are opened on spare threads (three took 40 ms of the course's first frame)
+    load_song_audio(AudioLoadMode::Async);
 
     unload_dan_music();
-    dan_music.assign(sd.dan.songs.size(), "");
+    dan_music.resize(sd.dan.songs.size());
     for (size_t i = 1; i < sd.dan.songs.size(); i++) {
-        try {
-            SongParser sp(sd.dan.songs[i].song_path);
-            if (fs::exists(sp.metadata.wave)) {
-                dan_music[i] = audio.load_sound(sp.metadata.wave, "song_dan_" + std::to_string(i));
-            }
-        } catch (const std::exception& e) {
-            spdlog::warn("Dan: failed to preload audio for song {}: {}", i + 1, e.what());
+        if (fs::exists(waves[i])) {
+            dan_music[i] = spare_thread::async([wave = waves[i], name = "song_dan_" + std::to_string(i)] {
+                               return audio.load_sound(wave, name);
+                           }).share();
+            fixed_step::wait(dan_music[i]);
         }
     }
 
@@ -163,12 +168,37 @@ void DanGameScreen::init_dan() {
 }
 
 void DanGameScreen::unload_dan_music() {
-    for (const auto& name : dan_music) {
-        if (!name.empty()) {
+    for (size_t i = 0; i < dan_music.size(); i++) {
+        if (const std::string name = dan_song_sound(i); !name.empty()) {
             audio.unload_sound(name);
         }
     }
     dan_music.clear();
+}
+
+std::string DanGameScreen::dan_song_sound(size_t index) const {
+    if (index >= dan_music.size() || !dan_music[index].valid()) {
+        return "";
+    }
+    try {
+        return dan_music[index].get();
+    } catch (const std::exception& e) {
+        spdlog::warn("Dan: failed to preload audio for song {}: {}", index + 1, e.what());
+        return "";
+    }
+}
+
+void DanGameScreen::adopt_first_song() {
+    if (!pending_song_load.valid() ||
+        (clock.position() < audio_start_ms() - 100.0 &&
+         pending_song_load.wait_for(std::chrono::seconds(0)) != std::future_status::ready)) {
+        return;
+    }
+    try {
+        song_music = pending_song_load.get();
+    } catch (const std::exception& e) {
+        spdlog::warn("Dan: failed to load the first song's audio: {}", e.what());
+    }
 }
 
 void DanGameScreen::change_song() {
@@ -182,8 +212,8 @@ void DanGameScreen::change_song() {
     const auto t0 = std::chrono::steady_clock::now();
     parser = std::make_shared<SongParser>(entry.song_path, static_cast<int>(start_delay));
     const auto t1 = std::chrono::steady_clock::now();
-    if (song_index < std::ssize(dan_music) && !dan_music[song_index].empty()) {
-        song_music = dan_music[song_index]; // preloaded when the course started
+    if (std::string name = dan_song_sound(song_index); !name.empty()) {
+        song_music = std::move(name); // preloaded when the course started
     } else {
         load_song_audio(AudioLoadMode::Sync);
     }
@@ -715,6 +745,9 @@ void DanGameScreen::save_result_data(bool all_failed) {
 void DanGameScreen::trigger_fail_out(double current_ms) {
     failed_out = true;
     failed_out_at = current_ms;
+    if (pending_song_load.valid()) { // stopped before the first song began
+        stop_song_audio();
+    }
     if (song_music) {
         audio.stop_sound(*song_music);
         song_music.reset();
@@ -761,6 +794,7 @@ std::optional<Screens> DanGameScreen::update() {
     if (transition->is_finished()) {
         reset_input_lock(); // same as GameScreen; locks left over from the previous screen
     }
+    adopt_first_song();
     if (transition->is_finished() && between.song_may_start()) {
         start_song(clock.position());
     }
