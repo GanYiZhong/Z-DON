@@ -140,7 +140,8 @@ namespace texture_lazy {
 
     // Z-DON predecode (TextureWrapper::start_predecode): an image uploaded the warm-up's way, a 1 MB band of rows
     // per call into a texture drawn once into a 1x1 target when allocated and once when complete. True once every
-    // row is in (st.id is the texture then); false with st.id 0 when it cannot be (not bandable, allocation failed).
+    // row is in (st.id is the texture then); a BC7 image goes up whole in one call. False with st.id 0 when it cannot
+    // be.
     struct BandUpload {
         unsigned int id = 0;
         int rows_done = 0;

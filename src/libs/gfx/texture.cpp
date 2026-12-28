@@ -322,6 +322,32 @@ namespace {
         return trims;
     }
 
+    // Z-DON: trim_crop_atlas on a predecode's job, for a sheet load_folder would trim: one entry of the folder's
+    // texture.json, no other entry sharing its file
+    std::optional<std::vector<TextureObject::CropTrim>> trim_ahead(Image& img, const fs::path& path) {
+        if (!trim_candidate(img)) {
+            return std::nullopt;
+        }
+        try {
+            const auto cfg = read_json_shared(path.parent_path() / "texture.json");
+            const std::string name = path.stem().string();
+            const std::string file = path.filename().string();
+            const Value* mapping = nullptr;
+            for (const auto& m : cfg->GetObject()) {
+                if (m.value.IsObject() && m.value.HasMember("file") && m.value["file"].IsString()) {
+                    if (file == m.value["file"].GetString()) {
+                        return std::nullopt;
+                    }
+                } else if (name == m.name.GetString()) {
+                    mapping = &m.value;
+                }
+            }
+            return mapping ? trim_crop_atlas(img, *mapping, name) : std::nullopt;
+        } catch (const std::exception&) {
+            return std::nullopt; // the load reports it
+        }
+    }
+
     void apply_frame_order(TextureObject* tex_obj, const Value& mapping) {
         if (!mapping.HasMember("frame_order") || !mapping["frame_order"].IsArray()) {
             return;
@@ -1253,6 +1279,7 @@ namespace {
             texture_pack::FileStat stat;
             bool checked = false;   // matched the load's listing (image prefetch workers take only these)
             unsigned int gl_id = 0; // uploaded ahead (predecode_tick): the texture of exactly these pixels
+            std::optional<std::vector<TextureObject::CropTrim>> trim = std::nullopt; // set: a sheet trimmed ahead
         };
         struct Uploaded {
             unsigned int id = 0;
@@ -1262,6 +1289,8 @@ namespace {
         std::unordered_map<std::string, Image> images;
         // the uploaded textures of images handed to the load, by key, until load_folder makes their texture
         std::unordered_map<std::string, Uploaded> uploaded;
+        // the trims of images handed to the load already trimmed (trim_ahead), by key
+        std::unordered_map<std::string, std::vector<TextureObject::CropTrim>> trims;
         std::string owner;
         size_t given = 0, given_bytes = 0, given_gl = 0;
 
@@ -1283,6 +1312,7 @@ namespace {
                 unload_gl(up.id);
             }
             uploaded.clear();
+            trims.clear();
         }
         // hands an image out (mutex held): its uploaded texture waits for take_gl
         void give_locked(const std::string& key, Image& im) {
@@ -1292,6 +1322,20 @@ namespace {
                 uploaded[key] = {im.gl_id, im.image.width, im.image.height, im.image.format};
                 im.gl_id = 0;
             }
+            if (im.trim) {
+                trims[key] = std::move(*im.trim);
+            }
+        }
+        // how key's image was trimmed ahead; nullopt: it is the file's own image
+        std::optional<std::vector<TextureObject::CropTrim>> take_trim(const std::string& key) {
+            std::scoped_lock lock(mutex);
+            auto it = trims.find(key);
+            if (it == trims.end()) {
+                return std::nullopt;
+            }
+            std::vector<TextureObject::CropTrim> t = std::move(it->second);
+            trims.erase(it);
+            return t;
         }
         // the texture uploaded ahead for key's image, when it matches img (main thread)
         bool take_gl(const std::string& key, const ::Image& img, Texture& out) {
@@ -1737,6 +1781,22 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
                 images[rest_index[k]] = decoded[k];
             }
 
+            // Z-DON: the borders the objects below need, at once on the job pool (they hash the whole image)
+            std::vector<size_t> to_border;
+            for (const PendingTex& p : pending) {
+                if (!p.framed && !has_border[p.first_file] && images[p.first_file].data && p.mapping->IsObject() &&
+                    !p.mapping->HasMember("x2") && !p.mapping->HasMember("crop") &&
+                    std::ranges::find(to_border, p.first_file) == to_border.end()) {
+                    to_border.push_back(p.first_file);
+                }
+            }
+            jobs::parallel_for(to_border.size(), jobs::Priority::Critical, [&](size_t i) {
+                borders[to_border[i]] = get_image_alpha_border(images[to_border[i]], 0.0f);
+            });
+            for (const size_t i : to_border) {
+                has_border[i] = 1;
+            }
+
             // the listing's size and time of a file (texture_lazy keeps them for a prefill from the pack)
             auto file_size = [&](size_t fi) {
                 const DirIndex::Entry* e = dirs.file_entry(files[fi]);
@@ -1760,10 +1820,27 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
                 // folder has 14, one after another about 100 ms of its game background before the BC7 cache has them)
                 std::vector<std::optional<std::vector<TextureObject::CropTrim>>> trims(pending.size());
                 std::vector<size_t> to_trim;
+                std::vector<std::optional<std::vector<TextureObject::CropTrim>>> ahead(files.size());
+                for (size_t i = 0; i < files.size(); ++i) {
+                    ahead[i] = predecoded().take_trim(ImagePrefetch::image_key(files[i]));
+                }
                 for (size_t k = 0; k < pending.size(); ++k) {
                     const PendingTex& p = pending[k];
-                    if (!p.framed && p.file_count == 1 && density == 1 && file_uses[p.first_file] == 1 &&
-                        trim_candidate(images[p.first_file])) {
+                    const bool may_trim =
+                        !p.framed && p.file_count == 1 && density == 1 && file_uses[p.first_file] == 1;
+                    if (may_trim && ahead[p.first_file]) {
+                        trims[k] = std::move(ahead[p.first_file]);
+                        ahead[p.first_file].reset();
+                        continue;
+                    }
+                    for (size_t i = 0; i < p.file_count; ++i) {
+                        if (const size_t fi = p.first_file + i; ahead[fi]) { // not to be trimmed after all: the file
+                            ahead[fi].reset();
+                            texture_retain::free_image_async(images[fi]);
+                            images[fi] = load_image(files[fi], ImagePrefetch::image_key(files[fi]), nullptr);
+                        }
+                    }
+                    if (may_trim && trim_candidate(images[p.first_file])) {
                         to_trim.push_back(k);
                     }
                 }
@@ -1781,7 +1858,11 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
                     // trimmed: uploaded here (not left for a first draw: a refill would read the whole file again)
                     std::optional<std::vector<TextureObject::CropTrim>>& trim = trims[k];
                     if (trim) {
-                        Texture t = load_texture_from_image(images[p.first_file]);
+                        Texture t{};
+                        if (!predecoded().take_gl(ImagePrefetch::image_key(files[p.first_file]), images[p.first_file],
+                                                  t)) {
+                            t = load_texture_from_image(images[p.first_file]);
+                        }
                         if (is_texture_valid(t)) {
                             texture_lazy::count_eager(screen_name, t);
                             gpu[p.first_file] = shared_texture(t);
@@ -2069,6 +2150,7 @@ namespace {
         // whole, for a screen whose textures upload at load (the game screen): the decoded images are also
         // uploaded ahead, on the main thread after the frame's present (predecode_tick); main thread only
         bool upload = false;
+        std::unordered_set<std::string> drawn; // upload: what an earlier load drew (warm_sources); main thread only
         std::vector<texture_lazy::BandUpload> up;
         std::vector<char> up_state; // 0 to do, 1 uploaded, 2 left for the load
         size_t up_pos = 0, up_count = 0, up_bytes = 0, up_frames = 0;
@@ -2079,6 +2161,9 @@ namespace {
         std::chrono::steady_clock::time_point start;
         std::mutex mutex; // guards the rest
         std::vector<Image> images;
+        std::vector<std::optional<std::vector<TextureObject::CropTrim>>> trims; // upload: sheets trimmed (trim_ahead)
+        fs::path no_trim;           // upload: the skin folder whose sheets are never trimmed (texture density)
+        std::vector<char> finished; // 1: a job is through with the image (which may have none)
         size_t done = 0;
         double finished_ms = 0; // since start, when the last one was decoded
     };
@@ -2101,12 +2186,10 @@ namespace {
         return nullptr;
     }
 
-    // Z-DON: whether the file is still the one the pack copied (a prefill / predecode reads the pack with the pack's
-    // own stats, so a file changed since would come back as its old copy -- and the BC7 cache would then keep those
-    // pixels under the new file's stamp). Same units as the folder listings. Unknown counts as changed.
-    bool file_unchanged(const fs::path& path, uint64_t size, uint64_t mtime) {
-        uint64_t now_size = 0;
-        uint64_t now_mtime = 0;
+    // Z-DON: the file's size and time now, in the units of the folder listings; false when it cannot be read. A
+    // prefill / predecode reads the pack with the pack's own stats, so a file changed since would come back as its
+    // old copy -- and the BC7 cache would then keep those pixels under the new file's stamp.
+    bool file_stat_now(const fs::path& path, uint64_t& now_size, uint64_t& now_mtime) {
 #ifdef _WIN32
         if (!win32_file_stat(path, now_size, now_mtime)) {
             return false;
@@ -2136,7 +2219,7 @@ namespace {
             return false;
         }
 #endif
-        return now_size == size && now_mtime == mtime;
+        return true;
     }
 
     void prefill_work(const std::shared_ptr<Prefill>& pf) {
@@ -2159,19 +2242,33 @@ namespace {
             }
             const fs::path& path = pf->files[i].source;
             Image img{};
-            if (!file_unchanged(path, pf->files[i].size, pf->files[i].mtime)) {
-                // changed since it was listed / packed: left for the screen's own load, which reads the file
+            uint64_t now_size = 0, now_mtime = 0;
+            const bool found = file_stat_now(path, now_size, now_mtime);
+            const bool changed = !found || now_size != pf->files[i].size || now_mtime != pf->files[i].mtime;
+            // changed since it was packed (a skin update; the pack keeps the old entry while the BC7 cache answers):
+            // a predecode reads the file itself, under the stats the load will compare with
+            if (changed && !(found && pf->whole)) {
+                // left for the screen's own load, which reads the file
                 std::scoped_lock lock(pf->mutex);
-                if (!pf->taken.load(std::memory_order_relaxed) && ++pf->done == pf->files.size()) {
+                if (pf->taken.load(std::memory_order_relaxed)) {
+                    return;
+                }
+                pf->finished[i] = 1;
+                if (++pf->done == pf->files.size()) {
                     pf->finished_ms =
                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pf->start).count();
                 }
                 continue;
             }
             try {
-                img = load_image(path, ImagePrefetch::image_key(path), pf->pack.get());
+                img = load_image(path, ImagePrefetch::image_key(path), changed ? nullptr : pf->pack.get());
             } catch (const std::exception& e) {
                 spdlog::error("Lazy texture prefill: failed to decode {}: {}", path.string(), e.what());
+            }
+            std::optional<std::vector<TextureObject::CropTrim>> trim;
+            if (pf->upload && (pf->no_trim.empty() ||
+                               path.lexically_relative(pf->no_trim).native().starts_with(fs::path("..").native()))) {
+                trim = trim_ahead(img, path);
             }
             if (img.data) {
                 pf->held.fetch_add(image_data_size(img.width, img.height, img.format), std::memory_order_relaxed);
@@ -2184,6 +2281,14 @@ namespace {
                 return;
             }
             pf->images[i] = img;
+            if (trim) {
+                pf->trims[i] = std::move(trim);
+            }
+            pf->finished[i] = 1;
+            if (changed) {
+                pf->files[i].size = now_size;
+                pf->files[i].mtime = now_mtime;
+            }
             if (++pf->done == pf->files.size()) {
                 pf->finished_ms =
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pf->start).count();
@@ -2213,6 +2318,7 @@ namespace {
             return;
         }
         pf->images.assign(pf->files.size(), Image{});
+        pf->finished.assign(pf->files.size(), 0);
         pf->start = std::chrono::steady_clock::now();
         if (prefill_slot()) {
             drop_prefill(*prefill_slot());
@@ -2298,9 +2404,12 @@ namespace {
                     pf->up[i].id = 0;
                 }
                 if (pf->images[i].data) {
-                    got.emplace_back(
-                        ImagePrefetch::image_key(pf->files[i].source),
-                        Predecoded::Image{pf->images[i], {pf->files[i].size, pf->files[i].mtime}, false, gl});
+                    got.emplace_back(ImagePrefetch::image_key(pf->files[i].source),
+                                     Predecoded::Image{pf->images[i],
+                                                       {pf->files[i].size, pf->files[i].mtime},
+                                                       false,
+                                                       gl,
+                                                       i < pf->trims.size() ? std::move(pf->trims[i]) : std::nullopt});
                     pf->images[i] = Image{};
                 } else {
                     Predecoded::unload_gl(gl);
@@ -2341,6 +2450,11 @@ namespace {
             for (auto& [key, im] : got) {
                 bytes += image_data_size(im.image.width, im.image.height, im.image.format);
                 if (auto it = evicted.find(key); it != evicted.end()) {
+                    if (im.trim) { // not the file's own image: decoded again on its first use
+                        texture_retain::free_image_async(im.image);
+                        Predecoded::unload_gl(im.gl_id);
+                        continue;
+                    }
                     refill.emplace_back(it->second, im.image);
                     Predecoded::unload_gl(im.gl_id); // a lazy texture: uploaded on first use
                 } else {
@@ -2450,6 +2564,9 @@ void TextureWrapper::start_predecode(const std::string& target, std::vector<std:
     pf->cap = predecode_cap();
     pf->via = std::move(via);
     pf->upload = target == "game"; // the screens whose textures upload at load (texture_lazy: gameplay)
+    if (texture_density != 1) {
+        pf->no_trim = graphics_path;
+    }
     pf->mode = next_game_mode(global_data.current_screen);
     pf->deferred = deferred_game_subsets(target, pf->mode);
     static const bool read_cold = [] {
@@ -2459,8 +2576,11 @@ void TextureWrapper::start_predecode(const std::string& target, std::vector<std:
     // the game screen uploads at load, except what no earlier load drew and is small enough to wait
     // (texture_lazy gameplay_lazy): those wait for their first draw too, and a BC7 one lets its image go
     pf->wait_max = pf->upload ? texture_lazy::gameplay_lazy_max_bytes() : SIZE_MAX;
+    if (pf->upload && pf->wait_max > 0) {
+        pf->drawn = texture_lazy::warm_sources(target);
+    }
     if (!read_cold && texture_bc7::enabled() && pf->wait_max > 0) {
-        pf->warm = texture_lazy::warm_sources(target);
+        pf->warm = pf->upload ? pf->drawn : texture_lazy::warm_sources(target);
     }
     pf->start = std::chrono::steady_clock::now();
     slot = pf;
@@ -2542,6 +2662,8 @@ void TextureWrapper::start_predecode(const std::string& target, std::vector<std:
                 return;
             }
             pf->images.assign(files.size(), Image{});
+            pf->trims.resize(files.size());
+            pf->finished.assign(files.size(), 0);
             pf->files = std::move(files);
         }
         spdlog::info("Texture predecode for {}: {} files of its texture pack on {} background jobs (cap {} MB)",
@@ -2743,6 +2865,7 @@ void TextureWrapper::predecode_tick() {
     bool worked = false;
     while (elapsed() < budget) {
         Image img{};
+        bool trimmed = false;
         {
             std::scoped_lock lock(pf.mutex);
             if (pf.up.size() != pf.images.size()) {
@@ -2753,11 +2876,22 @@ void TextureWrapper::predecode_tick() {
                 break;
             }
             img = pf.images[pf.up_pos]; // freed only on this thread (drop / take)
+            if (!img.data && pf.finished[pf.up_pos]) {
+                pf.up_state[pf.up_pos++] = 2; // no image came of it: the ones after it still go up
+                continue;
+            }
+            trimmed = pf.trims[pf.up_pos].has_value();
         }
         if (!img.data) {
             break; // not decoded yet (they come in order): next frame
         }
         worked = true;
+        // the load leaves it for its first draw (texture_lazy gameplay_lazy), so a texture made here would go unused
+        if (!trimmed && image_data_size(img.width, img.height, img.format) <= pf.wait_max &&
+            !pf.drawn.contains(pf.files[pf.up_pos].source.generic_string())) {
+            pf.up_state[pf.up_pos++] = 2;
+            continue;
+        }
         texture_lazy::BandUpload& st = pf.up[pf.up_pos];
         if (texture_lazy::upload_band(img, st)) {
             pf.up_state[pf.up_pos] = 1;

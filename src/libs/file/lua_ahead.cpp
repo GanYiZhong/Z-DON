@@ -70,11 +70,10 @@ namespace {
     }
 
     // Collab stages and exported movies: most of a skin's script bytes, and a song uses one of them
-    bool wanted(const fs::directory_entry& entry, const std::string& path) {
-        constexpr uintmax_t kLargest = 1u << 20;
+    bool stage_data(const fs::directory_entry& entry, const std::string& path) {
+        constexpr uintmax_t kLarge = 1u << 20;
         std::error_code ec;
-        return entry.path().extension() == ".lua" && !path.contains("/bg_collabs/") && !path.contains("/bg_data/") &&
-               entry.file_size(ec) <= kLargest && !ec;
+        return path.contains("/bg_collabs/") || path.contains("/bg_data/") || entry.file_size(ec) > kLarge || ec;
     }
 
     void compile_all(const std::vector<std::string>& dirs) {
@@ -84,14 +83,14 @@ namespace {
         if (!lua) {
             return;
         }
-        for (const std::string& dir : dirs) {
+        const auto compile = [&](const std::string& dir, bool stages) {
             std::error_code ec;
             for (fs::recursive_directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
                 if (stopping) {
                     return;
                 }
                 const std::string path = slashed(it->path().string());
-                if (!wanted(*it, path)) {
+                if (it->path().extension() != ".lua" || stage_data(*it, path) != stages) {
                     continue;
                 }
                 std::error_code time_ec;
@@ -105,6 +104,16 @@ namespace {
                     }
                 }
                 lua_settop(lua.get(), 0);
+            }
+        };
+        for (const std::string& dir : dirs) {
+            compile(dir, false);
+        }
+        // The stages' after everything else: about 17 MB for Nijiiro, not on phones. A song's took up to 20 ms to
+        // compile for each of its movies (b_014), 1 ms from here.
+        if (zdon_os::mobile_cap_mb(1, 0) > 0) {
+            for (const std::string& dir : dirs) {
+                compile(dir, true);
             }
         }
         const std::scoped_lock lock(chunks_mutex);

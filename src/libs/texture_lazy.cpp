@@ -829,7 +829,19 @@ namespace texture_lazy {
 
     bool upload_band(const Image& image, BandUpload& st) {
         if (!bandable(image)) {
-            return false;
+            // Z-DON: a BC7 image goes up whole (a quarter of the bytes); a very big one is left for the load
+            if (!image.data || image.mipmaps != 1 || image.height <= 0 ||
+                image_bytes(image.width, image.height, image.format) > 4 * kWarmBandBytes) {
+                return false;
+            }
+            const Texture whole = ray::LoadTextureFromImage(image);
+            if (whole.id == 0) {
+                return false;
+            }
+            warm_touch(whole);
+            st.id = whole.id;
+            st.rows_done = image.height;
+            return true;
         }
         if (st.id == 0) {
             st.id = ray::rlLoadTexture(nullptr, image.width, image.height, image.format, 1);
