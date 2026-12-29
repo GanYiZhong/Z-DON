@@ -740,6 +740,13 @@ void DanGameScreen::save_result_data(bool all_failed) {
     sd.dan_result_data.skipped = skipped;
     spdlog::info("Dan course verdict: check={} ok={} bad={} odai_result={}{}", check, total_ok, total_bad, result,
                  all_failed ? " (fail-out)" : "");
+    // Z-DON: the notes are over: the result screen's images and sounds decode while the ending plays, as GameScreen's
+    tex.start_predecode("dan_result");
+    audio.predecode_screen_sounds("dan_result");
+    audio.predecode_first_uses("dan_result", {"bgm", "announce", "partial_intro", "partial_plate", "count_up_loop",
+                                              "gauge_up_loop", "gauge_judgement", "total_intro", "atmos_clear",
+                                              "atmos_fail", "stamp_clear_normal", "stamp_clear_upper", "stamp_notclear",
+                                              "voice_glad", "voice_notclear", "voice_advance"});
 }
 
 void DanGameScreen::trigger_fail_out(double current_ms) {

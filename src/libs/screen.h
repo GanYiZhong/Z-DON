@@ -210,6 +210,10 @@ protected:
                                                  "mode_game", "mode_ai", "mode_practice", "mode_shop", "mode_battle",
                                                  "name_select_bgm", "name_entry_vo"});
             audio.predecode_first_uses("song_select", {"bgm", "voice_enter", "ura_switch", "add_favorite"});
+            audio.predecode_first_uses("dan_select", {"bgm"});
+            audio.predecode_first_uses("settings", {"bgm"});
+        } else if (screen == "song_select") {
+            audio.predecode_first_uses("entry", {"bgm"}); // back out of the wheel
         } else if (screen == "entry") {
             audio.predecode_screen_sounds("song_select");
             audio.predecode_first_uses("song_select",
@@ -221,6 +225,7 @@ protected:
             audio.predecode_first_uses("entry", {"bgm"});
         } else if (screen == "dan_result") {
             audio.predecode_screen_sounds("dan_select");
+            audio.predecode_first_uses("dan_select", {"bgm"});
         }
     }
 
