@@ -1,5 +1,6 @@
 #ifdef _WIN32
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -33,7 +34,17 @@ namespace zdon_crash {
         HANDLE stop_event = nullptr;
         std::thread watcher;
 
-        int unwind(CONTEXT ctx, DWORD64* out) {
+        // RtlLookupFunctionEntry takes the loader's lock, which a thread stopped in a DLL's load or unload holds: the
+        // two then waited for each other for good. So a stopped thread's stack is read on a thread of its own
+        // (reader), and stack_of lets the stopped one go on when that lookup hangs; the reader then gives up.
+        enum class Lookup {
+            None,
+            Busy,
+            GivenUp
+        };
+        std::atomic<Lookup> lookup{Lookup::None};
+
+        int unwind(CONTEXT ctx, DWORD64* out, bool stopped_thread = false) {
             int n = 0;
 #if defined(_M_X64) || defined(_M_ARM64)
 #if defined(_M_X64)
@@ -44,7 +55,13 @@ namespace zdon_crash {
             while (n < kMaxFrames && pc != 0) {
                 out[n++] = pc;
                 DWORD64 base = 0;
+                if (stopped_thread) {
+                    lookup.store(Lookup::Busy);
+                }
                 PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(pc, &base, nullptr);
+                if (stopped_thread && lookup.exchange(Lookup::None) == Lookup::GivenUp) {
+                    return n; // the thread runs again: its stack is no longer the one asked for
+                }
                 if (!fn) {
 #if defined(_M_X64)
                     // no unwind data: a leaf function (or a jump through a bad pointer), the return address is on top
@@ -88,18 +105,52 @@ namespace zdon_crash {
             }
         }
 
-        int stack_of(HANDLE thread, DWORD64* frames) {
-            int n = 0;
-            // nothing that takes a lock the stopped thread may hold between these two
-            if (SuspendThread(thread) != static_cast<DWORD>(-1)) {
-                CONTEXT ctx{};
-                ctx.ContextFlags = CONTEXT_FULL;
-                if (GetThreadContext(thread, &ctx)) {
-                    n = unwind(ctx, frames);
-                }
-                ResumeThread(thread);
+        std::thread reader;
+        std::atomic<DWORD> reader_id{0};
+        HANDLE read_asked = nullptr;
+        HANDLE read_done = nullptr;
+        std::atomic<bool> reader_stops{false};
+        CONTEXT read_context;
+        DWORD64 read_frames[kMaxFrames];
+        int read_count = 0;
+
+        void read_stacks() {
+            reader_id = GetCurrentThreadId();
+            while (WaitForSingleObject(read_asked, INFINITE) == WAIT_OBJECT_0 && !reader_stops) {
+                read_count = unwind(read_context, read_frames, true);
+                SetEvent(read_done);
             }
-            return n;
+        }
+
+        // the watcher only
+        int stack_of(HANDLE thread, DWORD64* frames) {
+            constexpr DWORD kLookupMs = 50;
+            // nothing that takes a lock the stopped thread may hold between these two
+            if (SuspendThread(thread) == static_cast<DWORD>(-1)) {
+                return 0;
+            }
+            read_context = {};
+            read_context.ContextFlags = CONTEXT_FULL;
+            const bool asked = GetThreadContext(thread, &read_context) != 0;
+            bool done = false;
+            if (asked) {
+                SetEvent(read_asked);
+                while (!(done = WaitForSingleObject(read_done, kLookupMs) == WAIT_OBJECT_0)) {
+                    Lookup busy = Lookup::Busy;
+                    if (lookup.compare_exchange_strong(busy, Lookup::GivenUp)) {
+                        break;
+                    }
+                }
+            }
+            ResumeThread(thread);
+            if (!asked) {
+                return 0;
+            }
+            if (!done) {
+                WaitForSingleObject(read_done, INFINITE);
+            }
+            std::copy_n(read_frames, read_count, frames);
+            return read_count;
         }
 
         void write_other_threads() {
@@ -111,7 +162,7 @@ namespace zdon_crash {
             e.dwSize = sizeof(e);
             for (BOOL more = Thread32First(list, &e); more; more = Thread32Next(list, &e)) {
                 if (e.th32OwnerProcessID != GetCurrentProcessId() || e.th32ThreadID == GetCurrentThreadId() ||
-                    e.th32ThreadID == GetThreadId(main_thread)) {
+                    e.th32ThreadID == GetThreadId(main_thread) || e.th32ThreadID == reader_id) {
                     continue;
                 }
                 const HANDLE t = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION,
@@ -253,6 +304,10 @@ namespace zdon_crash {
         DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &main_thread, 0, FALSE,
                         DUPLICATE_SAME_ACCESS);
         stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        read_asked = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        read_done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        reader_stops = false;
+        reader = std::thread(read_stacks);
         watcher = std::thread(watch);
     }
 
@@ -267,6 +322,11 @@ namespace zdon_crash {
         }
         SetEvent(stop_event);
         watcher.join();
+        reader_stops = true;
+        SetEvent(read_asked);
+        reader.join();
+        CloseHandle(read_asked);
+        CloseHandle(read_done);
         CloseHandle(stop_event);
         CloseHandle(main_thread);
     }
