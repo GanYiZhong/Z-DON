@@ -34,7 +34,8 @@ private:
     TextureObject* t_song_num_plate = nullptr;
     Shader genre_shader;
     bool genre_shader_loaded = false;
-    bool keep_title = false; // Z-DON: skin_config zdon_song_title_always
+    bool keep_title = false;  // Z-DON: skin_config zdon_song_title_always
+    bool short_title = false; // Z-DON: at most 5 characters (the arcade centres those)
 
 public:
     SongInfo() = default;

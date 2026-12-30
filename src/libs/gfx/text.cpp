@@ -663,16 +663,17 @@ static int text_margin(float font_size) {
     return static_cast<int>(std::ceil(font_size * 0.25f));
 }
 
-static int glyph_advance(const Font& font, int glyph_index, float spacing) {
+// A fraction of a pixel in the spacing adds up along the line (each glyph is still placed on a whole pixel), as
+// measure_text_ex counts it.
+static float glyph_advance(const Font& font, int glyph_index, float spacing) {
     const GlyphInfo& g = font.glyphs[glyph_index];
-    return g.advanceX == 0 ? static_cast<int>(font.recs[glyph_index].width + spacing)
-                           : g.advanceX + static_cast<int>(spacing);
+    return (g.advanceX == 0 ? font.recs[glyph_index].width : static_cast<float>(g.advanceX)) + spacing;
 }
 
 static Image text_image(const Font& font, const char* text, float font_size, float spacing, int margin) {
     Vec2 sz = measure_text_ex(font, text, font_size, spacing);
     Image im = gen_image_color(static_cast<int>(sz.x), static_cast<int>(sz.y) + margin * 2, Color::BLANK);
-    int x = 0;
+    float x = 0;
     for (const char* p = text; *p;) {
         int n = 0;
         int cp = get_codepoint_next(p, &n);
@@ -684,8 +685,8 @@ static Image text_image(const Font& font, const char* text, float font_size, flo
         const GlyphInfo& g = font.glyphs[gi];
         if (cp != ' ' && cp != '\t') {
             Rect sr = {0, 0, static_cast<float>(g.image.width), static_cast<float>(g.image.height)};
-            Rect dr = {static_cast<float>(x + g.offsetX), static_cast<float>(margin + g.offsetY), font.recs[gi].width,
-                       font.recs[gi].height};
+            Rect dr = {static_cast<float>(static_cast<int>(x) + g.offsetX), static_cast<float>(margin + g.offsetY),
+                       font.recs[gi].width, font.recs[gi].height};
             image_draw_image_pro(&im, g.image, sr, dr, {0, 0}, 0.0f, Color::WHITE);
         }
         x += glyph_advance(font, gi, spacing);
@@ -1071,15 +1072,15 @@ OutlinedText::BuildData OutlinedText::build_horizontal_text(Color color, Color o
         if (color_spans.empty()) {
             draw_text_clean(&img, worker_font, lines[li].c_str(), {static_cast<float>(pad), y}, font_size, sp, color);
         } else {
-            int x = pad;
+            auto x = static_cast<float>(pad);
             for (size_t i = 0; i < lines[li].size();) {
                 int n = 0;
                 const int cp = get_codepoint_next(lines[li].c_str() + i, &n);
                 if (n <= 0) {
                     break;
                 }
-                draw_text_clean(&img, worker_font, lines[li].substr(i, n).c_str(), {static_cast<float>(x), y},
-                                font_size, sp, fill_at(line_start + i, color));
+                draw_text_clean(&img, worker_font, lines[li].substr(i, n).c_str(), {std::floor(x), y}, font_size, sp,
+                                fill_at(line_start + i, color));
                 x += glyph_advance(worker_font, get_glyph_index(worker_font, cp), sp);
                 i += n;
             }

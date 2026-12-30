@@ -11,6 +11,33 @@
 
 static const Color GENRE_PLATE_TEMPLATE_COLOR{60, 103, 0, 255};
 
+// Z-DON: a skin whose title has its own centre (game_song_info_center: Nijiiro) follows the arcade's song_info movie:
+// up to 5 characters are centred on the plate, longer ones end at its right edge, one too long for the box shrinks as
+// a whole; the genre plate has the arcade's own colours and lettering
+static bool arcade_song_info() {
+    const SkinInfo* c = tex.get_skin_config(SC::GAME_SONG_INFO_CENTER);
+    return c && c->width > 0;
+}
+
+static const char* const ARCADE_PLATE_FONT = "FOT-Seurat_Pro_B.otf";
+
+// by GenreIndex - 1
+static const Color ARCADE_GENRE_COLORS[] = {
+    {66, 192, 210, 255},  // pops
+    {255, 144, 211, 255}, // anime
+    {205, 207, 223, 255}, // vocalo
+    {255, 192, 0, 255},   // kids
+    {29, 220, 59, 255},   // variety
+    {201, 192, 0, 255},   // classic
+    {204, 138, 234, 255}, // game
+    {255, 112, 39, 255},  // namco
+};
+
+static size_t character_count(const std::string& text) {
+    const std::string shown = strip_text_markup(text);
+    return static_cast<size_t>(std::ranges::count_if(shown, [](unsigned char c) { return (c & 0xC0) != 0x80; }));
+}
+
 static float skin_outline(const SkinInfo& s) {
     return s.outline >= 0 ? s.outline : 5.0f;
 }
@@ -28,7 +55,9 @@ SongInfo::SongInfo(const std::string& song_name, const std::string& subtitle, bo
         }
     }
     song_title = std::make_unique<OutlinedText>(song_name, title_font, Color::WHITE, Color::BLACK, false,
-                                                skin_outline(*tex.get_skin_config(SC::GAME_SONG_INFO)));
+                                                skin_outline(*tex.get_skin_config(SC::GAME_SONG_INFO)),
+                                                arcade_song_info() ? 0.5f : 2.0f);
+    short_title = character_count(song_name) <= 5;
     if (show_subtitle && !subtitle.empty()) {
         song_subtitle =
             std::make_unique<OutlinedText>(subtitle, tex.get_skin_config(SC::GAME_SONG_INFO_SUBTITLE)->font_size,
@@ -59,6 +88,11 @@ SongInfo::SongInfo(const std::string& song_name, const std::string& subtitle, bo
         }
     }
 
+    if (arcade_song_info()) {
+        genre_text = std::make_unique<OutlinedText>(genre_label, 22, Color::WHITE, Color::BLACK, false, 1.84f, 2.0f,
+                                                    1.0f, ARCADE_PLATE_FONT);
+    }
+
     GenreIndex genre_bucket = this->genre < 8 ? static_cast<GenreIndex>(this->genre + 1) : GenreIndex::DEFAULT;
     auto color_it = DEFAULT_COLORS.find(genre_bucket);
     Color target = (color_it != DEFAULT_COLORS.end() && color_it->second[1].has_value()) ? color_it->second[1].value()
@@ -71,6 +105,10 @@ SongInfo::SongInfo(const std::string& song_name, const std::string& subtitle, bo
             color_it->second[0].has_value()) {
             target = color_it->second[0].value();
         }
+    }
+
+    if (arcade_song_info() && this->genre < static_cast<int>(std::size(ARCADE_GENRE_COLORS))) {
+        target = ARCADE_GENRE_COLORS[this->genre];
     }
 
     // Z-DON: the title stays up; only the plate under it swaps the genre and the song number
@@ -94,7 +132,7 @@ SongInfo::SongInfo(SongInfo&& other) noexcept
       song_title(std::move(other.song_title)), song_subtitle(std::move(other.song_subtitle)),
       genre_text(std::move(other.genre_text)), song_num(std::move(other.song_num)), song_max(std::move(other.song_max)),
       t_genre(other.t_genre), t_song_num_plate(other.t_song_num_plate), genre_shader(other.genre_shader),
-      genre_shader_loaded(other.genre_shader_loaded), keep_title(other.keep_title) {
+      genre_shader_loaded(other.genre_shader_loaded), keep_title(other.keep_title), short_title(other.short_title) {
     other.genre_shader_loaded = false;
 }
 
@@ -118,6 +156,7 @@ SongInfo& SongInfo::operator=(SongInfo&& other) noexcept {
         genre_shader = other.genre_shader;
         genre_shader_loaded = other.genre_shader_loaded;
         keep_title = other.keep_title;
+        short_title = other.short_title;
         other.genre_shader_loaded = false;
     }
     return *this;
@@ -219,11 +258,18 @@ void SongInfo::draw() {
         title_w = m->width;
     }
 
+    float title_y2 = 0.0f;
     float title_x = text_x - title_w;
-    if (const SkinInfo* c = tex.get_skin_config(SC::GAME_SONG_INFO_CENTER); c && c->width > 0 && title_w <= c->width) {
-        // centred on the plate, but never past the right edge (as upstream's song_info.lua): a title wider than
-        // the plate ran off the screen
-        title_x = std::min(title_x, c->x + dx - title_w / 2.0f);
+    if (arcade_song_info()) {
+        const SkinInfo* c = tex.get_skin_config(SC::GAME_SONG_INFO_CENTER);
+        if (title_w > c->width) {
+            const float scale = c->width / title_w;
+            title_x2 = c->width - song_title->width;
+            title_y2 = song_title->height * (scale - 1.0f);
+            text_y -= title_y2 / 2.0f;
+            title_w = c->width;
+        }
+        title_x = short_title ? c->x + dx - title_w / 2.0f : text_x - title_w;
     }
 
     auto draw_genre = [&](float y_offset) {
@@ -243,7 +289,7 @@ void SongInfo::draw() {
     };
 
     if (const SkinInfo* plate = tex.get_skin_config(SC::SONG_NUM_GAME)) {
-        song_title->draw({.x = title_x, .y = text_y, .x2 = title_x2, .fade = a_title});
+        song_title->draw({.x = title_x, .y = text_y, .x2 = title_x2, .y2 = title_y2, .fade = a_title});
         draw_genre(0.0f);
         if (t_song_num_plate) {
             tex.draw_texture(t_song_num_plate, {.x = pdx, .y = pdy, .fade = a_num});
@@ -257,7 +303,7 @@ void SongInfo::draw() {
 
     song_num->draw(text_x - song_num->width, text_y, a_num);
 
-    song_title->draw({.x = title_x, .y = text_y, .x2 = title_x2, .fade = a_title});
+    song_title->draw({.x = title_x, .y = text_y, .x2 = title_x2, .y2 = title_y2, .fade = a_title});
 
     if (song_subtitle) {
         float sub_y = tex.get_skin_config(SC::GAME_SONG_INFO_SUBTITLE)->y - song_subtitle->height / 2.0f;
@@ -288,7 +334,8 @@ SongNum::SongNum(int song_num, float outline_override) {
         outline_color = Color::BLACK;
     }
     text = std::make_unique<OutlinedText>(song_format, cfg.font_size, Color::WHITE, outline_color, false,
-                                          outline_override >= 0 ? outline_override : skin_outline(cfg));
+                                          outline_override >= 0 ? outline_override : skin_outline(cfg), 2.0f, 1.0f,
+                                          arcade_song_info() ? ARCADE_PLATE_FONT : "");
     width = text->width;
     height = text->height;
 }
@@ -308,7 +355,8 @@ SongNum::SongNum(int value, SC key, const std::string& config_key) {
     }
     std::string fmt = text_cfg && !text_cfg->text.empty() ? font_manager.get_text_label(label) : "{0}";
     fill_song_num(fmt, value);
-    text = std::make_unique<OutlinedText>(fmt, cfg->font_size, Color::WHITE, Color::BLACK, false, skin_outline(*cfg));
+    text = std::make_unique<OutlinedText>(fmt, cfg->font_size, Color::WHITE, Color::BLACK, false, skin_outline(*cfg),
+                                          2.0f, 1.0f, arcade_song_info() ? ARCADE_PLATE_FONT : "");
     width = text->width;
     height = text->height;
 }
