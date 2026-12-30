@@ -99,8 +99,8 @@ fi
 URL=${URL%/}
 log "Source: $URL"
 
-curl -fsSL --max-time 30 "$URL/version.txt" -o "$WORK/version.txt" || fail "cannot reach $URL/version.txt"
-curl -fsSL --max-time 60 "$URL/checksums.sha256" -o "$WORK/manifest" || fail "cannot reach $URL/checksums.sha256"
+curl -fsSL --retry 3 --max-time 30 "$URL/version.txt" -o "$WORK/version.txt" || fail "cannot reach $URL/version.txt"
+curl -fsSL --retry 3 --max-time 60 "$URL/checksums.sha256" -o "$WORK/manifest" || fail "cannot reach $URL/checksums.sha256"
 REMOTE_VERSION=$(tr -d '\r\n' < "$WORK/version.txt")
 [ -n "$(tail -c 1 "$WORK/manifest")" ] && fail "the server's checksums.sha256 is incomplete"
 # "<hash> <path>" (a leading "*" on the path dropped), lower-case hashes

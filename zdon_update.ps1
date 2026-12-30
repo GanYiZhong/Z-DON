@@ -70,8 +70,16 @@ function Get-Text {
     param([string]$U)
     $tmp = [IO.Path]::GetTempFileName()
     try {
-        Invoke-WebRequest -Uri $U -OutFile $tmp -UseBasicParsing -TimeoutSec 30
-        return [IO.File]::ReadAllText($tmp, $Utf8)
+        for ($try = 1; $true; $try++) {   # a slow moment of the server or the line is no reason to give up
+            try {
+                Invoke-WebRequest -Uri $U -OutFile $tmp -UseBasicParsing -TimeoutSec 30
+                return [IO.File]::ReadAllText($tmp, $Utf8)
+            } catch {
+                if ($try -ge 4) { throw }
+                Log "$($_.Exception.Message) Trying again ($try/3)..."
+                Start-Sleep -Seconds (2 * $try)
+            }
+        }
     } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
 }
 
