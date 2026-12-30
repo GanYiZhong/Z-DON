@@ -1368,7 +1368,10 @@ void ScriptManager::full_collect() {
     lua_State* L = lua->lua_state();
     const int kb_before = lua_gc(L, LUA_GCCOUNT, 0);
     const auto t0 = std::chrono::steady_clock::now();
-    lua_gc(L, LUA_GCCOLLECT, 0);
+    // the same full collection as LUA_GCCOLLECT in generational mode (lgc.c fullgen). After a load that grew the heap
+    // Lua is in incremental mode for a while, and there COLLECT plus the way back to generational was two of them
+    lua_gc(L, LUA_GCINC, 0, 0, 0);
+    lua_gc(L, LUA_GCGEN, 0, 0);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     settled_kb = lua_gc(L, LUA_GCCOUNT, 0);
     spdlog::debug("Lua full GC: {:.2f} ms, {} -> {} KB", ms, kb_before, settled_kb);

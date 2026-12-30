@@ -2142,6 +2142,7 @@ namespace {
         std::atomic<size_t> held{0};
         std::vector<std::string> via;
         std::string mode;                         // whole: the play mode it is for (next_game_mode)
+        std::vector<fs::path> roots;              // whole: the owner's folder in each skin, nearest first
         std::vector<fs::path> extra;              // whole: folders of another screen the target draws from its start
         std::unordered_set<std::string> deferred; // whole: owner's folders that mode leaves out
         // whole, for a screen whose textures wait for their first draw: the files an earlier load drew. A BC7 one
@@ -2588,6 +2589,9 @@ void TextureWrapper::start_predecode(const std::string& target, std::vector<std:
             pf->extra.push_back(root / "dan_loading" / "loading_dan");
         }
     }
+    for (const fs::path& root : all_graphics_roots()) {
+        pf->roots.push_back(root / target);
+    }
     pf->start = std::chrono::steady_clock::now();
     slot = pf;
     if (pf->upload) { // which background a song gets is only known once it starts: every folder's texture.json
@@ -2623,6 +2627,31 @@ void TextureWrapper::start_predecode(const std::string& target, std::vector<std:
             planned = index.listed();
         } catch (const std::exception& e) {
             spdlog::warn("Texture predecode for {}: texture pack not read: {}", pf->owner, e.what());
+        }
+        // a pack leaves out what the BC7 cache serves (Session::finish), so those come from the skins' own folders:
+        // without them only the first start after a skin update had its textures uploaded ahead
+        if (!pf->roots.empty() && texture_bc7::enabled()) {
+            std::unordered_set<std::string> listed;
+            for (const texture_pack::Session::Planned& p : planned) {
+                listed.insert(p.key);
+            }
+            std::unordered_set<std::string> names; // a farther skin's file of the same name is not loaded
+            for (const fs::path& dir : pf->roots) {
+                std::error_code ec;
+                for (fs::recursive_directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+                    uint64_t size = 0, mtime = 0;
+                    if (it->path().extension() != ".png" ||
+                        !names.insert(it->path().lexically_relative(dir).generic_string()).second) {
+                        continue;
+                    }
+                    std::string key = ImagePrefetch::image_key(it->path());
+                    uint32_t w = 0, h = 0;
+                    if (!listed.contains(key) && file_stat_now(it->path(), size, mtime) &&
+                        texture_bc7::has_file(key, size, &w, &h)) {
+                        planned.push_back({std::move(key), {size, mtime}});
+                    }
+                }
+            }
         }
         if (planned.empty()) {
             spdlog::info("Texture predecode for {}: no texture pack yet", pf->owner);
