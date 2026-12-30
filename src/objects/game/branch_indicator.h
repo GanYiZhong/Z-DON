@@ -39,5 +39,6 @@ public:
 
     void update(double current_ms);
     void change_level(BranchDifficulty difficulty, Direction direction);
-    void draw(float y);
+    // level_plate: the level up / down plate (the AI side of an AI battle has none, as the arcade)
+    void draw(float y, bool level_plate = true);
 };

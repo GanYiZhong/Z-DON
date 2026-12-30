@@ -63,7 +63,7 @@ void BranchIndicator::change_level(BranchDifficulty difficulty, Direction direct
     this->direction = direction;
 }
 
-void BranchIndicator::draw(float y) {
+void BranchIndicator::draw(float y, bool level_plate) {
     struct DirectionVisuals {
         TextureObject* texture;
         OutlinedText* caption;
@@ -82,11 +82,14 @@ void BranchIndicator::draw(float y) {
                          {.y = y, .fade = std::clamp(1.0f - static_cast<float>(diff_fade->attribute), 0.0f, 0.5f)});
     }
 
-    tex.draw_texture(
-        texture,
-        {.scale = static_cast<float>(level_scale->attribute), .center = true, .y = y, .fade = level_fade->attribute});
+    if (level_plate) {
+        tex.draw_texture(texture, {.scale = static_cast<float>(level_scale->attribute),
+                                   .center = true,
+                                   .y = y,
+                                   .fade = level_fade->attribute});
+    }
 
-    if (caption && t_level_up) {
+    if (level_plate && caption && t_level_up) {
         const float s = static_cast<float>(level_scale->attribute);
         const float cx = static_cast<float>(t_level_up->x[0]) + caption_dx * s;
         const float cy = y + caption_dy * s;

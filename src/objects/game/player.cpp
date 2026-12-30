@@ -1045,7 +1045,7 @@ void Player::draw(double ms_from_start, float x, float y) {
             tex.draw_texture(t_ai_lane_background, {.y = y});
         }
         if (branch_indicator.has_value()) {
-            branch_indicator->draw(y);
+            branch_indicator->draw(y, !(zdon_ai && zdon_ai_arena_game()));
         }
         if (gauge.has_value() && !hide_gauge &&
             !(zdon_ai && zdon_ai_arena_game())) { // Z-DON: the arena has no AI gauge
@@ -1128,7 +1128,7 @@ void Player::draw_practice(double ms_from_start, float x, float y, bool draw_not
             tex.draw_texture(t_ai_lane_background, {.y = y});
         }
         if (branch_indicator.has_value()) {
-            branch_indicator->draw(y);
+            branch_indicator->draw(y, !(zdon_ai && zdon_ai_arena_game()));
         }
     }
     if (draws(Layer::TARGET)) {
