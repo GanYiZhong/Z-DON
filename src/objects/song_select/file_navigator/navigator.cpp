@@ -3680,6 +3680,11 @@ std::optional<int> Navigator::offset_at(Vec2 world) const {
     return std::nullopt;
 }
 
+static const SkinInfo* named_config(const char* key) {
+    const auto it = tex.skin_config_by_name.find(key);
+    return it == tex.skin_config_by_name.end() ? nullptr : &it->second;
+}
+
 float Navigator::slot_x(float offset) const {
     const float scale = tex.screen_scale;
     float position = (444 * scale) + (offset * 100 * scale);
@@ -3703,6 +3708,12 @@ void Navigator::navigate(int delta, bool snap) {
                  static_cast<int>(items.size());
     bg_genre_index = items[open_index]->genre_index;
     set_positions(snap, 166);
+    // Z-DON: skin_config song_select_wheel_move {x: ms}: the arcade's boards move one slot at an even speed
+    if (const SkinInfo* c = named_config("song_select_wheel_move"); c && c->x > 0.0f && !snap) {
+        for (auto& box : items) {
+            box->even_move(c->x);
+        }
+    }
     items[open_index]->expand_box();
     background_fade_change->start();
 }
@@ -3755,13 +3766,32 @@ void Navigator::enter_current_box() {
     }
 }
 
+float Navigator::decide_hold_ms() {
+    const SkinInfo* c = named_config("song_select_decide");
+    return c && !global_data.config->general.fast_transitions ? c->x : 0.0f;
+}
+
+float Navigator::decide_fade_ms() {
+    const SkinInfo* c = named_config("song_select_decide");
+    return c && c->y > 0.0f ? c->y : 300.0f;
+}
+
+void Navigator::begin_song_decide() {
+    emit_wheel_event(WHEEL_EVENT_SONG_DECIDE);
+    restart_diff_fade();
+}
+
+void Navigator::restart_diff_fade() {
+    SongBox::diff_fade_in()->start();
+}
+
 void Navigator::enter_diff_select(bool defer_box, bool fade_in_place) {
     if (!defer_box) {
         items[open_index]->enter_box();
     }
     if (fade_in_place) {
         for (auto& box : items) {
-            box->fade_out(300.0f);
+            box->fade_out(decide_fade_ms());
         }
         if (auto* song = dynamic_cast<SongBox*>(items[open_index].get())) {
             song->prestart_diff_fade(); // the course board's timing does not change with the deferred enter_box
@@ -3796,9 +3826,14 @@ void Navigator::enter_diff_select(bool defer_box, bool fade_in_place) {
 void Navigator::exit_diff_select() {
     emit_wheel_event(WHEEL_EVENT_COURSE_BACK);
     items[open_index]->exit_box();
-    set_positions(false, 500);
+    // Z-DON: change_songselect puts the wheel back in one frame
+    const bool at_once = decide_hold_ms() > 0.0f;
+    set_positions(at_once, 500);
     for (auto& box : items) {
         box->fade_in(166);
+        if (at_once) {
+            box->fade->fast_forward();
+        }
     }
     if (genre_bg.has_value()) {
         genre_bg->fade_in();

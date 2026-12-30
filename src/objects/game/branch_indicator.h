@@ -40,5 +40,6 @@ public:
     void update(double current_ms);
     void change_level(BranchDifficulty difficulty, Direction direction);
     // level_plate: the level up / down plate (the AI side of an AI battle has none, as the arcade)
-    void draw(float y, bool level_plate = true);
+    // The plate's second position in the skin's texture.json, if any, is the 2P side's.
+    void draw(float y, bool is_2p = false, bool level_plate = true);
 };

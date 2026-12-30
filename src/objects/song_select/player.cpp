@@ -70,6 +70,14 @@ void SongSelectPlayer::update(double current_time) {
         board_voice_at_ms = -1.0;
         audio.play_sound("voice_select_diff", VolumePreset::VOICE);
     }
+    if (decide_until_ms >= 0.0) {
+        navigator.restart_diff_fade(); // the course board starts to come in when the flash is over
+        if (get_current_ms() >= decide_until_ms) {
+            decide_until_ms = -1.0;
+            card_enter_at_ms = get_current_ms() + Navigator::decide_fade_ms();
+            navigator.enter_diff_select(true, true);
+        }
+    }
     if (card_enter_at_ms >= 0.0 && get_current_ms() >= card_enter_at_ms) {
         card_enter_at_ms = -1.0;
         navigator.enter_current_box();
@@ -247,6 +255,8 @@ void SongSelectPlayer::reset_selection() {
     }
     level_course = -1;
     back_locked = false;
+    decide_until_ms = -1.0;
+    card_enter_at_ms = -1.0;
 }
 
 void SongSelectPlayer::start_background_diffs() {
@@ -317,7 +327,13 @@ SongSelectState SongSelectPlayer::select_song() {
         if (fade_in_place) {
             card_enter_at_ms = get_current_ms() + 300.0;
         }
-        navigator.enter_diff_select(card_enter_at_ms >= 0.0, fade_in_place);
+        decide_until_ms = -1.0;
+        if (!fade_in_place && card_enter_at_ms < 0.0 && Navigator::decide_hold_ms() > 0.0f) {
+            decide_until_ms = get_current_ms() + Navigator::decide_hold_ms();
+            navigator.begin_song_decide();
+        } else {
+            navigator.enter_diff_select(card_enter_at_ms >= 0.0, fade_in_place);
+        }
         selected_song = true;
         // the course board opens with voice_select_diff (footage YKjsle7VBCI 61.73 s, 0vjiSUv61i4 45.13 s,
         // Tl7g8XXXvAM 126.80 / 332.89 / 520.11 s)
@@ -328,6 +344,8 @@ SongSelectState SongSelectPlayer::select_song() {
             const auto bv = tex.skin_config_by_name.find("zdon_ai_board_voice_ms");
             if (zdon_ai_arcade_sort() && bv != tex.skin_config_by_name.end() && bv->second.x > 0.0f) {
                 board_voice_at_ms = get_current_ms() + bv->second.x;
+            } else if (decide_until_ms >= 0.0) {
+                board_voice_at_ms = decide_until_ms;
             } else {
                 audio.play_sound("voice_select_diff", VolumePreset::VOICE);
             }

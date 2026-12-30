@@ -103,6 +103,7 @@ public:
     void fade_in(float delay, float duration = 266);
     void fade_out(float duration = 166);
 
+    void even_move(float duration); // Z-DON: the move just started, at an even speed
     void move_box(float target_position, float duration, float delay = 0.0f,
                   std::optional<EaseType> ease = EaseType::Cubic);
     virtual void update(double current_time);

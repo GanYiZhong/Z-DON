@@ -232,6 +232,7 @@ Screens check_args(int argc, char* argv[]) {
     bool auto_play = false;
     bool practice = false;
     bool two_player = false;
+    bool p2_seat = false;   // Z-DON: --p2, one player in the 2P seat
     bool ai_battle = false; // Z-DON: --ai, the AI battle (2P lane = AI)
     std::string dan_arg;
 
@@ -247,6 +248,8 @@ Screens check_args(int argc, char* argv[]) {
             practice = true;
         } else if (arg == "--2p") {
             two_player = true;
+        } else if (arg == "--p2") {
+            p2_seat = true;
         } else if (arg == "--ai") {
             ai_battle = true;
         } else if (arg == "--dan") {
@@ -263,6 +266,7 @@ Screens check_args(int argc, char* argv[]) {
             std::cout << "  --auto      : Enable auto mode\n";
             std::cout << "  --practice  : Start in practice mode\n";
             std::cout << "  --2p        : (test) both players play the song on auto, then the 2P result\n";
+            std::cout << "  --p2        : (test) one player, in the 2P seat\n";
             std::cout
                 << "  --ai        : play the song against the AI (tuned by the course level); --auto puts 1P on auto\n";
             std::cout << "  --dan <path>: (test) load the library, then play that dan course on auto\n";
@@ -388,6 +392,11 @@ Screens check_args(int argc, char* argv[]) {
         global_data.session_data[static_cast<int>(PlayerNum::P2)].selected_song = path;
         global_data.session_data[static_cast<int>(PlayerNum::P2)].selected_difficulty = selected_difficulty;
         auto_play = true;
+    }
+    if (p2_seat && !two_player && !ai_battle) {
+        global_data.player_num = PlayerNum::P2;
+        global_data.session_data[static_cast<int>(PlayerNum::P2)].selected_song = path;
+        global_data.session_data[static_cast<int>(PlayerNum::P2)].selected_difficulty = selected_difficulty;
     }
     if (record_tracks.size() == 2) { // 1P and 2P, without the --2p auto play
         current_screen = Screens::GAME_2P;
@@ -1103,6 +1112,9 @@ static void run_frame() {
                     std::ranges::transform(known, known.begin(), [](unsigned char c) { return std::tolower(c); });
                     if (known == name) {
                         debug_menu.requested_screen = static_cast<Screens>(i);
+                        if (const char* seat = std::getenv("YATAIDON_SEAT"); seat && *seat == '2') {
+                            global_data.player_num = PlayerNum::P2;
+                        }
                     }
                 }
             }

@@ -63,7 +63,7 @@ void BranchIndicator::change_level(BranchDifficulty difficulty, Direction direct
     this->direction = direction;
 }
 
-void BranchIndicator::draw(float y, bool level_plate) {
+void BranchIndicator::draw(float y, bool is_2p, bool level_plate) {
     struct DirectionVisuals {
         TextureObject* texture;
         OutlinedText* caption;
@@ -82,17 +82,19 @@ void BranchIndicator::draw(float y, bool level_plate) {
                          {.y = y, .fade = std::clamp(1.0f - static_cast<float>(diff_fade->attribute), 0.0f, 0.5f)});
     }
 
+    const int place = is_2p && texture && texture->x.size() > 1 ? 1 : 0;
     if (level_plate) {
         tex.draw_texture(texture, {.scale = static_cast<float>(level_scale->attribute),
                                    .center = true,
                                    .y = y,
-                                   .fade = level_fade->attribute});
+                                   .fade = level_fade->attribute,
+                                   .index = place});
     }
 
-    if (level_plate && caption && t_level_up) {
+    if (level_plate && caption && texture) {
         const float s = static_cast<float>(level_scale->attribute);
-        const float cx = static_cast<float>(t_level_up->x[0]) + caption_dx * s;
-        const float cy = y + caption_dy * s;
+        const float cx = static_cast<float>(texture->x[place]) + texture->x2[place] / 2.0f + caption_dx * s;
+        const float cy = y + static_cast<float>(texture->y[place]) + texture->y2[place] / 2.0f + caption_dy * s;
         caption->draw({.scale = s,
                        .x = cx - caption->width * s / 2.0f,
                        .y = cy - caption->height * s / 2.0f,

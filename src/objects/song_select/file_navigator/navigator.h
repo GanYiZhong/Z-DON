@@ -283,6 +283,12 @@ public:
     // through enter_current_box()
     void enter_diff_select(bool defer_box = false, bool fade_in_place = false);
     void enter_current_box();
+    // Z-DON: skin_config song_select_decide {x: ms the decided board stays and flashes, y: ms the wheel then fades}
+    // (the arcade's song_decide / change_courseselect); 0 = the list slides away at once
+    static float decide_hold_ms();
+    static float decide_fade_ms();
+    void begin_song_decide();
+    void restart_diff_fade();
     void exit_diff_select();
     float get_diff_fade_in();
     bool is_directory(BaseBox* item);
@@ -343,6 +349,7 @@ public:
         WHEEL_EVENT_CLOSE_BEGIN = 5,
         WHEEL_EVENT_CLOSE_SWAP = 6,
         WHEEL_EVENT_COURSE_BACK = 7,
+        WHEEL_EVENT_SONG_DECIDE = 8,
     };
     int wheel_event = WHEEL_EVENT_NONE;
     int wheel_event_seq = 0;

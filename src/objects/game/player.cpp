@@ -1045,7 +1045,7 @@ void Player::draw(double ms_from_start, float x, float y) {
             tex.draw_texture(t_ai_lane_background, {.y = y});
         }
         if (branch_indicator.has_value()) {
-            branch_indicator->draw(y, !(zdon_ai && zdon_ai_arena_game()));
+            branch_indicator->draw(y, is_2p, !(zdon_ai && zdon_ai_arena_game()));
         }
         if (gauge.has_value() && !hide_gauge &&
             !(zdon_ai && zdon_ai_arena_game())) { // Z-DON: the arena has no AI gauge
@@ -1128,7 +1128,7 @@ void Player::draw_practice(double ms_from_start, float x, float y, bool draw_not
             tex.draw_texture(t_ai_lane_background, {.y = y});
         }
         if (branch_indicator.has_value()) {
-            branch_indicator->draw(y, !(zdon_ai && zdon_ai_arena_game()));
+            branch_indicator->draw(y, is_2p, !(zdon_ai && zdon_ai_arena_game()));
         }
     }
     if (draws(Layer::TARGET)) {
@@ -3220,6 +3220,10 @@ void Player::draw_modifiers(float y) {
                 float icon_h = id->y2[0];
                 by = y + tex.get_skin_config(SC::GAME_SCORE_COUNTER_2P_Y_OFFSET)->y + cover_h - icon_h -
                      gy; // mirrored: drawn at by itself
+                // "height" of the same key: the rows run downwards on the 2P side too, this much lower (the arcade)
+                if (const float shift = tex.get_skin_config(SC::GAME_SCORE_COUNTER_2P_Y_OFFSET)->height; shift > 0) {
+                    by = y + gy + shift;
+                }
             }
             tex.draw_texture(id, {.x = gx - id->x[0], .y = by - id->y[0]});
             slot++;
@@ -3417,8 +3421,10 @@ void Player::draw_overlays(float y) {
         const bool ai_bubble_hidden = zdon_ai && tex.skin_config_by_name.contains("zdon_ai_drumroll") &&
                                       !tex.skin_config_by_name.contains("zdon_ai_drumroll_ai") && zdon_ai_arena_game();
         if (drumroll_counter.has_value() && show_drumroll_count && !ai_bubble_hidden) {
-            drumroll_counter->draw(y + (tex.get_skin_config(SC::GAME_COMBO_ANNOUNCE_P2_Y_OFFSET)->y * is_2p),
-                                   zdon_ai != nullptr);
+            // "height" of the same key: the roll fan's own 2P offset (the arcade's differs from the combo bubble's)
+            const SkinInfo* p2 = tex.get_skin_config(SC::GAME_COMBO_ANNOUNCE_P2_Y_OFFSET);
+            const float p2_y = p2->height > 0 && !zdon_ai_arena_game() ? p2->height : p2->y;
+            drumroll_counter->draw(y + (p2_y * is_2p), zdon_ai != nullptr);
         }
         if (balloon_counter.has_value()) {
             balloon_counter->draw(y);
