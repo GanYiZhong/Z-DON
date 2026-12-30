@@ -29,6 +29,7 @@
 #include "../texture_retain.h"
 #include "../zdon_os.h"
 #include "../zdon_path_key.h"
+#include "glyphs_ahead.h"
 #if !defined(_WIN32) && defined(ZDON_POSIX_LIST_DIR)
 #include <sys/stat.h>
 #endif
@@ -445,6 +446,7 @@ std::string TextureWrapper::skin_text(const std::string& key, const std::string&
 void TextureWrapper::init(const fs::path& skin_path) {
     graphics_path = skin_path;
     drop_prewarm(false);
+    drop_listings();
     texture_retain::clear(); // a new or reloaded skin: nothing loaded before may be reused
 
     if (!fs::exists(graphics_path)) {
@@ -672,6 +674,7 @@ void TextureWrapper::unload_textures() {
     ondemand_stash.clear();
     deferred_folders.clear();
     texture_ondemand::flush(); // what the screen that ends loaded on demand
+    glyphs_ahead::flush();
     // the images of textures never drawn: the next load of a screen that holds them decodes them again
     texture_lazy::set_decoder(decode_evicted);
     texture_lazy::evict_all();
@@ -1021,6 +1024,13 @@ public:
     size_t listed() const { return listings.size(); } // folders listed so far (the load log)
     double list_ms = 0;                               // time spent listing them
 
+    // subset_skips' answers, by the skin's own folder: a load asks twice (its plan, then load_folder)
+    struct Skips {
+        bool child_has_folder = false;
+        std::vector<std::unordered_set<std::string>> names;
+    };
+    std::unordered_map<fs::path::string_type, Skips> skips;
+
     // Z-DON: lists the folders not listed yet on the job pool, all at once (one by one on the main thread, a
     // skin's 100-200 texture folders took 20-40 ms of a screen load)
     void prefetch(const std::vector<fs::path>& dirs) {
@@ -1248,25 +1258,109 @@ std::unordered_set<std::string> overridden_names(DirIndex& dirs, const fs::path&
 
 // For each ancestor (nearest first), the texture names a nearer skin already provides for
 // <screen>/<subset>; child_has_folder tells whether the skin itself has that folder.
-std::vector<std::unordered_set<std::string>> subset_skips(DirIndex& dirs, const fs::path& own_dir,
-                                                          const std::vector<fs::path>& ancestor_dirs,
-                                                          bool& child_has_folder) {
-    child_has_folder = ancestor_dirs.empty() || dirs.is_file(own_dir, "texture.json");
-    std::vector<std::unordered_set<std::string>> skips(ancestor_dirs.size());
+const DirIndex::Skips& subset_skips(DirIndex& dirs, const fs::path& own_dir,
+                                    const std::vector<fs::path>& ancestor_dirs) {
+    const auto [it, inserted] = dirs.skips.try_emplace(own_dir.native());
+    DirIndex::Skips& out = it->second;
+    if (!inserted) {
+        return out;
+    }
+    out.child_has_folder = ancestor_dirs.empty() || dirs.is_file(own_dir, "texture.json");
+    out.names.resize(ancestor_dirs.size());
     std::unordered_set<std::string> claimed;
-    if (child_has_folder && !ancestor_dirs.empty()) {
+    if (out.child_has_folder && !ancestor_dirs.empty()) {
         claimed = overridden_names(dirs, own_dir);
     }
     for (size_t i = 0; i < ancestor_dirs.size(); i++) {
-        skips[i] = claimed;
+        out.names[i] = claimed;
         if (dirs.is_file(ancestor_dirs[i], "texture.json")) {
             for (const std::string& n : overridden_names(dirs, ancestor_dirs[i])) {
                 claimed.insert(n);
             }
         }
     }
-    return skips;
+    return out;
 }
+
+// Z-DON: a screen's folders listed, their texture.json files parsed and subset_skips answered on a job while the
+// screen before it still shows (TextureWrapper::list_ahead): 4-6 ms of each screen's load, 15 when the disk was busy.
+namespace {
+    struct ListedAhead {
+        DirIndex dirs; // the job's until `ready`, then the main thread's
+        std::vector<std::string> subsets;
+        std::atomic<bool> ready{false};
+        std::chrono::steady_clock::time_point when = std::chrono::steady_clock::now();
+    };
+    // older than this it is listed again: the skin may have been edited in between
+    constexpr std::chrono::minutes kListedFor{2};
+
+    std::unordered_map<std::string, std::shared_ptr<ListedAhead>>& listed_ahead() {
+        static auto* m = new std::unordered_map<std::string, std::shared_ptr<ListedAhead>>();
+        return *m;
+    }
+    // the loaded screen's, until it has started: the folders its scripts load use it too
+    std::shared_ptr<ListedAhead>& listed_now() {
+        static auto* p = new std::shared_ptr<ListedAhead>();
+        return *p;
+    }
+
+    // roots: nearest skin first; more: (folder of Graphics, subset) besides the screen's own
+    void list_screen(ListedAhead& out, const std::string& screen, const std::vector<fs::path>& roots,
+                     std::vector<std::pair<std::string, std::string>> more) {
+        DirIndex& dirs = out.dirs;
+        std::unordered_set<std::string> seen;
+        for (const fs::path& root : roots) {
+            const auto* entries = dirs.is_dir(root, screen) ? dirs.list(root / screen) : nullptr;
+            for (size_t i = 0; entries && i < entries->size(); ++i) {
+                std::string name = (*entries)[i].path.filename().string();
+                if ((*entries)[i].is_dir && seen.insert(name).second) {
+                    out.subsets.push_back(std::move(name));
+                }
+            }
+        }
+        for (const std::string& subset : out.subsets) {
+            more.emplace_back(screen, subset);
+        }
+        for (const auto& [folder, subset] : more) {
+            std::vector<fs::path> level;
+            level.reserve(roots.size());
+            for (const fs::path& root : roots) {
+                level.push_back(root / folder / subset);
+            }
+            for (const fs::path& dir : level) {
+                if (!dirs.is_file(dir, "texture.json")) {
+                    continue;
+                }
+                const auto* entries = dirs.list(dir);
+                std::vector<fs::path> frames;
+                for (size_t i = 0; entries && i < entries->size(); ++i) {
+                    if ((*entries)[i].is_dir) {
+                        frames.push_back((*entries)[i].path);
+                    }
+                }
+                for (const fs::path& f : frames) {
+                    dirs.list(f);
+                }
+                try {
+                    read_json_shared(dir / "texture.json"); // parsed here, cached for the folder's load
+                } catch (const std::exception&) {           // NOLINT(bugprone-empty-catch): the load reports it
+                }
+            }
+            subset_skips(dirs, level.front(), {level.begin() + 1, level.end()});
+        }
+        out.ready.store(true, std::memory_order_release);
+    }
+
+    std::shared_ptr<ListedAhead> take_listed(const std::string& screen) {
+        auto node = listed_ahead().extract(screen);
+        if (!node || !node.mapped()->ready.load(std::memory_order_acquire) ||
+            std::chrono::steady_clock::now() - node.mapped()->when > kListedFor) {
+            return nullptr;
+        }
+        node.mapped()->dirs.list_ms = 0; // the load log: what the load itself listed
+        return node.mapped();
+    }
+} // namespace
 
 // Z-DON: images a predecode (TextureWrapper::start_predecode) decoded before their screen started to load,
 // by image key, with the file's size and time from the pack index. A screen load first checks them against
@@ -1577,7 +1671,7 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
     // them in *stash, and leave `textures` and the folder bookkeeping alone
     std::vector<std::shared_ptr<TextureObject>>* const stash_to = stash;
     DirIndex local_dirs;
-    DirIndex& dirs = dir_index ? *dir_index : local_dirs;
+    DirIndex& dirs = dir_index ? *dir_index : listed_now() ? listed_now()->dirs : local_dirs;
 
     // A texture.json entry whose PNG(s) still have to be read off disk.
     struct PendingTex {
@@ -1980,9 +2074,7 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
     for (const fs::path& a : ancestor_graphics_paths) {
         ancestor_dirs.push_back(a / screen_name / subset);
     }
-    bool child_has_folder = false;
-    const std::vector<std::unordered_set<std::string>> skips =
-        subset_skips(dirs, own_dir, ancestor_dirs, child_has_folder);
+    const auto& [child_has_folder, skips] = subset_skips(dirs, own_dir, ancestor_dirs);
     bool any_folder = dirs.is_file(own_dir, "texture.json");
     for (size_t i = ancestor_graphics_paths.size(); i-- > 0;) {
         const fs::path dir = ancestor_graphics_paths[i] / screen_name / subset;
@@ -2591,6 +2683,9 @@ void TextureWrapper::start_predecode(const std::string& target, std::vector<std:
             pf->extra.emplace_back(root / "dan_loading" / "loading_dan", "loading_dan");
         }
     }
+    if (pf->upload || target != "song_select") { // prewarm_tick lists song select later on
+        list_ahead(target, also);
+    }
     for (const std::string& folder : also) {
         for (const fs::path& root : all_graphics_roots()) {
             pf->extra.emplace_back(root / "background" / folder, folder);
@@ -2732,6 +2827,26 @@ void TextureWrapper::start_predecode(const std::string& target, std::vector<std:
     });
 }
 
+void TextureWrapper::drop_listings() {
+    listed_ahead().clear();
+    listed_now().reset();
+}
+
+void TextureWrapper::list_ahead(const std::string& target, std::span<const std::string> backgrounds) {
+    std::vector<std::pair<std::string, std::string>> more;
+    for (const texture_ondemand::Folder& f : texture_ondemand::folders(skin_root().filename().string(), target)) {
+        more.emplace_back(f.screen, f.subset);
+    }
+    for (const std::string& folder : backgrounds) {
+        more.emplace_back("background", folder);
+    }
+    auto listed = std::make_shared<ListedAhead>();
+    listed_ahead()[target] = listed;
+    jobs::submit(jobs::Priority::Normal, [listed, target, roots = all_graphics_roots(), more = std::move(more)] {
+        list_screen(*listed, target, roots, more);
+    });
+}
+
 void TextureWrapper::cancel_predecode(const std::string& target) {
     std::shared_ptr<Prefill>& slot = prefill_slot();
     if (!slot || !slot->whole || slot->owner != target) {
@@ -2743,6 +2858,7 @@ void TextureWrapper::cancel_predecode(const std::string& target) {
 }
 
 void TextureWrapper::end_predecode() {
+    listed_now().reset();
     Predecoded& pre = predecoded();
     std::scoped_lock lock(pre.mutex);
     if (pre.owner.empty()) {
@@ -2764,10 +2880,8 @@ void TextureWrapper::end_predecode() {
 namespace {
     struct Prewarm {
         std::string owner;
-        DirIndex dirs; // filled by the job, then the main thread's
-        std::vector<std::string> subsets;
-        std::atomic<bool> listed{false};
-        bool started = false; // the predecoded images were taken
+        std::shared_ptr<ListedAhead> listed; // the load takes it afterwards
+        bool started = false;                // the predecoded images were taken
         size_t pos = 0;
         size_t frames = 0;
         double ms = 0, max_ms = 0;
@@ -2820,49 +2934,13 @@ void TextureWrapper::prewarm_tick() {
         }
         auto pw = std::make_shared<Prewarm>();
         pw->owner = pf->owner;
-        jobs::submit(jobs::Priority::Background, [pw, roots = all_graphics_roots()] {
-            std::vector<fs::path> level;
-            std::unordered_set<std::string> seen;
-            for (const fs::path& root : roots) {
-                const auto* entries = pw->dirs.is_dir(root, pw->owner) ? pw->dirs.list(root / pw->owner) : nullptr;
-                for (size_t i = 0; entries && i < entries->size(); ++i) {
-                    if ((*entries)[i].is_dir) {
-                        level.push_back((*entries)[i].path);
-                        std::string name = (*entries)[i].path.filename().string();
-                        if (seen.insert(name).second) {
-                            pw->subsets.push_back(std::move(name));
-                        }
-                    }
-                }
-            }
-            for (const fs::path& dir : level) {
-                const auto* entries = pw->dirs.list(dir);
-                std::vector<fs::path> frames;
-                for (size_t i = 0; entries && i < entries->size(); ++i) {
-                    if ((*entries)[i].is_dir) {
-                        frames.push_back((*entries)[i].path);
-                    }
-                }
-                for (const fs::path& f : frames) {
-                    pw->dirs.list(f);
-                }
-                if (pw->dirs.is_file(dir, "texture.json")) {
-                    try {
-                        read_json_shared(dir / "texture.json"); // parsed here, cached for the folder's load
-                    } catch (const std::exception&) {           // NOLINT(bugprone-empty-catch): the load reports it
-                    }
-                }
-            }
-            pw->listed.store(true, std::memory_order_release);
-        });
+        list_ahead(pw->owner);
+        pw->listed = listed_ahead().at(pw->owner);
         slot = std::move(pw);
         return;
     }
     Prewarm& pw = *slot;
-    if (pw.pos >= pw.subsets.size() && pw.started) {
-        return;
-    }
-    if (!pw.listed.load(std::memory_order_acquire)) {
+    if (!pw.listed->ready.load(std::memory_order_acquire) || (pw.started && pw.pos >= pw.listed->subsets.size())) {
         return;
     }
     const auto start = std::chrono::steady_clock::now();
@@ -2876,12 +2954,12 @@ void TextureWrapper::prewarm_tick() {
     } else {
         // as load_screen_textures sets them, for load_folder; the entry screen's own state comes back after
         const std::string showing = std::exchange(screen_loaded, pw.owner);
-        dir_index = &pw.dirs;
+        dir_index = &pw.listed->dirs;
         stash = &pw.made;
         stash_ready_only = true;
-        while (pw.pos < pw.subsets.size() && elapsed() < budget) {
+        while (pw.pos < pw.listed->subsets.size() && elapsed() < budget) {
             const size_t before = pw.made.size();
-            load_folder(pw.owner, pw.subsets[pw.pos]);
+            load_folder(pw.owner, pw.listed->subsets[pw.pos]);
             if (pw.made.size() == before) { // nothing left in it, or nothing that is ready
                 ++pw.pos;
             }
@@ -2895,9 +2973,9 @@ void TextureWrapper::prewarm_tick() {
     ++pw.frames;
     pw.ms += ms;
     pw.max_ms = std::max(pw.max_ms, ms);
-    if (pw.pos >= pw.subsets.size()) {
+    if (pw.pos >= pw.listed->subsets.size()) {
         spdlog::info("Textures made ahead for {}: {} objects of {} folders in {} frames ({:.1f} ms, longest {:.2f} ms)",
-                     pw.owner, pw.made.size(), pw.subsets.size(), pw.frames, pw.ms, pw.max_ms);
+                     pw.owner, pw.made.size(), pw.listed->subsets.size(), pw.frames, pw.ms, pw.max_ms);
     }
 }
 
@@ -2981,7 +3059,11 @@ void TextureWrapper::load_screen_textures(const std::string& screen_name, std::s
     const auto made_ahead = drop_prewarm(prewarm_owner() != screen_name);
     take_prefill(screen_name); // Z-DON: before the evicted files are planned
     const std::vector<fs::path> roots = all_graphics_roots();
-    DirIndex dirs;
+    std::shared_ptr<ListedAhead>& listed = listed_now();
+    listed = take_listed(screen_name);
+    DirIndex own_dirs;
+    DirIndex& dirs = listed ? listed->dirs : own_dirs;
+    const size_t listed_before = dirs.listed();
     dir_index = &dirs;
     struct ResetDirs {
         DirIndex*& p;
@@ -3085,8 +3167,7 @@ void TextureWrapper::load_screen_textures(const std::string& screen_name, std::s
             ancestor_dirs.push_back(a / folder_screen / subset);
             any = any || dirs.is_file(ancestor_dirs.back(), "texture.json");
         }
-        bool child_has_folder = false;
-        const auto skips = subset_skips(dirs, own_dir, ancestor_dirs, child_has_folder);
+        const auto& [child_has_folder, skips] = subset_skips(dirs, own_dir, ancestor_dirs);
         for (size_t i = ancestor_dirs.size(); i-- > 0;) {
             plan_folder(ancestor_dirs[i], &skips[i], out);
         }
@@ -3260,9 +3341,9 @@ void TextureWrapper::load_screen_textures(const std::string& screen_name, std::s
         return std::chrono::duration<double, std::milli>(b - a).count();
     };
     spdlog::info("Screen textures loaded for: {} ({:.1f} ms: animations {:.1f}, listing and plan {:.1f}, "
-                 "{} folders listed in {:.1f} ms)",
-                 screen_name, ms(t_start, clock::now()), ms(t_start, t_anim), ms(t_anim, t_plan), dirs.listed(),
-                 dirs.list_ms);
+                 "{} folders listed in {:.1f} ms, {} before)",
+                 screen_name, ms(t_start, clock::now()), ms(t_start, t_anim), ms(t_anim, t_plan),
+                 dirs.listed() - listed_before, dirs.list_ms, listed_before);
     texture_retain::log_screen(screen_name);
     texture_lazy::log_screen(screen_name);
     start_prefill(screen_name, skin_root().filename().string());

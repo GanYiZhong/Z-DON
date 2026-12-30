@@ -83,6 +83,9 @@ public:
     Font copy_font(const std::string& text, int font_size, GlyphSubset& storage);
     void register_text(const std::string& text, int font_size);
     uint64_t cache_generation() const;
+    // Z-DON glyphs_ahead.h: false when the font was unloaded or replaced since `generation`
+    bool rasterize_ahead(const std::vector<int>& codepoints, int font_size, uint64_t generation);
+    std::string ahead_name; // the skin's font file ("*font_ja.ttf"), or the name a script gave (named_font_manager)
 
     void load_text_config(const fs::path& skin_root);
 
@@ -198,6 +201,8 @@ extern FontManager font_manager;
 // Skin font by name ("Fonts/<name>[.ttf]"); empty or unloadable -> the default font_manager.
 FontManager& named_font_manager(const std::string& name);
 void unload_named_fonts();
+// Z-DON: the font of an ahead_name; nullptr when the skin in use has another one
+std::shared_ptr<FontManager> font_for_ahead(const std::string& ahead_name);
 
 // Writes the entry's current x/y back into the skin json it was loaded from.
 bool save_text_position(const std::string& key);

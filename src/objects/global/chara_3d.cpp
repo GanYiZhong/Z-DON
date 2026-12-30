@@ -487,6 +487,24 @@ namespace {
     std::vector<PooledPart> g_part_pool;  // most recently released last
     uint64_t g_pool_generation = 1;       // bumped by a clear: parts loaded before it are not pooled
 
+    // The shaders and the default face sheet of a Don that is gone, for the next one: 2 ms of each screen with a Don
+    struct PooledLook {
+        Shader face, cutout, outline, outline_fxaa;
+        std::string face_sheet; // the sheet of face_textures; empty: none kept
+        std::vector<Texture> face_textures;
+    };
+    constexpr size_t kMaxPooledLooks = 4;
+    std::vector<PooledLook> g_look_pool;
+
+    void unload_look(PooledLook& look) {
+        for (const Shader& s : {look.face, look.cutout, look.outline, look.outline_fxaa}) {
+            unload_shader(s);
+        }
+        for (Texture& t : look.face_textures) {
+            unload_texture(t);
+        }
+    }
+
     std::string make_part_pool_key(const fs::path& model_path, const fs::path& anim_path, bool normalize_face_scale) {
         std::error_code ec;
         std::string key;
@@ -551,6 +569,10 @@ void chara3d_clear_part_pool() {
         unload_part(p.model, p.anims);
     }
     g_part_pool.clear();
+    for (PooledLook& look : g_look_pool) {
+        unload_look(look);
+    }
+    g_look_pool.clear();
     ++g_pool_generation;
 }
 
@@ -794,9 +816,23 @@ void Chara3D::spin_rotors(double current_ms) {
 }
 
 static void init_shaders(Shader& outline_fxaa_shader, int& outline_fxaa_size_loc, int& outline_fxaa_thickness_loc,
-                         Shader& face_shader, Shader& cutout_shader, Shader& outline_shader,
-                         bool& use_render_textures) {
-    outline_fxaa_shader = load_shader("shader/pass.vs", "shader/outline_fxaa.fs");
+                         Shader& face_shader, Shader& cutout_shader, Shader& outline_shader, bool& use_render_textures,
+                         std::vector<Texture>& face_textures, std::string& face_sheet) {
+    if (!g_look_pool.empty()) {
+        PooledLook look = std::move(g_look_pool.back());
+        g_look_pool.pop_back();
+        face_shader = look.face;
+        cutout_shader = look.cutout;
+        outline_shader = look.outline;
+        outline_fxaa_shader = look.outline_fxaa;
+        face_textures = std::move(look.face_textures);
+        face_sheet = std::move(look.face_sheet);
+    } else {
+        outline_fxaa_shader = load_shader("shader/pass.vs", "shader/outline_fxaa.fs");
+        face_shader = load_shader(nullptr, "shader/face.fs");
+        cutout_shader = load_shader(nullptr, "shader/cutout.fs");
+        outline_shader = load_shader("shader/outline.vs", "shader/outline.fs");
+    }
     outline_fxaa_size_loc = get_shader_location(outline_fxaa_shader, "texSize");
     outline_fxaa_thickness_loc = get_shader_location(outline_fxaa_shader, "outlineThickness");
     float outline_thickness = 3.0f;
@@ -809,10 +845,6 @@ static void init_shaders(Shader& outline_fxaa_shader, int& outline_fxaa_size_loc
     set_shader_value(outline_fxaa_shader, get_shader_location(outline_fxaa_shader, "tintAmount"), &tint_amount,
                      shader_uniform::FLOAT);
 
-    face_shader = load_shader(nullptr, "shader/face.fs");
-    cutout_shader = load_shader(nullptr, "shader/cutout.fs");
-    outline_shader = load_shader("shader/outline.vs", "shader/outline.fs");
-
     if (outline_fxaa_shader.id == 0) {
         use_render_textures = false;
     }
@@ -820,7 +852,8 @@ static void init_shaders(Shader& outline_fxaa_shader, int& outline_fxaa_size_loc
 
 void Chara3D::init_common(bool mirror, bool use_skin_config) {
     init_shaders(outline_fxaa_shader, outline_fxaa_size_loc, outline_fxaa_thickness_loc, face_shader, cutout_shader,
-                 outline_shader, use_render_textures);
+                 outline_shader, use_render_textures, face_textures, face_sheet);
+    look_generation = g_pool_generation;
     this->mirror = mirror;
     Chara3DConfig cfg = use_skin_config ? tex.chara_3d_config : Chara3DConfig{};
     scale = cfg.scale;
@@ -898,15 +931,14 @@ Chara3D::~Chara3D() {
             g_part_pool.erase(g_part_pool.begin());
         }
     }
-    unload_shader(face_shader);
-    unload_shader(cutout_shader);
-    unload_shader(outline_fxaa_shader);
+    PooledLook look{face_shader, cutout_shader, outline_shader, outline_fxaa_shader, face_sheet, face_textures};
+    if (look_generation == g_pool_generation && g_look_pool.size() < kMaxPooledLooks) {
+        g_look_pool.push_back(std::move(look));
+    } else {
+        unload_look(look);
+    }
     if (scene_target.id != 0) {
         unload_render_texture(scene_target);
-    }
-    unload_shader(outline_shader);
-    for (auto& tex : face_textures) {
-        unload_texture(tex);
     }
     for (auto& tex : part_face_texture) {
         if (tex.width > 1) { // not raylib's shared 1x1 default
@@ -992,6 +1024,15 @@ void Chara3D::set_face_rim_texture(fs::path& texture_path) {
 }
 
 void Chara3D::load_face_textures(const fs::path& sheet_path) {
+    if (!face_textures.empty() && face_sheet == sheet_path.string()) {
+        apply_face(std::max(current_face_index, 0)); // a Don before had it (PooledLook)
+        return;
+    }
+    for (auto& t : face_textures) {
+        unload_texture(t);
+    }
+    face_textures.clear();
+    face_sheet.clear();
     if (!fs::exists(sheet_path)) {
         return;
     }
@@ -999,6 +1040,7 @@ void Chara3D::load_face_textures(const fs::path& sheet_path) {
     // Frames are square and stacked vertically; derive the size from the
     // sheet width instead of assuming 128px, so higher-resolution skins
     // slice on the right boundaries (the UVs are normalized anyway).
+    face_sheet = sheet_path.string();
     int frame_size = sheet.width;
     int frame_count = frame_size > 0 ? sheet.height / frame_size : 0;
     for (int f = 0; f < frame_count; f++) {
@@ -1022,10 +1064,6 @@ void Chara3D::set_paint(int index) {
         return;
     }
     paint_index = index;
-    for (auto& t : face_textures) {
-        unload_texture(t);
-    }
-    face_textures.clear();
     load_face_textures(sheet);
 }
 

@@ -1,5 +1,6 @@
 #include "text.h"
 
+#include <SDL3/SDL_init.h>
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -19,6 +20,7 @@
 #include "../global_data.h"
 #include "../raylib_ns.h" // Z-DON: the incremental glyph atlas and image compositing call raylib directly
 #include "../text_stats.h"
+#include "glyphs_ahead.h"
 #include "han_fold_table.h"
 
 #if defined(_WIN32)
@@ -73,6 +75,9 @@ void FontManager::init(const fs::path& font_path, const fs::path& fallback_path)
         throw std::runtime_error("Failed to load font: " + font_path.string());
     }
     this->font_path = font_path;
+    if (this == &font_manager) {
+        ahead_name = "*" + font_path.filename().string();
+    }
     release_all_fonts();
     auto read_font = [](const fs::path& p, zdon_os::FileBytes& out) {
         if (!out.open(p, load_file_bytes)) {
@@ -522,6 +527,24 @@ bool FontManager::register_codepoints(SizedFont& entry, int font_size, const std
         spdlog::warn("font: failed to rasterize {} codepoints at {}px", fresh.size(), font_size);
         return false;
     }
+    if (SDL_IsMainThread()) {
+        glyphs_ahead::record(ahead_name, font_size, fresh);
+    }
+    return true;
+}
+
+bool FontManager::rasterize_ahead(const std::vector<int>& codepoints, int font_size, uint64_t generation) {
+    std::string text;
+    for (const int cp : codepoints) {
+        int bytes = 0;
+        const char* utf8 = ray::CodepointToUTF8(cp, &bytes);
+        text.append(utf8, static_cast<size_t>(bytes));
+    }
+    std::scoped_lock lock(font_mutex);
+    if (this->generation != generation) {
+        return false;
+    }
+    register_codepoints(fonts[font_size], font_size, text);
     return true;
 }
 
@@ -1357,7 +1380,7 @@ void OutlinedText::draw(const DrawTextureParams& params) {
 
 FontManager font_manager;
 
-static std::unordered_map<std::string, std::unique_ptr<FontManager>> named_fonts;
+static std::unordered_map<std::string, std::shared_ptr<FontManager>> named_fonts;
 
 FontManager& named_font_manager(const std::string& name) {
     if (name.empty()) {
@@ -1365,16 +1388,17 @@ FontManager& named_font_manager(const std::string& name) {
     }
     auto it = named_fonts.find(name);
     if (it == named_fonts.end()) {
-        std::unique_ptr<FontManager> fm;
+        std::shared_ptr<FontManager> fm;
         if (name.find_first_of("/\\") == std::string::npos) {
             fs::path p = resolve_skin_path("Fonts/" + (fs::path(name).has_extension() ? name : name + ".ttf"));
             try {
-                fm = std::make_unique<FontManager>();
+                fm = std::make_shared<FontManager>();
                 fm->init(p);
                 GlyphSubset probe;
                 if (fm->copy_font("A?", 16, probe).glyphCount <= 0) {
                     throw std::runtime_error("no usable glyphs in " + p.string());
                 }
+                fm->ahead_name = name;
             } catch (const std::exception& e) {
                 spdlog::warn("font '{}' failed to load, using default: {}", name, e.what());
                 fm.reset();
@@ -1385,6 +1409,17 @@ FontManager& named_font_manager(const std::string& name) {
         it = named_fonts.emplace(name, std::move(fm)).first; // null entry caches failure
     }
     return it->second ? *it->second : font_manager;
+}
+
+std::shared_ptr<FontManager> font_for_ahead(const std::string& ahead_name) {
+    if (ahead_name == font_manager.ahead_name) {
+        return {std::shared_ptr<FontManager>(), &font_manager}; // lives as long as the program
+    }
+    if (ahead_name.empty() || ahead_name.front() == '*') {
+        return nullptr; // another language's
+    }
+    named_font_manager(ahead_name);
+    return named_fonts[ahead_name];
 }
 
 void unload_named_fonts() {

@@ -412,6 +412,10 @@ public:
     void start_predecode(const std::string& target, std::vector<std::string> via = {},
                          std::span<const std::string> also = {});
     void cancel_predecode(const std::string& target);
+    // Z-DON: lists the target's folders and reads their texture.json on a job; its load uses that (within two minutes).
+    // start_predecode does it too. backgrounds: as `also` there
+    void list_ahead(const std::string& target, std::span<const std::string> backgrounds = {});
+    static void drop_listings();
     void end_predecode();
     // once per frame after its present: for the game screen, uploads predecoded images ahead (ZDON_PREUPLOAD_MS of
     // the frame, default 1.0, 0 = off), a band of rows at a time like the warm-up (texture_lazy.h); its load

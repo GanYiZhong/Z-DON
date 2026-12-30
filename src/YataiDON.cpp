@@ -14,6 +14,7 @@
 
 #include "libs/asset_cache.h"
 #include "libs/audio/audio.h"
+#include "libs/color_shader.h"
 #include "libs/density.h"
 #include "libs/file/filesystem.h"
 #include "libs/file/logging.h"
@@ -1236,6 +1237,7 @@ static void run_frame() {
     if (debug_menu.reload_scripts) {
         debug_menu.reload_scripts = false;
         clear_asset_caches(); // re-read the skin from disk, so edits show up
+        TextureWrapper::drop_listings();
         screen->on_screen_end(L.current_screen);
         reload_current_screen_scripts();
         screen_it = L.screens.find(L.current_screen);
@@ -1250,6 +1252,7 @@ static void run_frame() {
 
     if (!next_screen.has_value() && debug_menu.requested_screen.has_value()) {
         clear_asset_caches(); // a debug jump re-reads the skin from disk, so edits show up
+        TextureWrapper::drop_listings();
         next_screen = screen->on_screen_end(debug_menu.requested_screen.value());
         debug_menu.requested_screen.reset();
     }
@@ -1367,6 +1370,7 @@ static void run_frame() {
     texture_lazy::warm_tick(); // Z-DON: textures the screen will draw, uploaded ahead in the frame's spare time
     tex.predecode_tick();      // Z-DON: the next screen's (start_predecode)
     tex.prewarm_tick();
+    color_shader_tick();
 
 #if !defined(__EMSCRIPTEN__) && !defined(YATAIDON_PLATFORM_IOS)
     vblank_pacing::wait_next(); // no-op unless the vblank grid paces (then the limiter below stays out)

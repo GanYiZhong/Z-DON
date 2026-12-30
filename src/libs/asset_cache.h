@@ -94,6 +94,19 @@ public:
         entries.emplace(key, Entry{std::move(value), bytes, order.begin()});
         used += bytes;
     }
+    // the entry's value, no longer the cache's
+    std::shared_ptr<T> take(const std::string& key) {
+        std::scoped_lock lock(mutex);
+        auto it = entries.find(key);
+        if (it == entries.end()) {
+            return {};
+        }
+        std::shared_ptr<T> value = std::move(it->second.value);
+        used -= it->second.bytes;
+        order.erase(it->second.age);
+        entries.erase(it);
+        return value;
+    }
     void clear() override {
         std::scoped_lock lock(mutex);
         entries.clear();

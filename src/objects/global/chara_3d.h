@@ -219,6 +219,8 @@ private:
     void spin_rotors(double current_ms);
 
     std::vector<Texture> face_textures;
+    std::string face_sheet;       // the file they are of
+    uint64_t look_generation = 0; // chara_3d.cpp PooledLook
     // per part: the face material's own texture, which face_textures frames overwrite
     std::vector<Texture> part_face_texture;
     std::vector<std::vector<int>> anim_faces;

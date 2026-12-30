@@ -435,6 +435,7 @@ std::optional<Screens> TitleScreen::update() {
             if (!fade_out->is_started && zdon_take_credit()) {
                 silence_attract();
                 fade_out->start();
+                tex.list_ahead("entry");
                 fade_out->unlock_input();
                 audio.play_sound("don", VolumePreset::HITSOUND);
             }
@@ -462,6 +463,7 @@ void TitleScreen::start_entry() {
     if (!fade_out->is_started) {
         silence_attract();
         fade_out->start();
+        tex.list_ahead("entry");
     }
     fade_out->unlock_input();
     audio.play_sound("don", VolumePreset::HITSOUND);

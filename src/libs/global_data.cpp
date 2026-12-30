@@ -14,6 +14,7 @@
 #include "audio/audio.h"
 #include "file/filesystem.h"
 #include "file/script.h"
+#include "gfx/glyphs_ahead.h"
 #include "gfx/text.h"
 #include "gfx/texture.h"
 #include "texture_retain.h"
@@ -128,6 +129,7 @@ void load_skin() {
         }
         font_manager.init(font_path, font_fallback);
         font_manager.load_text_config(root_skin_path);
+        glyphs_ahead::start(root_skin_path.filename().string()); // Z-DON
         audio.init_audio_device(root_skin_path / "Sounds", global_data.config->audio, global_data.config->volume);
         debug_menu.load_fonts();
         chara3d_prewarm(); // Z-DON
@@ -156,6 +158,7 @@ void unload_skin() {
     // the screens; a quit from practice mode freed it in the static destructors, after lua_close)
     global_data.practice_timer.reset();
     script_manager.shutdown();
+    glyphs_ahead::flush();
     font_manager.unload();
     unload_named_fonts();
     audio.unload_all_sounds();
