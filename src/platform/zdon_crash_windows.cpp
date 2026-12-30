@@ -257,6 +257,43 @@ namespace zdon_crash {
                 }
             }
         }
+
+        // Dev hook: ZDON_THREAD_LOG=1 writes every thread that starts or ends in the process, whoever made it (the
+        // driver, SDL, Windows' own pools): NVIDIA's driver may answer a start with a frame of 100 ms (spare_thread.h).
+        std::atomic<bool> log_threads{false};
+
+        void NTAPI on_thread(void*, DWORD reason, void*) {
+            if (!log_threads.load(std::memory_order_relaxed) ||
+                (reason != DLL_THREAD_ATTACH && reason != DLL_THREAD_DETACH)) {
+                return;
+            }
+            using Query = LONG(NTAPI*)(HANDLE, int, void*, ULONG, ULONG*);
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+            static const auto query = reinterpret_cast<Query>(
+                reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread")));
+            constexpr int kStartAddress = 9; // ThreadQuerySetWin32StartAddress
+            void* start = nullptr;
+            query(GetCurrentThread(), kStartAddress, &start, sizeof(start), nullptr);
+            HMODULE module = nullptr;
+            char name[MAX_PATH] = "?";
+            if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                       GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                   static_cast<const char*>(start), &module)) {
+                GetModuleFileNameA(module, name, MAX_PATH);
+            }
+            const char* slash = std::strrchr(name, '\\');
+            SYSTEMTIME t;
+            GetLocalTime(&t);
+            char line[MAX_PATH + 100];
+            std::snprintf(line, sizeof(line), "[thread] %02d:%02d:%02d.%03d %s %lu %s+0x%llx\n", t.wHour, t.wMinute,
+                          t.wSecond, t.wMilliseconds, reason == DLL_THREAD_ATTACH ? "starts" : "ends",
+                          GetCurrentThreadId(), slash ? slash + 1 : name,
+                          static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(start) -
+                                                          reinterpret_cast<uintptr_t>(module)));
+            write(line);
+        }
+        // the loader calls what .CRT$XL? lists for each thread
+        [[gnu::section(".CRT$XLD"), gnu::used]] const PIMAGE_TLS_CALLBACK thread_callback = on_thread;
     } // namespace
 
     void flush_log() {
@@ -304,6 +341,7 @@ namespace zdon_crash {
         DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &main_thread, 0, FALSE,
                         DUPLICATE_SAME_ACCESS);
         stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        log_threads = std::getenv("ZDON_THREAD_LOG") != nullptr;
         read_asked = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         read_done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         reader_stops = false;

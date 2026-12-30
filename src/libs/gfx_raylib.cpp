@@ -153,6 +153,31 @@ SDL_Window* main_window() {
     return window;
 }
 
+// Z-DON: NVIDIA's Windows driver runs OpenGL on a thread of its own ("threaded optimization") and now and then thinks
+// that over: it lists all threads of the computer while the next draw waits, 40-250 ms on one frame, always within a
+// screen's first moments after the start and in some songs right in the middle. With synchronous debug output the
+// driver stays on the game's thread, for about 0.1 ms a frame; no message is asked for. ZDON_GL_ONE_THREAD=0 leaves
+// the driver as it is.
+static void zdon_one_thread_driver([[maybe_unused]] const std::string& vendor) {
+#ifdef _WIN32
+    const char* wish = std::getenv("ZDON_GL_ONE_THREAD");
+    if (!vendor.starts_with("NVIDIA") || (wish && *wish == '0')) {
+        return;
+    }
+    using Enable = void(__stdcall*)(unsigned);
+    using Control = void(__stdcall*)(unsigned, unsigned, unsigned, int, const unsigned*, unsigned char);
+    auto enable = reinterpret_cast<Enable>(SDL_GL_GetProcAddress("glEnable"));
+    auto control = reinterpret_cast<Control>(SDL_GL_GetProcAddress("glDebugMessageControl"));
+    if (!enable || !control) {
+        return;
+    }
+    constexpr unsigned kDontCare = 0x1100, kDebugOutput = 0x92E0, kDebugOutputSynchronous = 0x8242;
+    control(kDontCare, kDontCare, kDontCare, 0, nullptr, 0);
+    enable(kDebugOutput);
+    enable(kDebugOutputSynchronous);
+#endif
+}
+
 // Z-DON: the graphics card and its OpenGL in the log; one older than the 3.3 the renderer needs draws nothing (a
 // black window), so the player is told why
 static void zdon_check_opengl() {
@@ -168,6 +193,7 @@ static void zdon_check_opengl() {
     };
     const std::string vendor = str(0x1F00), renderer = str(0x1F01), version = str(0x1F02); // GL_VENDOR...
     spdlog::info("OpenGL: {} ({}), version {}", renderer, vendor, version);
+    zdon_one_thread_driver(vendor);
     if (version.starts_with("OpenGL ES")) {
         return; // GLES builds (web: WebGL 2) render with ES 3.0, not desktop GL 3.3
     }
