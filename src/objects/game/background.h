@@ -41,6 +41,10 @@ private:
     }
 
 public:
+    // Z-DON: the folders of Graphics/background the next song's random stage loads, when the skin picks it ahead
+    // (background_pick.lua next to its background.lua); Background.new then takes the same picks
+    static std::vector<std::string> pick_ahead(PlayerNum player_num);
+
     Background(PlayerNum player_num, float bpm, const std::string& scene_preset);
     Background(const Background&) = delete;
     Background& operator=(const Background&) = delete;

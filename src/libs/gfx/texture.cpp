@@ -2141,9 +2141,10 @@ namespace {
         size_t cap = 0;
         std::atomic<size_t> held{0};
         std::vector<std::string> via;
-        std::string mode;                         // whole: the play mode it is for (next_game_mode)
-        std::vector<fs::path> roots;              // whole: the owner's folder in each skin, nearest first
-        std::vector<fs::path> extra;              // whole: folders of another screen the target draws from its start
+        std::string mode;            // whole: the play mode it is for (next_game_mode)
+        std::vector<fs::path> roots; // whole: the owner's folder in each skin, nearest first
+        // whole: folders of another screen the target draws from its start (the folder, its name in Graphics)
+        std::vector<std::pair<fs::path, std::string>> extra;
         std::unordered_set<std::string> deferred; // whole: owner's folders that mode leaves out
         // whole, for a screen whose textures wait for their first draw: the files an earlier load drew. A BC7 one
         // not among them is let go of right after the load (texture_lazy::log_screen), so it is not read ahead
@@ -2543,7 +2544,8 @@ std::string next_game_mode(const std::string& showing) {
     return "GAME";
 }
 
-void TextureWrapper::start_predecode(const std::string& target, std::vector<std::string> via) {
+void TextureWrapper::start_predecode(const std::string& target, std::vector<std::string> via,
+                                     std::span<const std::string> also) {
     const unsigned jobs_n = predecode_jobs();
     if (jobs_n == 0 || predecode_cap() == 0 || !texture_pack::enabled() || target == screen_loaded) {
         return;
@@ -2586,8 +2588,16 @@ void TextureWrapper::start_predecode(const std::string& target, std::vector<std:
     }
     if (pf->upload && pf->mode == "GAME_DAN" && !global_tex.has_folder("dan_loading", "loading_dan")) {
         for (const fs::path& root : all_graphics_roots()) { // nearest first (Transition::set_dan)
-            pf->extra.push_back(root / "dan_loading" / "loading_dan");
+            pf->extra.emplace_back(root / "dan_loading" / "loading_dan", "loading_dan");
         }
+    }
+    for (const std::string& folder : also) {
+        for (const fs::path& root : all_graphics_roots()) {
+            pf->extra.emplace_back(root / "background" / folder, folder);
+        }
+    }
+    if (pf->upload && !also.empty()) {
+        pf->drawn.merge(texture_lazy::warm_sources("background"));
     }
     for (const fs::path& root : all_graphics_roots()) {
         pf->roots.push_back(root / target);
@@ -2678,12 +2688,12 @@ void TextureWrapper::start_predecode(const std::string& target, std::vector<std:
             files.push_back({std::move(file), p.stat.size, p.stat.mtime, 0});
         }
         std::unordered_set<std::string> found; // a farther skin's file of the same name is not drawn
-        for (const fs::path& dir : pf->extra) {
+        for (const auto& [dir, name] : pf->extra) {
             std::error_code ec;
             for (fs::recursive_directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
                 uint64_t size = 0, mtime = 0;
                 if (it->path().extension() == ".png" &&
-                    found.insert(it->path().lexically_relative(dir).generic_string()).second &&
+                    found.insert(name + "/" + it->path().lexically_relative(dir).generic_string()).second &&
                     file_stat_now(it->path(), size, mtime)) {
                     files.push_back({it->path(), size, mtime, 0});
                 }

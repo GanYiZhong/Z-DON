@@ -408,7 +408,9 @@ public:
     // current screen idles. Its load takes the decoded images where it would decode the file (the file's size and
     // time checked against the load's own listing), uploads stay on the main thread; a load of any other screen
     // but those in `via` drops them. end_predecode frees what the screen did not need once it has started.
-    void start_predecode(const std::string& target, std::vector<std::string> via = {});
+    // also: folders of Graphics/background the target loads from its start
+    void start_predecode(const std::string& target, std::vector<std::string> via = {},
+                         std::span<const std::string> also = {});
     void cancel_predecode(const std::string& target);
     void end_predecode();
     // once per frame after its present: for the game screen, uploads predecoded images ahead (ZDON_PREUPLOAD_MS of

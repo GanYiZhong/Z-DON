@@ -14,6 +14,7 @@
 #include "../libs/zdon_diff_memory.h"
 #include "../libs/zdon_online.h"
 #include "../libs/zdon_quit.h"
+#include "../objects/game/background.h"
 #include "../objects/game/zdon_ai_board.h"
 #include "../objects/global/practice_timer.h"
 
@@ -786,6 +787,20 @@ void SongSelectScreen::start_search() {
 }
 
 void SongSelectScreen::on_selection_state_changed(SongSelectState previous, double current_time) {
+    // Z-DON: a song is chosen: the game screen's textures decode in the background while the players pick a
+    // difficulty (they do not depend on the song); backing out drops them
+    if (!global_data.current_screen.starts_with("WAIWAI")) {
+        if (state == SongSelectState::SONG_SELECTED) {
+            tex.start_predecode("game", {},
+                                Background::pick_ahead(global_data.current_screen == "SONG_SELECT_2P"
+                                                           ? PlayerNum::TWO_PLAYER
+                                                           : global_data.player_num));
+            audio.predecode_screen_sounds("game", next_game_mode(global_data.current_screen));
+        } else if (previous == SongSelectState::SONG_SELECTED && !game_transition.has_value()) {
+            tex.cancel_predecode("game");
+            audio.cancel_predecoded_sounds("game");
+        }
+    }
     script->restart_text_fade();
 
     if (previous == SongSelectState::SEARCHING) {
@@ -896,15 +911,6 @@ std::optional<Screens> SongSelectScreen::update() {
     }
 
     if (state != prev_state) {
-        // Z-DON: a song is chosen: the game screen's textures decode in the background while the player picks a
-        // difficulty (they do not depend on the song); backing out drops them
-        if (state == SongSelectState::SONG_SELECTED) {
-            tex.start_predecode("game");
-            audio.predecode_screen_sounds("game", next_game_mode(global_data.current_screen));
-        } else if (prev_state == SongSelectState::SONG_SELECTED && !game_transition.has_value()) {
-            tex.cancel_predecode("game");
-            audio.cancel_predecoded_sounds("game");
-        }
         on_selection_state_changed(prev_state, current_time);
 
         if (state == SongSelectState::DAN_SELECTED) {

@@ -68,6 +68,44 @@ Background::Background(PlayerNum player_num, float bpm, const std::string& scene
     }
 }
 
+std::vector<std::string> Background::pick_ahead(PlayerNum player_num) {
+    std::vector<std::string> folders;
+    ScriptManager& sm = script_manager;
+    // a child skin with its own background.lua does not take its parent's picks
+    if (!sm.lua || !sm.has_lua_script("background_pick") || !sm.has_lua_script("background") ||
+        fs::path(sm.get_lua_script_path("background_pick")).parent_path() !=
+            fs::path(sm.get_lua_script_path("background")).parent_path()) {
+        return folders;
+    }
+    sol::state& lua = *sm.lua;
+    if (!lua["BackgroundPick"].valid()) {
+        if (auto result = sm.run_script("background_pick"); !result.valid()) {
+            const sol::error err = result;
+            spdlog::error("Error loading background_pick.lua: {}", err.what());
+            return folders;
+        }
+    }
+    const sol::object pick = lua["BackgroundPick"];
+    if (!pick.is<sol::table>()) {
+        return folders;
+    }
+    const sol::protected_function ahead = pick.as<sol::table>()["ahead"];
+    auto result = ahead(static_cast<int>(player_num));
+    if (!result.valid()) {
+        const sol::error err = result;
+        spdlog::error("Error calling BackgroundPick.ahead: {}", err.what());
+        return folders;
+    }
+    if (const sol::optional<sol::table> list = result.get<sol::optional<sol::table>>()) {
+        for (size_t i = 1; i <= list->size(); ++i) {
+            if (const sol::optional<std::string> name = (*list)[i]) {
+                folders.push_back(*name);
+            }
+        }
+    }
+    return folders;
+}
+
 Background::~Background() {
     if (!lua_object.valid() || !script_manager.lua) {
         return;
