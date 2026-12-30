@@ -51,7 +51,8 @@ void GogoTime::draw(float judge_x, float judge_y) {
     if (lane_resize && t_lane_effect) {
         // grow vertically only: shrink height by (1-s), shift down half of that to stay centered
         float cut = t_lane_effect->y2[0] * (1.0f - static_cast<float>(lane_resize->attribute));
-        tex.draw_texture(t_lane_effect, {.y = judge_y + cut / 2, .y2 = -cut, .fade = 0.5f * out_fade});
+        const float lane_fade = std::max(1.0f - (1.0f - out_fade) * 3.0f, 0.0f); // gone in 67 ms, the fire in 200
+        tex.draw_texture(t_lane_effect, {.y = judge_y + cut / 2, .y2 = -cut, .fade = 0.45f * lane_fade});
     }
     tex.draw_texture(t_fire, {.frame = static_cast<int>(fire_change->attribute),
                               .scale = static_cast<float>(fire_resize->attribute),
