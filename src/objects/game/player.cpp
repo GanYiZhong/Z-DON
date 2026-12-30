@@ -2265,7 +2265,7 @@ void Player::check_kusudama(double ms_from_start, double current_ms, DrumType dr
         play_as(PlayerNum::ALL, kusudama_pop_id, VolumePreset::SOUND); // shared by both players
 
         is_balloon = false;
-        // the arcade's two successes: 01, or 02 in the last quarter of its time
+        // the arcade's two successes: 02, or 01 in the last quarter of its time
         const double length = other_notes.size() > 1 ? other_notes[1].hit_ms - balloon.hit_ms : 0.0;
         const bool barely = length > 0.0 && (ms_from_start - balloon.hit_ms) / length > 0.75;
         note_correct(balloon, current_ms);
@@ -2277,7 +2277,7 @@ void Player::check_kusudama(double ms_from_start, double current_ms, DrumType dr
         }
 
         owner->kusudama_shared_hits = 0;
-        owner->end_kusu_anim(barely ? AnimIndex::DON_KUSU1P_SUCCESS02 : AnimIndex::DON_KUSU1P_SUCCESS01);
+        owner->end_kusu_anim(barely ? AnimIndex::DON_KUSU1P_SUCCESS01 : AnimIndex::DON_KUSU1P_SUCCESS02);
     }
 }
 
