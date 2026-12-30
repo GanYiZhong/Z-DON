@@ -136,10 +136,6 @@ public:
 
     Screens on_screen_end(Screens next_screen) override;
 
-    void load_hitsounds();
-    // Z-DON: runs the skin scripts of the effects a song shows later on (arcs, roll and combo popups, the endings)
-    // while the screen loads: read from disk on their first use, they held up the frame of the first hit
-    static void warm_play_scripts();
     // Z-DON: the cues of the ending that is about to play load on a worker in the second after the last note
     void preload_ending_sounds();
 

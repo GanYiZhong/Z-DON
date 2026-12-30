@@ -12,6 +12,7 @@
 #include "../libs/spare_thread.h"
 #include "../objects/game/zdon_lane3d.h"
 #include "dan_select.h"
+#include "play_ahead.h"
 
 static const char* exam_bar_texture(float progress) {
     return progress >= 1.0f ? "exam_max" : progress >= 0.5f ? "exam_gold" : "exam_red";
@@ -33,8 +34,7 @@ void DanGameScreen::on_screen_start() {
 
     tex.load_folders("game", {"dan_info", "gauge_dan"});
     init_dan();
-    load_hitsounds();
-    warm_play_scripts();
+    play_ahead::finish();
 
     transition.emplace("", "", true);
     {

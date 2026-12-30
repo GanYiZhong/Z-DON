@@ -11,6 +11,7 @@
 #include "../libs/notify.h"
 #include "../libs/zdon_quit.h"
 #include "../objects/song_select/song_select_script.h"
+#include "play_ahead.h"
 
 static constexpr double DAN_INTRO_MS = 80.0 * 1000.0 / 60.0;
 static constexpr double DAN_INTRO_FULL_MS = 257.0 * 1000.0 / 60.0;
@@ -171,6 +172,7 @@ void DanSelectScreen::open_confirm(double current_ms) {
     // Z-DON predecode: the game screen's textures and sounds while the player confirms
     tex.start_predecode("game");
     audio.predecode_screen_sounds("game", "GAME_DAN");
+    play_ahead::start();
     confirm_index = CONFIRM_NO;
     no_locked = false;
     modifier_selector.reset();
@@ -346,6 +348,7 @@ std::optional<Screens> DanSelectScreen::handle_input_selected() {
 }
 
 std::optional<Screens> DanSelectScreen::update() {
+    play_ahead::step();
     if (const auto failed_start = Screen::update()) {
         return failed_start;
     }

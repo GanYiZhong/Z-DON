@@ -17,6 +17,7 @@
 #include "../objects/game/background.h"
 #include "../objects/game/zdon_ai_board.h"
 #include "../objects/global/practice_timer.h"
+#include "play_ahead.h"
 
 void SongSelectScreen::update_box_bgm() {
     const fs::path& dir = navigator.current_path;
@@ -796,6 +797,7 @@ void SongSelectScreen::on_selection_state_changed(SongSelectState previous, doub
                                                            ? PlayerNum::TWO_PLAYER
                                                            : global_data.player_num));
             audio.predecode_screen_sounds("game", next_game_mode(global_data.current_screen));
+            play_ahead::start();
         } else if (previous == SongSelectState::SONG_SELECTED && !game_transition.has_value()) {
             tex.cancel_predecode("game");
             audio.cancel_predecoded_sounds("game");
@@ -841,6 +843,7 @@ std::optional<Screens> SongSelectScreen::update() {
     if (auto next = Screen::update()) {
         return next;
     }
+    play_ahead::step();
     SongSelectState prev_state = state;
     double current_time = get_frame_ms();
     const bool timers_held = holds_select_timers();

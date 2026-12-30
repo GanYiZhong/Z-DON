@@ -33,6 +33,11 @@
 #include "lua_ahead.h"
 #include "scores.h"
 
+// How much the heap grows after a full collection before Lua makes the next by itself. At its default, 100 %, a
+// screen's load was enough: a full collection inside it, then others of 5-14 ms spread over the next seconds. The
+// screen switch (full_collect) makes one anyway.
+static constexpr int kMajorGrowthPercent = 300;
+
 namespace {
     namespace lua_metadata {
         void number(lua_State* state, const char* key, lua_Number value) {
@@ -439,7 +444,7 @@ void ScriptManager::init(const fs::path& script_path) {
     }
     // generational GC: skins build many short-lived tables per frame (draw_texture's argument
     // tables, box wrappers), which a minor collection frees without walking the whole heap
-    lua_gc(lua->lua_state(), LUA_GCGEN, 0, 0);
+    lua_gc(lua->lua_state(), LUA_GCGEN, 0, kMajorGrowthPercent);
 #ifdef TRACY_ENABLE
     tracy::LuaRegister(lua->lua_state()); // tracy.ZoneBeginN / ZoneEnd / ZoneText / Message for skins
 #endif
@@ -558,7 +563,7 @@ void ScriptManager::init(const fs::path& script_path) {
 
     register_lua_bindings();
     // Draw parameters are short-lived; most skin modules and cached userdata live much longer.
-    lua_gc(lua->lua_state(), LUA_GCGEN, 0, 0);
+    lua_gc(lua->lua_state(), LUA_GCGEN, 0, kMajorGrowthPercent);
     zdon_lua_profile::install(lua->lua_state()); // Z-DON dev hook: ZDON_LUA_PROFILE=1
 }
 
@@ -1371,7 +1376,7 @@ void ScriptManager::full_collect() {
     // the same full collection as LUA_GCCOLLECT in generational mode (lgc.c fullgen). After a load that grew the heap
     // Lua is in incremental mode for a while, and there COLLECT plus the way back to generational was two of them
     lua_gc(L, LUA_GCINC, 0, 0, 0);
-    lua_gc(L, LUA_GCGEN, 0, 0);
+    lua_gc(L, LUA_GCGEN, 0, kMajorGrowthPercent);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     settled_kb = lua_gc(L, LUA_GCCOUNT, 0);
     spdlog::debug("Lua full GC: {:.2f} ms, {} -> {} KB", ms, kb_before, settled_kb);

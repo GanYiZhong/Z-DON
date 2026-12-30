@@ -23,6 +23,7 @@
 #include "../objects/game/zdon_lane3d.h"
 #include "../objects/global/zdon_hud.h"
 #include "../platform/vblank_pacing.h"
+#include "play_ahead.h"
 
 std::span<const std::string> GameScreen::skipped_texture_subsets() const {
     static const std::vector<std::string> skipped = {"ai_battle", "enso_battle", "battle_stage", "practice",
@@ -65,8 +66,7 @@ void GameScreen::on_screen_start() {
     }
     initialize_chart(session_data.selected_song);
     spdlog::info("Chart initialized for song: {}", session_data.selected_song.string());
-    load_hitsounds();
-    warm_play_scripts();
+    play_ahead::finish();
     song_info = SongInfo(session_data.song_title, session_data.song_subtitle, parser->metadata.subtitle_full_display,
                          session_data.genre_index, global_data.credit.songs_played + 1,
                          global_data.config->limits.song_limit, session_data.genre_label); // 0: no total
@@ -142,31 +142,6 @@ Modifiers GameScreen::get_player_modifiers(PlayerNum pn) {
     return m;
 }
 
-void GameScreen::warm_play_scripts() {
-    if (!script_manager.lua) {
-        return;
-    }
-    const auto start = std::chrono::steady_clock::now();
-    int ran = 0;
-    for (const char* name : {"note_arc", "drumroll_counter", "kusudama_counter", "combo_announce", "papamama",
-                             "clear_animation", "fail_animation", "fc_animation"}) {
-        // each script runs once per skin load, as LuaScript::load would run it
-        if (script_manager.script_executed(name) || !script_manager.has_lua_script(name)) {
-            continue;
-        }
-        auto result = script_manager.run_script(name);
-        if (!result.valid()) {
-            continue; // reported by LuaScript::load when the effect is first wanted
-        }
-        script_manager.mark_script_executed(name);
-        ran++;
-    }
-    if (ran > 0) {
-        spdlog::info("{} play scripts run ahead in {:.1f} ms", ran,
-                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
-    }
-}
-
 void GameScreen::preload_ending_sounds() {
     if (ending_sounds_asked) {
         return;
@@ -189,39 +164,6 @@ void GameScreen::preload_ending_sounds() {
         }
     });
     fixed_step::wait(pending_ending_sounds);
-}
-
-void GameScreen::load_hitsounds() {
-    int neiro_p1 = scores_manager.get_player_data(get_player_id(PlayerNum::P1)).value_or(PlayerData{}).neiro_index;
-    int neiro_p2 = scores_manager.get_player_data(get_player_id(PlayerNum::P2)).value_or(PlayerData{}).neiro_index;
-    // Z-DON: the four decodes run at once (audio.load_sound is thread-safe; the song loads the same way)
-    struct HitSound {
-        fs::path path; // empty: neiro -1 (muon), nothing plays
-        const char* name;
-    };
-    const auto hit_sound = [](int neiro, const char* file, const char* name) {
-        return HitSound{neiro < 0 ? fs::path()
-                                  : resolve_skin_path(fs::path("Sounds/hit_sounds") / std::to_string(neiro) / file),
-                        name};
-    };
-    const HitSound sounds[] = {
-        hit_sound(neiro_p1, "don.ogg", "hitsound_don_1p"),
-        hit_sound(neiro_p1, "ka.ogg", "hitsound_kat_1p"),
-        hit_sound(neiro_p2, "don.ogg", "hitsound_don_2p"),
-        hit_sound(neiro_p2, "ka.ogg", "hitsound_kat_2p"),
-    };
-    // Z-DON: resident across screens; a later game screen with the same neiros reuses them undecoded
-    bool reused[std::size(sounds)] = {};
-    const auto load = [](const HitSound& s, bool* r) {
-        if (!s.path.empty()) {
-            audio.load_resident_sound(s.path, s.name, r);
-        } else if (audio.has_sound(s.name)) {
-            audio.unload_sound(s.name);
-        }
-    };
-    jobs::parallel_for(std::size(sounds), jobs::Priority::Critical, [&](size_t i) { load(sounds[i], &reused[i]); });
-    spdlog::info("Loaded ogg hit sounds for 1P and 2P ({} of {} resident, not decoded again)",
-                 std::count(std::begin(reused), std::end(reused), true), std::size(sounds));
 }
 
 void GameScreen::open_movie(const fs::path& path) {
